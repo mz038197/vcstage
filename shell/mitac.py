@@ -22,12 +22,11 @@ from typing import Iterator
 
 import requests
 
-# connectable 的兩組清單和各自的授權連結。API 工具（API Server）在 "w1" 這一組。
-CONNECT = {
-    "mcp": "/api/v1/identity/mcp/oauth/connect?mcp_id=",
-    "api": "/api/v1/identity/oauth/connect?server_id=",
+# 要授權的兩種工具：(connectable 回應裡的組名, 授權連結)。平台把 API 工具叫做 "w1"。
+AUTH_KINDS = {
+    "mcp": ("mcp", "/api/v1/identity/mcp/oauth/connect?mcp_id="),
+    "api": ("w1", "/api/v1/identity/oauth/connect?server_id="),
 }
-CONNECTABLE_GROUP = {"mcp": "mcp", "api": "w1"}
 
 
 class MitacError(Exception):
@@ -42,6 +41,10 @@ class ForbiddenError(MitacError):
     """403：沒有權限。"""
 
 
+class NotFoundError(MitacError):
+    """404：找不到，例如 Space 已經刪掉。"""
+
+
 class NetworkError(MitacError):
     """連不到伺服器。"""
 
@@ -50,9 +53,9 @@ def connect_links(base: str, connectable: dict) -> dict:
     """把 connectable 的回應變成畫面用的兩組連結：{"mcp": [...], "api": [...]}。
     每一項是 {"name", "url", "connected"}。沒有 server_id 的項目略過。"""
     out = {}
-    for kind, group in CONNECTABLE_GROUP.items():
+    for kind, (group, connect_url) in AUTH_KINDS.items():
         out[kind] = [{"name": s.get("server_name") or f"#{s['server_id']}",
-                      "url": f"{base}{CONNECT[kind]}{s['server_id']}",
+                      "url": f"{base}{connect_url}{s['server_id']}",
                       "connected": bool(s.get("connected"))}
                      for s in (connectable.get(group) or []) if isinstance(s, dict) and "server_id" in s]
     return out
@@ -84,6 +87,8 @@ class MitacClient:
             raise AuthError("登入已失效，請重新登入。")
         if resp.status_code == 403:
             raise ForbiddenError("沒有權限（403）。")
+        if resp.status_code == 404:
+            raise NotFoundError("找不到（404）。")
         if resp.status_code >= 400:
             raise MitacError(f"伺服器回傳錯誤 {resp.status_code}：{resp.text[:200]}")
 
@@ -116,7 +121,14 @@ class MitacClient:
     # --- Ch.8：這個 Space 裡要使用者自己授權的 MCP Server 和 API 工具，以及這個帳號授權過沒有。
     # 回應：{"w1": [{"server_id", "server_name", "connected"}], "mcp": [...]}
     def list_connectable(self, space_id: int) -> dict:
-        return self._request("GET", "/api/v1/identity/oauth/connectable", params={"space_id": space_id}).json()
+        resp = self._request("GET", "/api/v1/identity/oauth/connectable", params={"space_id": space_id})
+        try:
+            data = resp.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise MitacError("平台回傳的授權清單格式不對。")
+        return data
 
     # --- Ch.15
     def create_session(self, space_id: int, app_id: int) -> str:

@@ -67,16 +67,18 @@ function authStep(){
   if (locked) body = `<p>先完成第 1、2 步。</p>`;
   else if (!a) body = `<p class="meta">讀取中&hellip;</p>`;
   else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>
-    <button class="save ghost" onclick="loadAuth()">重新檢查</button>`;
+    <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>`;
   else {
     const all = [...a.mcp, ...a.api];
-    ok = all.every(l => l.connected);
+    ok = all.length > 0 && all.every(l => l.connected);
     body = !all.length
-      ? `<p>這個 Space 沒有要你自己授權的 MCP Server 或 API 工具。</p>`
+      ? `<p>這個 Space 沒有要你授權的 MCP Server 或 API 工具。</p>
+         <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>
+         <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>`
       : `<p>你的 agent 要用這些工具。請點每一個「授權」，在平台上同意。</p>
         <div class="note">先在同一個瀏覽器登入 <a href="${esc(a.platform_url)}" target="_blank" rel="noopener">Agent Builder 平台</a>，再點授權。沒有先登入，平台會回 401。</div>
         ${authGroup("MCP Server", a.mcp)}${authGroup("API 工具", a.api)}
-        <button class="save ghost" onclick="loadAuth()">重新檢查</button>
+        <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>
         ${ok ? `<div class="msgline okm">全部都授權了。</div>` : ""}`;
   }
   return stepCard(3, "授權 MCP 和 API 工具", body, {locked, ok});
@@ -193,7 +195,8 @@ async function doSelect(){
 
 // The MCP Servers and API tools of this Space, and whether this account authorized each one.
 // "重新檢查" calls this again after the student authorized in the platform.
-async function loadAuth(){
+async function loadAuth(btn){
+  if (btn){ btn.disabled = true; btn.textContent = "檢查中…"; }
   const r = await getJSON("/api/oauth_links");
   if (r.status === 401) return handleAuthFail(r);
   SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};

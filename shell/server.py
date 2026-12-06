@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .mitac import AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, connect_links
+from .mitac import AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, NotFoundError, connect_links
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
@@ -85,6 +85,8 @@ def call(fn, *args):
         raise HTTPException(401, str(e))
     except ForbiddenError as e:
         raise HTTPException(403, str(e))
+    except NotFoundError as e:
+        raise HTTPException(404, str(e))
     except NetworkError as e:
         raise HTTPException(502, str(e))
     except MitacError as e:
@@ -233,6 +235,8 @@ def oauth_links():
     except HTTPException as e:
         if e.status_code == 403:
             raise HTTPException(403, "這個帳號不是這個 Space 的成員，看不到要授權的工具。請問老師。")
+        if e.status_code == 404:
+            raise HTTPException(404, "找不到這個 Space。請回到第 2 步，重新選擇 Space 和 App。")
         raise
     return {"platform_url": c.base, **connect_links(c.base, data)}
 
