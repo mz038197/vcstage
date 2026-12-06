@@ -1,0 +1,71 @@
+"""模擬模式（MITAC_MOCK=1）。不連學校伺服器，用假資料試用介面。
+
+這個檔案和 server.py 裡標了「模擬模式」的幾行可以整段刪掉，不影響正式功能。
+MockClient 的方法和 mitac.MitacClient 一樣。
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Iterator
+
+from .mitac import connect_link
+
+EXAMPLE_JSON = Path(__file__).resolve().parent.parent / "stage" / "data" / "example.json"
+
+CANNED_REPLY = (
+    "你好！我是你在 Agent Builder 上做的 agent（現在是模擬模式）。"
+    "我剛剛用 MCP 讀了 stage/AGENT.md，並在 stage/data/example.json 加了一筆資料。"
+    "看看中間的舞台，它應該已經自動更新了。"
+)
+
+
+class MockClient:
+    def __init__(self, base_url: str):
+        self.base = base_url.rstrip("/") or "http://mock.local"
+        self.token: str | None = None
+        self.user_id: str | None = None
+
+    def login(self, email: str, password: str) -> str:
+        self.token, self.user_id = "mock-token", "mock-user"
+        return self.user_id
+
+    def list_spaces(self) -> list[dict]:
+        return [{"id": 1, "name": "模擬班級 Space"}, {"id": 2, "name": "模擬社團 Space"}]
+
+    def list_apps(self, space_id: int) -> list[dict]:
+        return [{"id": 10 + space_id, "name": f"我的 Agent（Space {space_id}）"},
+                {"id": 20 + space_id, "name": "練習用 Agent"}]
+
+    def list_mcp_servers(self, space_id: int) -> list[dict]:
+        return [{"id": 3, "mcp_name": "vans-mcp（模擬）", "auth_type": "oauth2"},
+                {"id": 4, "mcp_name": "stage-files（模擬）", "auth_type": "oauth2"}]
+
+    def create_session(self, space_id: int, app_id: int) -> str:
+        return f"mock-{uuid.uuid4().hex[:8]}"
+
+    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> Iterator[str]:
+        for i in range(0, len(CANNED_REPLY), 3):
+            if i == 30:
+                touch_example_json(text)  # 模擬 agent 透過 MCP 改了舞台資料
+            time.sleep(0.05)
+            yield CANNED_REPLY[i:i + 3]
+
+
+def touch_example_json(text: str) -> None:
+    try:
+        data = json.loads(EXAMPLE_JSON.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        data = {"title": "舞台資料", "items": []}
+    items = data.get("items") or []
+    stamp = datetime.now().strftime("%H:%M:%S")
+    items.append({"text": f"模擬 agent 在 {stamp} 收到：{text[:30]}"})
+    data["items"] = items[-5:]
+    EXAMPLE_JSON.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+__all__ = ["MockClient", "connect_link"]

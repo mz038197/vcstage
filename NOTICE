@@ -1,0 +1,32 @@
+This project includes CSS and JavaScript adapted from Waku
+(https://github.com/ShenSeanChen/waku-agent):
+
+  shell/static/css/style.css   layout, colors, sidebar, chat dock styles
+  shell/static/js/main.js      resizable columns, hide/show sidebar
+  shell/static/js/dock.js      chat dock flow, collapse/reopen
+  shell/static/js/util.js      classic-script layout, SSE reader pattern
+  shell/static/index.html      three-column page structure
+
+Waku is distributed under the MIT License:
+
+MIT License
+
+Copyright (c) 2026 Sean Chen (ShenSeanChen)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,0 +1,7 @@
+{
+  "title": "舞台資料範例",
+  "items": [
+    {"text": "這是 stage/data/example.json 的第一筆資料。"},
+    {"text": "請 agent 幫你加一筆，舞台會自動更新。"}
+  ]
+}

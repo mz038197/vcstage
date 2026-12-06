@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent 舞台</title>
+<link rel="stylesheet" href="/static/css/style.css"></head>
+<body>
+<!-- Layout adapted from Waku (MIT, Sean Chen). See NOTICE. -->
+<nav id="nav">
+  <div class="brand">Agent 舞台<small>Agent Builder 學生專案</small>
+    <button id="nav-toggle" title="收起選單">&#10094;</button></div>
+  <div class="grp">選單</div>
+  <a href="#stage" data-v="stage">舞台</a>
+  <a href="#settings" data-v="settings">設定 <span class="n" id="n-settings"></span></a>
+  <div class="mockbadge" title="MITAC_MOCK=1：不連學校伺服器，用假資料">模擬模式</div>
+</nav>
+<div class="resizer" id="nav-resizer" title="拖曳調整選單寬度"></div>
+<main>
+  <header class="pagehead">
+    <h1 id="title">舞台</h1>
+    <div class="sub" id="sub"></div>
+    <button class="headbtn" id="reload-stage" title="重新載入舞台">重新載入</button>
+  </header>
+  <section class="view" id="view-stage">
+    <iframe id="stage" src="/stage/index.html" title="舞台"></iframe>
+  </section>
+  <section class="view" id="view-settings">
+    <div class="settings-wrap" id="settings"></div>
+  </section>
+</main>
+<div class="resizer" id="dock-resizer" title="拖曳調整對話寬度"></div>
+<aside id="dock">
+  <div class="dockhead">
+    <span class="dt">和我的 Agent 對話</span>
+    <button id="dock-close" title="收起對話">&rsaquo;</button>
+  </div>
+  <div class="sesshead">
+    <button class="sessbtn" id="newchat">+ 新對話</button>
+    <span class="sessinfo" id="sessinfo"></span>
+  </div>
+  <div class="chatlog" id="docklog"></div>
+  <div class="chatbar">
+    <input id="dmsg" placeholder="輸入訊息&hellip;" autocomplete="off">
+    <button id="dsend">送出</button>
+  </div>
+</aside>
+<button id="nav-reopen" title="打開選單">&#9776;</button>
+<button id="dock-reopen" title="打開對話">&lsaquo; 對話</button>
+<!-- Classic scripts, one shared global scope, no build step. main.js loads last. -->
+<script src="/static/js/util.js"></script>
+<script src="/static/js/settings.js"></script>
+<script src="/static/js/dock.js"></script>
+<script src="/static/js/main.js"></script>
+</body></html>

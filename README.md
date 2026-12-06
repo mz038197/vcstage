@@ -1,0 +1,79 @@
+# Agent 舞台（Agent Builder 學生專案範本）
+
+這是一個在你自己電腦上執行的網頁程式。
+
+- 左邊：選單（舞台、設定）。
+- 中間：舞台。它顯示 `stage/index.html`。之後你會用 AI 寫程式工具，把舞台改成你自己的專案。
+- 右邊：和你在 Agent Builder（神通）平台做的 agent 對話。
+
+你的 agent 可以透過 MCP 修改 `stage/` 裡的檔案。檔案一改，舞台會自動重新載入。
+
+## 開始使用（三步）
+
+1. 安裝 uv。在 Windows PowerShell 執行：
+
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+
+   macOS 或 Linux 執行：`curl -LsSf https://astral.sh/uv/install.sh | sh`。裝好後，關掉終端機再打開一次。
+
+2. 在這個資料夾執行：
+
+   ```powershell
+   uv run app
+   ```
+
+   瀏覽器會自動打開 <http://127.0.0.1:8790/>。沒有自動打開，就自己貼這個網址。要結束時，在終端機按 `Ctrl+C`。
+
+3. 完成「設定」頁的 5 個步驟：
+   1. 登入 Agent Builder（Base URL、Email、密碼）。
+   2. 選擇 Space 和 App（你的 agent）。
+   3. 點 MCP 授權連結。先在同一個瀏覽器登入平台，否則平台會回 401。
+   4. 把 Instruction 那一行貼到你的 agent（見下面）。
+   5. 送出測試訊息，看到回覆就完成了。
+
+密碼只放在程式的記憶體裡，不會存檔。程式重新啟動後，設定頁會請你再輸入一次密碼。
+Base URL、Email、Space ID、App ID 會存到 `.env`。`.env` 不會進 git。
+
+## 把 Instruction 加到你的 agent
+
+1. 在 Agent Builder 平台打開你的 agent。
+2. 找到 Instruction 欄位。
+3. 把下面這一行貼到最前面：
+
+   ```
+   開始前，先用 MCP 讀取專案的 stage/AGENT.md，依照裡面的規則修改舞台資料。
+   ```
+
+4. 儲存。
+
+`stage/AGENT.md` 告訴 agent：舞台顯示什麼、可以改哪些檔案、資料的格式、哪些檔案不可以改。請把裡面 `【】` 的地方改成你自己的專案。
+
+## 資料夾
+
+```
+shell/        老師的殼層，學生不用改
+stage/        你的區域
+  index.html  舞台頁面
+  AGENT.md    給 agent 讀的規則
+  data/       舞台讀的資料（agent 改這裡）
+mcp_servers.json  老師提供的 MCP Server 清單
+```
+
+## 給老師
+
+- `mcp_servers.json`：學生帳號不能列出 MCP Server（平台回 403）。這時程式改用這個檔案的清單產生授權連結。格式是 `[{"id": 3, "name": "vans-mcp"}]`。範本裡是空清單，請發給學生前填好。
+- 其他電腦要連進來：`uv run app --host 0.0.0.0`。改連接埠：`--port 8800`。不要自動開瀏覽器：`--no-browser`。
+- 模擬模式：不連學校伺服器，用假資料試用介面。登入時什麼都可以填。對話會回固定的文字，並改 `stage/data/example.json`，讓你看到舞台自動更新。畫面左邊會顯示「模擬模式」。
+
+  ```powershell
+  $env:MITAC_MOCK="1"; uv run app
+  ```
+
+  模擬模式的程式碼在 `shell/mock.py`，和 `shell/server.py` 裡標了「模擬模式」的幾行。不需要時，可以整段刪掉。
+
+## 致謝
+
+介面的版面和樣式（左側選單、右側對話欄、可拖曳寬度、可收起的欄位、對話紀錄樣式）改自
+[Waku](https://github.com/ShenSeanChen/waku-agent)，作者 Sean Chen，MIT 授權。詳見 `NOTICE`。

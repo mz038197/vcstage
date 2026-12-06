@@ -1,0 +1,328 @@
+"""老師的殼層：FastAPI 路由。學生不用改這個檔案。
+
+啟動：uv run app      （選項：--host 0.0.0.0、--port 8790、--no-browser）
+密碼和 token 只放在記憶體（STATE），不寫檔。.env 只寫 Base URL、Email、Space ID、App ID。
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import threading
+import webbrowser
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from dotenv import load_dotenv, set_key
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from .mitac import AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, connect_link
+
+ROOT = Path(__file__).resolve().parent.parent
+STATIC = Path(__file__).resolve().parent / "static"
+STAGE = ROOT / "stage"
+ENV_FILE = ROOT / ".env"
+MCP_FALLBACK = ROOT / "mcp_servers.json"
+DEFAULT_PORT = 8790
+POLL_SECONDS = 1.0
+
+load_dotenv(ENV_FILE)
+MOCK = os.getenv("MITAC_MOCK") == "1"  # 模擬模式
+
+
+def make_client(base_url: str):
+    if MOCK:  # 模擬模式
+        from .mock import MockClient
+        return MockClient(base_url)
+    return MitacClient(base_url)
+
+
+class State:
+    """全部只在記憶體。伺服器重啟後 client 會是 None，前端要請學生再輸入密碼。"""
+
+    client = None
+    chat_session: str | None = None
+
+
+STATE = State()
+
+
+def env(name: str) -> str:
+    return os.getenv(name, "").strip()
+
+
+def save_env(**values) -> None:
+    ENV_FILE.touch(exist_ok=True)
+    for key, value in values.items():
+        set_key(str(ENV_FILE), key, str(value), quote_mode="never")
+        os.environ[key] = str(value)
+
+
+def require_client():
+    if not STATE.client or not STATE.client.token:
+        raise HTTPException(401, "尚未登入，請到「設定」輸入密碼登入。")
+    return STATE.client
+
+
+def require_ids() -> tuple[int, int]:
+    space, app_id = env("MITAC_SPACE_ID"), env("MITAC_APP_ID")
+    if not space or not app_id:
+        raise HTTPException(400, "還沒選 Space 和 App，請到「設定」完成第 2 步。")
+    return int(space), int(app_id)
+
+
+def call(fn, *args):
+    """把 MitacError 轉成 HTTP 錯誤。401 時清掉記憶體裡的登入狀態。"""
+    try:
+        return fn(*args)
+    except AuthError as e:
+        STATE.client, STATE.chat_session = None, None
+        raise HTTPException(401, str(e))
+    except ForbiddenError as e:
+        raise HTTPException(403, str(e))
+    except NetworkError as e:
+        raise HTTPException(502, str(e))
+    except MitacError as e:
+        raise HTTPException(500, str(e))
+
+
+# --- stage watcher: poll mtimes, bump a version number when anything changes
+STAGE_VERSION = 0
+
+
+def stage_snapshot() -> dict:
+    snap = {}
+    for p in STAGE.rglob("*"):
+        try:
+            if p.is_file():
+                st = p.stat()
+                snap[str(p)] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            pass
+    return snap
+
+
+async def watch_stage() -> None:
+    global STAGE_VERSION
+    last = stage_snapshot()
+    while True:
+        await asyncio.sleep(POLL_SECONDS)
+        now = await asyncio.to_thread(stage_snapshot)
+        if now != last:
+            last = now
+            STAGE_VERSION += 1
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    task = asyncio.create_task(watch_stage())
+    yield
+    task.cancel()
+
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+
+
+class NoCacheStatic(StaticFiles):
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+
+app.mount("/static", NoCacheStatic(directory=STATIC), name="static")
+app.mount("/stage", NoCacheStatic(directory=STAGE, html=True), name="stage")
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+
+# --- status / settings
+@app.get("/api/status")
+def status():
+    c = STATE.client
+    return {
+        "mock": MOCK,
+        "logged_in": bool(c and c.token),
+        "base_url": env("MITAC_BASE_URL"),
+        "email": env("MITAC_EMAIL"),
+        "space_id": env("MITAC_SPACE_ID"),
+        "app_id": env("MITAC_APP_ID"),
+        "instruction": "開始前，先用 MCP 讀取專案的 stage/AGENT.md，依照裡面的規則修改舞台資料。",
+    }
+
+
+class LoginBody(BaseModel):
+    base_url: str
+    email: str
+    password: str
+
+
+@app.post("/api/login")
+def login(body: LoginBody):
+    base = body.base_url.strip().rstrip("/")
+    if not base or not body.email.strip() or not body.password:
+        raise HTTPException(400, "請填 Base URL、Email 和密碼。")
+    client = make_client(base)
+    call(client.login, body.email.strip(), body.password)
+    STATE.client, STATE.chat_session = client, None
+    save_env(MITAC_BASE_URL=base, MITAC_EMAIL=body.email.strip())  # 不存密碼
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout():
+    STATE.client, STATE.chat_session = None, None
+    return {"ok": True}
+
+
+@app.get("/api/spaces")
+def spaces():
+    c = require_client()
+    return {"spaces": call(c.list_spaces)}
+
+
+@app.get("/api/apps")
+def apps(space_id: int):
+    c = require_client()
+    return {"apps": call(c.list_apps, space_id)}
+
+
+class SelectBody(BaseModel):
+    space_id: int
+    app_id: int
+
+
+@app.post("/api/select")
+def select(body: SelectBody):
+    save_env(MITAC_SPACE_ID=body.space_id, MITAC_APP_ID=body.app_id)
+    STATE.chat_session = None
+    return {"ok": True}
+
+
+@app.get("/api/mcp_links")
+def mcp_links():
+    """先用學生的 token 列 MCP Server；403 或其他錯誤就改用老師給的 mcp_servers.json。"""
+    c = require_client()
+    base = c.base
+    source, note, servers = "api", "", []
+    try:
+        space, _ = require_ids()
+        raw = c.list_mcp_servers(space)
+        servers = [{"id": s["id"], "name": s.get("mcp_name") or s.get("name") or f"MCP {s['id']}"}
+                   for s in raw if s.get("auth_type", "oauth2") == "oauth2"]
+    except AuthError:
+        STATE.client = None
+        raise HTTPException(401, "登入已失效，請重新登入。")
+    except (MitacError, HTTPException, KeyError, ValueError) as e:
+        source = "file"
+        note = "403：學生帳號不能列出 MCP Server，改用老師提供的清單。" if isinstance(e, ForbiddenError) \
+            else "無法從平台列出 MCP Server，改用老師提供的清單。"
+        try:
+            servers = json.loads(MCP_FALLBACK.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            servers = []
+    links = [{"name": s.get("name", f"MCP {s['id']}"), "url": connect_link(base, s["id"])}
+             for s in servers if "id" in s]
+    return {"source": source, "note": note, "platform_url": base, "links": links}
+
+
+# --- chat
+def sse(obj: dict) -> str:
+    return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+
+def stream_reply(client, space: int, app_id: int, session_id: str, text: str):
+    try:
+        for delta in client.run_sse(space, app_id, session_id, text):
+            yield sse({"delta": delta})
+        yield sse({"done": True})
+    except AuthError as e:
+        STATE.client, STATE.chat_session = None, None
+        yield sse({"error": str(e), "code": "auth"})
+    except NetworkError as e:
+        yield sse({"error": str(e), "code": "network"})
+    except MitacError as e:
+        yield sse({"error": str(e), "code": "agent"})
+
+
+def error_stream(e: HTTPException) -> StreamingResponse:
+    code = {401: "auth", 400: "config", 502: "network"}.get(e.status_code, "agent")
+    return StreamingResponse(iter([sse({"error": e.detail, "code": code})]), media_type="text/event-stream")
+
+
+class ChatBody(BaseModel):
+    message: str
+    test: bool = False  # 設定頁第 5 步：用一個新的 Session，不影響右邊的對話
+
+
+@app.post("/api/session/new")
+def new_session():
+    STATE.chat_session = None  # 下一則訊息會建立新的 Session
+    return {"ok": True}
+
+
+@app.post("/api/chat")
+def chat(body: ChatBody):
+    try:
+        c = require_client()
+        space, app_id = require_ids()
+        if body.test:
+            session_id = call(c.create_session, space, app_id)
+        else:
+            if not STATE.chat_session:
+                STATE.chat_session = call(c.create_session, space, app_id)
+            session_id = STATE.chat_session
+    except HTTPException as e:
+        return error_stream(e)
+    return StreamingResponse(stream_reply(c, space, app_id, session_id, body.message),
+                             media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+# --- stage change events
+@app.get("/api/stage/events")
+async def stage_events(request: Request):
+    async def gen():
+        seen = STAGE_VERSION
+        yield "retry: 2000\n\n"
+        while True:
+            if await request.is_disconnected():
+                break
+            if STAGE_VERSION != seen:
+                seen = STAGE_VERSION
+                yield f"event: change\ndata: {seen}\n\n"
+            await asyncio.sleep(0.3)
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+
+
+@app.exception_handler(HTTPException)
+async def http_error(_req, exc: HTTPException):
+    return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Agent Builder 舞台")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--no-browser", action="store_true", help="不要自動開瀏覽器")
+    args = parser.parse_args()
+    url = f"http://127.0.0.1:{args.port}/"
+    print(f"\n  打開瀏覽器：{url}" + ("   （模擬模式）" if MOCK else "") + "\n  按 Ctrl+C 結束\n")
+    if not args.no_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
+                timeout_graceful_shutdown=1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>我的舞台</title>
+<style>
+  body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft JhengHei',sans-serif;
+       color:#21201d;background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh}
+  .box{max-width:520px;padding:32px;text-align:center}
+  h1{font-size:22px;margin:0 0 8px}
+  p{color:#6f6e69;margin:0 0 20px}
+  ul{list-style:none;padding:0;margin:0;text-align:left}
+  li{border:1px solid #e7e6e4;border-radius:8px;padding:10px 14px;margin-bottom:8px}
+  .src{font-size:12px;color:#a3a29d;margin-top:12px}
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>這裡是你的舞台</h1>
+    <p>之後你會用 AI 寫程式工具，把這一頁改成你自己的專案。</p>
+    <h2 id="title" style="font-size:15px;margin:0 0 10px"></h2>
+    <ul id="items"></ul>
+    <div class="src">資料來源：stage/data/example.json</div>
+  </div>
+<script>
+  // 讀 data/example.json 並顯示。檔案一改，外面的殼層會自動重新載入這一頁。
+  fetch("data/example.json", {cache: "no-store"})
+    .then(r => r.json())
+    .then(data => {
+      document.getElementById("title").textContent = data.title || "";
+      const ul = document.getElementById("items");
+      (data.items || []).forEach(item => {
+        const li = document.createElement("li");
+        li.textContent = item.text;
+        ul.appendChild(li);
+      });
+    })
+    .catch(() => {
+      document.getElementById("items").innerHTML = "<li>讀不到 data/example.json</li>";
+    });
+</script>
+</body>
+</html>
