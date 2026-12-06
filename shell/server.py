@@ -180,7 +180,10 @@ def login(body: LoginBody):
 
 @app.post("/api/logout")
 def logout():
+    # 「用別的帳號登入」：忘掉這個帳號。沒有 Email，對話框就不會要求舊帳號的密碼。
+    # Base URL、Space、App 留著，換帳號時通常不變。
     STATE.client, STATE.chat_session = None, None
+    save_env(MITAC_EMAIL="")
     return {"ok": True}
 
 

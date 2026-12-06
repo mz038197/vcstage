@@ -8,37 +8,53 @@
 const DEFAULT_PAGES = [{title: "舞台", file: "index.html"}];
 let PAGES = DEFAULT_PAGES;
 
-function safePage(p){
-  // a plain relative path inside stage/: no "..", no leading "/", no "http:"
+function isSafePage(p){
+  // a relative path inside stage/: letters of any language (中文 too), digits, spaces, _ - . /
+  // no "..", no leading "/", so no "http:" either
   return p && typeof p.title === "string" && typeof p.file === "string" &&
-    /^[\w\-./]+$/.test(p.file) && !p.file.startsWith("/") && !p.file.split("/").includes("..");
+    /^[\p{L}\p{N}\p{M}_\-. /]+$/u.test(p.file) &&
+    !p.file.startsWith("/") && !p.file.split("/").includes("..");
 }
 
 async function loadPages(){
   try {
     const res = await fetch("/stage/pages.json", {cache: "no-store"});
-    const list = res.ok ? (await res.json()).filter(safePage) : [];
+    const list = res.ok ? (await res.json()).filter(isSafePage) : [];
     PAGES = list.length ? list : DEFAULT_PAGES;
   } catch(e){ PAGES = DEFAULT_PAGES; }   // missing or broken JSON: keep one page
 }
 
+function hashFile(){
+  try { return decodeURIComponent(location.hash.replace(/^#\/?/, "")); }
+  catch(e){ return ""; }   // a broken hash such as #%E0: show the first page
+}
+
 function currentPage(){
-  const file = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+  const file = hashFile();
   return PAGES.find(p => p.file === file) || PAGES[0];
 }
+
+// "/stage/關於.html" -> "/stage/%E9%97%9C%E6%96%BC.html", one path part at a time
+const stageUrl = file => "/stage/" + file.split("/").map(encodeURIComponent).join("/");
 
 function renderNav(){
   const cur = currentPage();
   document.getElementById("pages").innerHTML = PAGES.map(p =>
-    `<a href="#/${esc(p.file)}" class="${p === cur ? "on" : ""}">${esc(p.title)}</a>`).join("");
+    `<a href="#/${esc(encodeURI(p.file))}" class="${p === cur ? "on" : ""}">${esc(p.title)}</a>`).join("");
 }
 
+// Shows the page the hash names. Returns true when the iframe got a new page.
 function showPage(){
   const page = currentPage();
+  // a page that left pages.json (or a bad hash): point the hash at the page we show
+  if (location.hash && hashFile() !== page.file)
+    history.replaceState(null, "", location.pathname + location.search + "#/" + encodeURI(page.file));
   renderNav();
   document.getElementById("title").textContent = page.title;
-  const f = document.getElementById("stage"), src = "/stage/" + page.file;
-  if (f.getAttribute("src") !== src) f.setAttribute("src", src);
+  const f = document.getElementById("stage"), src = stageUrl(page.file);
+  if (f.getAttribute("src") === src) return false;
+  f.setAttribute("src", src);
+  return true;
 }
 
 function syncSub(){
@@ -63,7 +79,8 @@ function reloadStage(){
 function watchStage(){
   const es = new EventSource("/api/stage/events");
   es.addEventListener("change", async () => {   // pages.json may have changed too
-    await loadPages(); showPage(); reloadStage();
+    await loadPages();
+    if (!showPage()) reloadStage();   // a new page loads by itself; reload only the same page
   });
   // EventSource reconnects by itself after a server restart ("retry: 2000").
 }

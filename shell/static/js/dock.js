@@ -16,7 +16,7 @@ let SETTINGS_OPEN = false;
 function connState(){
   if (!STATUS) return "setup";
   if (isConfigured()) return "ok";
-  if (!STATUS.logged_in && !SIGNED_OUT && STATUS.email && STATUS.space_id && STATUS.app_id) return "relogin";
+  if (!STATUS.logged_in && STATUS.email && STATUS.space_id && STATUS.app_id) return "relogin";
   return "setup";
 }
 const CONN_TEXT = {ok: "已連線", relogin: "需要登入", setup: "尚未設定"};

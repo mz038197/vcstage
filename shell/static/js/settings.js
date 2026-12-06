@@ -4,9 +4,6 @@
 const SET = {spaces: null, apps: null, appsFor: null, mcp: null, loginMsg: "", selMsg: "",
              testState: "idle", testText: "", testErr: ""};
 
-// True after "用別的帳號登入": the dock must not offer the old account again.
-let SIGNED_OUT = false;
-
 function isConfigured(){
   return STATUS && STATUS.logged_in && STATUS.space_id && STATUS.app_id;
 }
@@ -22,7 +19,7 @@ function loginStep(){
     `<p>已登入：<b>${esc(s.email)}</b>（${esc(s.base_url)}）</p>
      <div class="row" style="margin-top:10px"><button class="save ghost" onclick="doLogout()">用別的帳號登入</button></div>`,
     {ok: true});
-  const restarted = s.email && !SET.loginMsg && !SIGNED_OUT
+  const restarted = s.email && !SET.loginMsg
     ? `<div class="note">程式重新啟動後，密碼不會保留。請再輸入一次密碼。</div>` : "";
   return stepCard(1, "登入 Agent Builder", `${restarted}
     <div class="fld">Base URL（平台網址）<input id="f-base" value="${esc(s.base_url)}"
@@ -129,7 +126,7 @@ function resetLoginData(){ SET.spaces = null; SET.apps = null; SET.appsFor = nul
 async function submitLogin(base, email, password){
   const r = await postJSON("/api/login", {base_url: base, email, password});
   if (r.ok){
-    SIGNED_OUT = false; SET.loginMsg = ""; resetLoginData();
+    SET.loginMsg = ""; resetLoginData();
     await loadStatus();
     onLoginChanged();
   }
@@ -153,8 +150,8 @@ async function doLogin(){
 }
 
 async function doLogout(){
-  SIGNED_OUT = true;
-  await postJSON("/api/logout");
+  await postJSON("/api/logout");   // the server also forgets the Email
+
   resetLoginData(); SET.testState = "idle";
   await refreshSettings();
   onLoginChanged();
