@@ -92,8 +92,13 @@ def call(fn, *args):
         raise HTTPException(500, str(e))
 
 
-# --- stage watcher: poll mtimes, bump a version number when anything changes
+# --- stage watcher: poll mtimes, bump a version number when anything changes.
+# The watcher polls about once a second. After an agent reply the page also asks
+# /api/stage/check, which looks at stage/ at once. Both share one version number,
+# so the page shows each change once, whichever report comes first.
 STAGE_VERSION = 0
+STAGE_LAST: dict = {}
+STAGE_LOCK = threading.Lock()
 
 
 def stage_snapshot() -> dict:
@@ -108,15 +113,23 @@ def stage_snapshot() -> dict:
     return snap
 
 
+def check_stage() -> int:
+    """Compare stage/ with the last snapshot. Bump the version when anything changed."""
+    global STAGE_VERSION, STAGE_LAST
+    with STAGE_LOCK:
+        now = stage_snapshot()
+        if now != STAGE_LAST:
+            STAGE_LAST = now
+            STAGE_VERSION += 1
+        return STAGE_VERSION
+
+
 async def watch_stage() -> None:
-    global STAGE_VERSION
-    last = stage_snapshot()
+    global STAGE_LAST
+    STAGE_LAST = await asyncio.to_thread(stage_snapshot)   # the start is version 0, no change
     while True:
         await asyncio.sleep(POLL_SECONDS)
-        now = await asyncio.to_thread(stage_snapshot)
-        if now != last:
-            last = now
-            STAGE_VERSION += 1
+        await asyncio.to_thread(check_stage)
 
 
 @asynccontextmanager
@@ -292,11 +305,19 @@ def chat(body: ChatBody):
 
 
 # --- stage change events
+@app.post("/api/stage/check")
+def stage_check():
+    return {"version": check_stage()}
+
+
 @app.get("/api/stage/events")
 async def stage_events(request: Request):
     async def gen():
         seen = STAGE_VERSION
         yield "retry: 2000\n\n"
+        # "hello" gives the current version on every connect, also after a server
+        # restart, when the version starts again at 0.
+        yield f"event: hello\ndata: {seen}\n\n"
         while True:
             if await request.is_disconnected():
                 break

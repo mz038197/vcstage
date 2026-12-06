@@ -187,7 +187,6 @@ async function loadMcp(){
 
 async function doTest(){
   SET.testState = "running"; SET.testText = ""; SET.testErr = "";
-  const stageMark = STAGE_EVENTS;
   renderSettings();
   let failed = false;
   await streamChat({message: "請用一句話介紹你自己", test: true}, ev => {
@@ -197,5 +196,5 @@ async function doTest(){
   SET.testState = failed || !SET.testText ? "err" : "ok";
   if (!failed && !SET.testText) SET.testErr = "agent 沒有回覆文字。請檢查 agent 的設定。";
   await refreshSettings();
-  reloadStageIfMissed(stageMark);
+  checkStage();
 }
