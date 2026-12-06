@@ -50,7 +50,6 @@ function showPage(){
   if (location.hash && hashFile() !== page.file)
     history.replaceState(null, "", location.pathname + location.search + "#/" + encodeURI(page.file));
   renderNav();
-  document.getElementById("title").textContent = page.title;
   document.title = page.title + " · VCStage";
   const f = document.getElementById("stage"), src = stageUrl(page.file);
   if (f.getAttribute("src") === src) return false;
@@ -58,17 +57,8 @@ function showPage(){
   return true;
 }
 
-function syncSub(){
-  if (!STATUS) return;
-  const parts = [];
-  parts.push(STATUS.logged_in ? "已登入 " + STATUS.email : "尚未登入");
-  if (STATUS.space_id && STATUS.app_id) parts.push(`Space ${STATUS.space_id} / App ${STATUS.app_id}`);
-  document.getElementById("sub").textContent = parts.join(" · ");
-}
-
 // Called after login, logout or a new Space/App choice.
 function onLoginChanged(){
-  syncSub();
   CHAT.length = 0; syncChatLog();
 }
 
@@ -128,7 +118,6 @@ function wireChrome(){
   document.getElementById("nav-toggle").onclick = () => setNav(true);
   document.getElementById("nav-reopen").onclick = () => setNav(false);
   setNav(localStorage.getItem("navHidden") === "1");
-  document.getElementById("reload-stage").onclick = reloadStage;
 }
 
 async function boot(){
@@ -136,9 +125,8 @@ async function boot(){
   await loadPages(); showPage();
   window.addEventListener("hashchange", showPage);
   await loadStatus();
-  if (!STATUS){ document.getElementById("sub").textContent = "連不到本機程式"; return; }
+  if (!STATUS){ syncConn(); return; }   // the chip says "連不到本機程式"
   document.body.classList.toggle("mock", !!STATUS.mock);
-  syncSub();
   // First run: open the agent settings. After a restart (only the password is gone)
   // loadStatus -> syncConn already shows the re-login card in the dock instead.
   if (connState() === "setup") openSettings();

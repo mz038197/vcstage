@@ -12,14 +12,14 @@ let SETTINGS_OPEN = false;
 
 // ---------- connection state
 // "ok": ready to chat. "relogin": everything is set, only the password is gone.
-// "setup": first run, or Space/App not chosen yet.
+// "setup": first run, or Space/App not chosen yet. "offline": /api/status did not answer.
 function connState(){
-  if (!STATUS) return "setup";
+  if (!STATUS) return "offline";
   if (isConfigured()) return "ok";
   if (!STATUS.logged_in && STATUS.email && STATUS.space_id && STATUS.app_id) return "relogin";
   return "setup";
 }
-const CONN_TEXT = {ok: "已連線", relogin: "需要登入", setup: "尚未設定"};
+const CONN_TEXT = {ok: "已連線", relogin: "需要登入", setup: "尚未設定", offline: "連不到本機程式"};
 
 // loadStatus() calls this after every STATUS change; the dock calls it when its view changes.
 function syncConn(){
