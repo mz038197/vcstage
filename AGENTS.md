@@ -3,7 +3,7 @@
 The Agent Builder student project template: the left menu, the stage in the middle,
 and the student's agent on the right. Students download this repo.
 
-This file and `docs/` are for the teacher and the teacher's agents only.
+This file, `CLAUDE.md` and `docs/` are for the teacher and the teacher's agents only.
 `.gitattributes` keeps them out of the download zip.
 
 ## Agent skills
