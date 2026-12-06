@@ -7,9 +7,8 @@
   --good:#1f7a4d;--good-soft:#e8f4ee;--bad:#c0392b;--bad-soft:#faeceb;
   --warn:#b0870f;--warn-soft:#fbf3dc;
   --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
-  --brand:#10b981;   /* the screen of the VCStage wordmark, on both themes */
-  /* the wordmark face, as VCRouter and VCQuiz: system-ui is Microsoft JhengHei UI on zh-TW Windows, its bold Latin reads thin */
-  --wordmark:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,sans-serif;
+  --brand-green:#10b981;   /* wordmark screen, both themes; favicon.svg has a copy */
+  --wordmark:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,sans-serif;   /* as VCRouter: not system-ui, its zh-TW bold Latin is thin */
 }
 @media (prefers-color-scheme:dark){:root{
   --bg:#101012;--panel:#18181b;--line:#26262a;--line2:#333338;
@@ -37,11 +36,11 @@ body.nav-hidden #nav,body.nav-hidden #nav-resizer{display:none}
 body.nav-hidden #nav-reopen{display:block}
 body.nav-hidden .pagehead{padding-left:44px}
 .brand{padding:0 10px 4px}
-/* The VCStage wordmark (docs/adr/0001): the 12 x 14 glyph is the V, its 14-row cap height 0.72em, as tall as the C */
+/* VCStage wordmark (docs/adr/0001): the 12 x 14 glyph is the V; 14 rows = 0.72em, the height of the C */
 .wm{font-family:var(--wordmark);font-weight:700;font-size:20px;line-height:1.2;white-space:nowrap;color:var(--ink)}
 .wm-v{width:calc(.72em * 12 / 14);height:.72em;margin-right:-1px;vertical-align:baseline}
-.wm-screen{fill:var(--brand)}
-.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wm-screen{fill:var(--brand-green)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 nav a{display:flex;justify-content:space-between;align-items:center;color:var(--ink2);
       text-decoration:none;padding:6px 10px;border-radius:6px;font-size:13.5px;margin-top:2px}
 nav a:hover{background:var(--panel);color:var(--ink)}

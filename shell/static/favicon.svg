@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" shape-rendering="crispEdges">
   <!-- VCStage favicon: the screen glyph of the wordmark (index.html, docs/adr/0001) on a white tile,
-       like the VCRouter and VCQuiz ones. A favicon cannot read CSS variables: the screen is
-       the brand green of style.css, and the border is that green mixed with 45 percent black.
+       like the VCRouter and VCQuiz ones. A favicon cannot read CSS variables. The screen is
+       the brand green of style.css. The border is that green mixed with 45 percent black.
        Change the glyph here and in index.html together. -->
   <rect x="0.28125" y="0.28125" width="17.4375" height="17.4375" rx="2.25" fill="#ffffff" stroke="#096647" stroke-width="0.5625"/>
   <g transform="translate(3 2)" fill="#111827">

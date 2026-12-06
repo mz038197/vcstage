@@ -17,28 +17,28 @@ The VCRouter node and the VCQuiz node are a small 4 x 4 square. The VCStage scre
 ## Where it shows
 
 - The top of the left menu shows the still wordmark at 20px. There is no line of text under it.
-- The favicon (`shell/static/favicon.svg`) has the same glyph on a white tile. The edge of the tile is the green mixed with 45% black, `#096647`.
+- The favicon (`shell/static/favicon.svg`) has the same glyph on a white tile. The border of the tile is the green mixed with 45% black, `#096647`.
 - The tab title is the page name, then "· VCStage".
 - The colour of the letters is the text colour of the theme, so the wordmark works on the light theme and on the dark theme. The screen is green on both.
-- The face is Segoe UI Bold, the same font stack as the other two wordmarks (`--wordmark`).
+- The font is Segoe UI Bold, the same font stack as the other two wordmarks (`--wordmark`).
 
 ## Not in this decision
 
 - **No animation.** VCRouter and VCQuiz animate the glyph only on their sign-in page. VCStage has no sign-in page, so the glyph does not move.
 - **The page accent stays.** Only the wordmark uses the green. The buttons and the links keep the accent colour `--accent` from the Waku look.
 
-## Considered Options
+## Considered options
 
 A throwaway prototype on the branch `prototype/vcstage-logo` (commit `bd4cf1e`) compared four glyphs with `?variant=` and colours with `?accent=`:
 
-- **A, spotlight**: two beams with dithered light meet on a node over a stage floor. It was the clearest picture of a stage, but the dither turns grey at 16px.
+- **A, spotlight**: two beams with dithered light meet on a node over a stage floor. It was the clearest picture of a stage. But at 16px the dither turned grey.
 - **B, proscenium**: a bar on top makes a triangle that points down. It reads as a "down" sign.
-- **C, data stream**: dashed arms that flow into the node. It was the nearest to the VCRouter glyph.
-- **D, screen**: chosen by the Teacher.
+- **C, data stream**: dashed arms flow into the node. It was the nearest to the VCRouter glyph.
+- **D, screen**: the Teacher chose this glyph.
 
 The prototype drew the screen 11 columns wide, from column 1 to column 11, so it was half a column to the right of the V. The final glyph makes it 10 columns wide, centred under the V.
 
 ## Consequences
 
-- The glyph has two copies: the wordmark in `shell/static/index.html` and the favicon. The favicon cannot read CSS variables. A change to the shape or the green means editing both.
-- Off Windows, Segoe UI is usually missing and the wordmark falls back to the platform UI face. The 0.72em glyph then only roughly matches the C.
+- The glyph has two copies: the wordmark in `shell/static/index.html` and the favicon. The favicon cannot read CSS variables. When the shape or the green changes, edit both files.
+- Off Windows, Segoe UI is usually missing. The wordmark then uses the platform UI font, and the 0.72em glyph only roughly matches the C.
