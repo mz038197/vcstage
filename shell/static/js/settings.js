@@ -2,7 +2,8 @@
 // Login, pick Space/App, MCP links, Instruction line, test.
 
 const SET = {spaces: null, apps: null, appsFor: null, mcp: null, loginMsg: "", selMsg: "",
-             testState: "idle", testText: "", testErr: ""};
+             testState: "idle", testText: "", testErr: "",
+             form: null};   // {base, email} typed in a failed login; STATUS stays what the server says
 
 function isConfigured(){
   return STATUS && STATUS.logged_in && STATUS.space_id && STATUS.app_id;
@@ -19,12 +20,13 @@ function loginStep(){
     `<p>已登入：<b>${esc(s.email)}</b>（${esc(s.base_url)}）</p>
      <div class="row" style="margin-top:10px"><button class="save ghost" onclick="doLogout()">用別的帳號登入</button></div>`,
     {ok: true});
+  const form = SET.form || {base: s.base_url, email: s.email};
   const restarted = s.email && !SET.loginMsg
     ? `<div class="note">程式重新啟動後，密碼不會保留。請再輸入一次密碼。</div>` : "";
   return stepCard(1, "登入 Agent Builder", `${restarted}
-    <div class="fld">Base URL（平台網址）<input id="f-base" value="${esc(s.base_url)}"
+    <div class="fld">Base URL（平台網址）<input id="f-base" value="${esc(form.base)}"
       placeholder="${s.mock ? "模擬模式可以隨便填" : "例：http://172.16.36.62"}"></div>
-    <div class="fld">Email<input id="f-email" value="${esc(s.email)}" autocomplete="username"></div>
+    <div class="fld">Email<input id="f-email" value="${esc(form.email)}" autocomplete="username"></div>
     <div class="fld">密碼（只放在這台電腦的記憶體，不會存檔）
       <input id="f-pass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
     <button class="save" id="b-login" onclick="doLogin()">登入</button>
@@ -126,7 +128,7 @@ function resetLoginData(){ SET.spaces = null; SET.apps = null; SET.appsFor = nul
 async function submitLogin(base, email, password){
   const r = await postJSON("/api/login", {base_url: base, email, password});
   if (r.ok){
-    SET.loginMsg = ""; resetLoginData();
+    SET.loginMsg = ""; SET.form = null; resetLoginData();
     await loadStatus();
     onLoginChanged();
   }
@@ -143,7 +145,7 @@ async function doLogin(){
   pass.value = "";
   if (!r.ok){
     SET.loginMsg = r.data.error || "登入失敗。";
-    STATUS.base_url = base; STATUS.email = email;
+    SET.form = {base, email};
     renderSettings(); return;
   }
   await refreshSettings();
@@ -151,7 +153,6 @@ async function doLogin(){
 
 async function doLogout(){
   await postJSON("/api/logout");   // the server also forgets the Email
-
   resetLoginData(); SET.testState = "idle";
   await refreshSettings();
   onLoginChanged();
@@ -186,6 +187,7 @@ async function loadMcp(){
 
 async function doTest(){
   SET.testState = "running"; SET.testText = ""; SET.testErr = "";
+  const stageMark = STAGE_EVENTS;
   renderSettings();
   let failed = false;
   await streamChat({message: "請用一句話介紹你自己", test: true}, ev => {
@@ -195,5 +197,5 @@ async function doTest(){
   SET.testState = failed || !SET.testText ? "err" : "ok";
   if (!failed && !SET.testText) SET.testErr = "agent 沒有回覆文字。請檢查 agent 的設定。";
   await refreshSettings();
-  reloadStage();
+  reloadStageIfMissed(stageMark);
 }

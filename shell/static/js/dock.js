@@ -108,6 +108,7 @@ async function sendChat(){
   if (!text || SENDING) return;
   input.value = "";
   SENDING = true; btn.disabled = true;
+  const stageMark = STAGE_EVENTS;
   CHAT.push({role: "user", text});
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
   CHAT.push(reply);
@@ -124,7 +125,7 @@ async function sendChat(){
   syncChatLog();
   SENDING = false; btn.disabled = false;
   input.focus();
-  reloadStage();   // backup: the file watcher should already have done it
+  reloadStageIfMissed(stageMark);   // backup, in case the file watcher missed a change
   if (reply.code === "auth") await loadStatus();   // shows the re-login card
 }
 

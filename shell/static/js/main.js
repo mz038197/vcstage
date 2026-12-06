@@ -72,13 +72,22 @@ function onLoginChanged(){
 }
 
 // --- stage: reload the iframe when any file in stage/ changes
+let STAGE_EVENTS = 0;   // how many change events the watcher has handled
+
 function reloadStage(){
   const f = document.getElementById("stage");
   try { f.contentWindow.location.reload(); } catch(e){ f.src = f.src; }
 }
+// After an agent reply: reload as a backup only if the watcher handled no change
+// since `mark` (STAGE_EVENTS taken before the reply). Else the stage would load twice.
+function reloadStageIfMissed(mark){
+  if (STAGE_EVENTS === mark) reloadStage();
+}
+
 function watchStage(){
   const es = new EventSource("/api/stage/events");
   es.addEventListener("change", async () => {   // pages.json may have changed too
+    STAGE_EVENTS++;
     await loadPages();
     if (!showPage()) reloadStage();   // a new page loads by itself; reload only the same page
   });
