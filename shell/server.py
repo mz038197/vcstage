@@ -66,7 +66,7 @@ def save_env(**values) -> None:
 
 def require_client():
     if not STATE.client or not STATE.client.token:
-        raise HTTPException(401, "尚未登入，請在右邊的對話框輸入密碼登入。")
+        raise HTTPException(401, "尚未登入，請打開右邊的「Agent 設定」登入。")
     return STATE.client
 
 

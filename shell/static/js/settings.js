@@ -4,6 +4,9 @@
 const SET = {spaces: null, apps: null, appsFor: null, mcp: null, loginMsg: "", selMsg: "",
              testState: "idle", testText: "", testErr: ""};
 
+// True after "用別的帳號登入": the dock must not offer the old account again.
+let SIGNED_OUT = false;
+
 function isConfigured(){
   return STATUS && STATUS.logged_in && STATUS.space_id && STATUS.app_id;
 }
@@ -19,7 +22,7 @@ function loginStep(){
     `<p>已登入：<b>${esc(s.email)}</b>（${esc(s.base_url)}）</p>
      <div class="row" style="margin-top:10px"><button class="save ghost" onclick="doLogout()">用別的帳號登入</button></div>`,
     {ok: true});
-  const restarted = s.email && !SET.loginMsg
+  const restarted = s.email && !SET.loginMsg && !SIGNED_OUT
     ? `<div class="note">程式重新啟動後，密碼不會保留。請再輸入一次密碼。</div>` : "";
   return stepCard(1, "登入 Agent Builder", `${restarted}
     <div class="fld">Base URL（平台網址）<input id="f-base" value="${esc(s.base_url)}"
@@ -98,7 +101,6 @@ function renderSettings(){
   if (!STATUS) return;
   document.getElementById("settings").innerHTML =
     loginStep() + selectStep() + mcpStep() + instructionStep() + testStep() + doneCard();
-  syncConn();
 }
 
 // Load whatever the current step needs, then render.
@@ -122,26 +124,36 @@ function handleAuthFail(r){
 }
 function resetLoginData(){ SET.spaces = null; SET.apps = null; SET.appsFor = null; SET.mcp = null; }
 
+// The one login call, for the settings step and the dock's re-login card.
+// Returns the API answer; on success it resets the cached lists and STATUS.
+async function submitLogin(base, email, password){
+  const r = await postJSON("/api/login", {base_url: base, email, password});
+  if (r.ok){
+    SIGNED_OUT = false; SET.loginMsg = ""; resetLoginData();
+    await loadStatus();
+    onLoginChanged();
+  }
+  return r;
+}
+
 async function doLogin(){
   const base = document.getElementById("f-base").value.trim();
   const email = document.getElementById("f-email").value.trim();
   const pass = document.getElementById("f-pass");
   const btn = document.getElementById("b-login");
   btn.disabled = true; btn.textContent = "登入中…";
-  const r = await postJSON("/api/login", {base_url: base || (STATUS.mock ? "http://mock.local" : ""),
-                                          email, password: pass.value});
+  const r = await submitLogin(base || (STATUS.mock ? "http://mock.local" : ""), email, pass.value);
   pass.value = "";
   if (!r.ok){
     SET.loginMsg = r.data.error || "登入失敗。";
     STATUS.base_url = base; STATUS.email = email;
     renderSettings(); return;
   }
-  SET.loginMsg = ""; resetLoginData();
   await refreshSettings();
-  onLoginChanged();
 }
 
 async function doLogout(){
+  SIGNED_OUT = true;
   await postJSON("/api/logout");
   resetLoginData(); SET.testState = "idle";
   await refreshSettings();

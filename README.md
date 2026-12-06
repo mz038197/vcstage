@@ -50,12 +50,29 @@ Base URL、Email、Space ID、App ID 會存到 `.env`。`.env` 不會進 git。
 
 `stage/AGENT.md` 告訴 agent：舞台顯示什麼、可以改哪些檔案、資料的格式、哪些檔案不可以改。請把裡面 `【】` 的地方改成你自己的專案。
 
+## 在左邊選單加一頁
+
+1. 在 `stage/` 裡新增一個 HTML 檔，例如 `stage/about.html`。
+2. 在 `stage/pages.json` 加一行：
+
+   ```json
+   [
+     {"title": "舞台", "file": "index.html"},
+     {"title": "關於", "file": "about.html"}
+   ]
+   ```
+
+3. 存檔。左邊選單會自動多出「關於」。
+
+`file` 是 `stage/` 裡的路徑，不可以有 `..`。`pages.json` 格式錯了，選單只會顯示「舞台」。
+
 ## 資料夾
 
 ```
 shell/        老師的殼層，學生不用改
 stage/        你的區域
   index.html  舞台頁面
+  pages.json  左邊選單的頁面清單
   AGENT.md    給 agent 讀的規則
   data/       舞台讀的資料（agent 改這裡）
 mcp_servers.json  老師提供的 MCP Server 清單

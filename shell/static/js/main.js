@@ -2,8 +2,43 @@
 // Resizer and hide/show logic adapted from Waku (MIT).
 // The left menu has only the student's pages; the agent settings live in the dock.
 
-function markNav(){
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === "stage"));
+// --- pages: the student lists them in stage/pages.json, so they never edit shell/.
+// [{"title": "舞台", "file": "index.html"}, {"title": "關於", "file": "about.html"}]
+// The URL hash keeps the open page: #/about.html
+const DEFAULT_PAGES = [{title: "舞台", file: "index.html"}];
+let PAGES = DEFAULT_PAGES;
+
+function safePage(p){
+  // a plain relative path inside stage/: no "..", no leading "/", no "http:"
+  return p && typeof p.title === "string" && typeof p.file === "string" &&
+    /^[\w\-./]+$/.test(p.file) && !p.file.startsWith("/") && !p.file.split("/").includes("..");
+}
+
+async function loadPages(){
+  try {
+    const res = await fetch("/stage/pages.json", {cache: "no-store"});
+    const list = res.ok ? (await res.json()).filter(safePage) : [];
+    PAGES = list.length ? list : DEFAULT_PAGES;
+  } catch(e){ PAGES = DEFAULT_PAGES; }   // missing or broken JSON: keep one page
+}
+
+function currentPage(){
+  const file = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
+  return PAGES.find(p => p.file === file) || PAGES[0];
+}
+
+function renderNav(){
+  const cur = currentPage();
+  document.getElementById("pages").innerHTML = PAGES.map(p =>
+    `<a href="#/${esc(p.file)}" class="${p === cur ? "on" : ""}">${esc(p.title)}</a>`).join("");
+}
+
+function showPage(){
+  const page = currentPage();
+  renderNav();
+  document.getElementById("title").textContent = page.title;
+  const f = document.getElementById("stage"), src = "/stage/" + page.file;
+  if (f.getAttribute("src") !== src) f.setAttribute("src", src);
 }
 
 function syncSub(){
@@ -17,7 +52,6 @@ function syncSub(){
 // Called after login, logout or a new Space/App choice.
 function onLoginChanged(){
   syncSub();
-  syncConn();
   CHAT.length = 0; syncChatLog();
 }
 
@@ -28,7 +62,9 @@ function reloadStage(){
 }
 function watchStage(){
   const es = new EventSource("/api/stage/events");
-  es.addEventListener("change", reloadStage);
+  es.addEventListener("change", async () => {   // pages.json may have changed too
+    await loadPages(); showPage(); reloadStage();
+  });
   // EventSource reconnects by itself after a server restart ("retry: 2000").
 }
 
@@ -64,14 +100,15 @@ function wireChrome(){
 
 async function boot(){
   wireChrome(); wireDock(); watchStage();
+  await loadPages(); showPage();
+  window.addEventListener("hashchange", showPage);
   await loadStatus();
   if (!STATUS){ document.getElementById("sub").textContent = "連不到本機程式"; return; }
   document.body.classList.toggle("mock", !!STATUS.mock);
-  markNav(); syncSub();
+  syncSub();
   // First run: open the agent settings. After a restart (only the password is gone)
-  // syncConn shows the re-login card in the dock instead.
+  // loadStatus -> syncConn already shows the re-login card in the dock instead.
   if (connState() === "setup") openSettings();
-  else syncConn();
 }
 
 boot();

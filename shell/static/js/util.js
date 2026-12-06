@@ -24,7 +24,7 @@ const postJSON = (url, body) => api("POST", url, body || {});
 
 async function loadStatus(){
   const r = await getJSON("/api/status");
-  if (r.ok) STATUS = r.data;
+  if (r.ok){ STATUS = r.data; syncConn(); }   // syncConn is in dock.js (runs after load)
   return STATUS;
 }
 

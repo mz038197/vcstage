@@ -16,12 +16,12 @@ let SETTINGS_OPEN = false;
 function connState(){
   if (!STATUS) return "setup";
   if (isConfigured()) return "ok";
-  if (!STATUS.logged_in && STATUS.email && STATUS.space_id && STATUS.app_id) return "relogin";
+  if (!STATUS.logged_in && !SIGNED_OUT && STATUS.email && STATUS.space_id && STATUS.app_id) return "relogin";
   return "setup";
 }
 const CONN_TEXT = {ok: "已連線", relogin: "需要登入", setup: "尚未設定"};
 
-// Call after every change to STATUS.
+// loadStatus() calls this after every STATUS change; the dock calls it when its view changes.
 function syncConn(){
   const s = connState();
   for (const id of ["conn-dot", "conn-dot2"]) document.getElementById(id).className = "dot " + s;
@@ -68,16 +68,12 @@ function renderRelogin(show){
 async function doRelogin(){
   const pass = document.getElementById("rl-pass"), btn = document.getElementById("rl-btn");
   btn.disabled = true; btn.textContent = "登入中…";
-  const r = await postJSON("/api/login", {base_url: STATUS.base_url, email: STATUS.email, password: pass.value});
+  const r = await submitLogin(STATUS.base_url, STATUS.email, pass.value);
   pass.value = "";
   if (!r.ok){
     btn.disabled = false; btn.textContent = "登入";
     document.getElementById("rl-msg").textContent = r.data.error || "登入失敗。";
-    return;
   }
-  SET.loginMsg = ""; resetLoginData();
-  await loadStatus();
-  onLoginChanged();
 }
 
 // ---------- chat
@@ -129,7 +125,7 @@ async function sendChat(){
   SENDING = false; btn.disabled = false;
   input.focus();
   reloadStage();   // backup: the file watcher should already have done it
-  if (reply.code === "auth"){ await loadStatus(); syncConn(); }
+  if (reply.code === "auth") await loadStatus();   // shows the re-login card
 }
 
 async function newChat(){
@@ -152,7 +148,12 @@ function wireDock(){
   document.getElementById("newchat").onclick = newChat;
   document.getElementById("conn-chip").onclick = () => SETTINGS_OPEN ? closeSettings() : openSettings();
   document.getElementById("settings-back").onclick = closeSettings;
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && SETTINGS_OPEN) closeSettings(); });
+  document.addEventListener("keydown", e => {
+    // Esc closes the settings, but not while the student types in a field
+    if (e.key !== "Escape" || !SETTINGS_OPEN) return;
+    if (e.target.closest && e.target.closest("input, select, textarea")) return;
+    closeSettings();
+  });
   document.getElementById("dock-close").onclick = () => setDockClosed(true);
   document.getElementById("dock-reopen").onclick = () => setDockClosed(false);
   setDockClosed(localStorage.getItem("dockClosed") === "1");
