@@ -1,13 +1,89 @@
 // Chat dock (right column). Look and flow adapted from Waku's dock (MIT).
-// One Agent Builder Session per conversation. The backend keeps the Session id;
-// "新對話" drops it so the next message makes a new one.
+// The dock holds everything about the agent:
+//   - the chat: one Agent Builder Session per conversation. The backend keeps the
+//     Session id; "新對話" drops it so the next message makes a new one.
+//   - the connection chip in the header, which opens the agent settings in the dock.
+//   - the re-login card: after a restart only the password is gone, so the student
+//     types it here instead of going through the settings again.
 
 const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, error, code}
 let SENDING = false;
+let SETTINGS_OPEN = false;
 
+// ---------- connection state
+// "ok": ready to chat. "relogin": everything is set, only the password is gone.
+// "setup": first run, or Space/App not chosen yet.
+function connState(){
+  if (!STATUS) return "setup";
+  if (isConfigured()) return "ok";
+  if (!STATUS.logged_in && STATUS.email && STATUS.space_id && STATUS.app_id) return "relogin";
+  return "setup";
+}
+const CONN_TEXT = {ok: "已連線", relogin: "需要登入", setup: "尚未設定"};
+
+// Call after every change to STATUS.
+function syncConn(){
+  const s = connState();
+  for (const id of ["conn-dot", "conn-dot2"]) document.getElementById(id).className = "dot " + s;
+  document.getElementById("conn-dot2").title = CONN_TEXT[s];
+  document.getElementById("conn-text").textContent = CONN_TEXT[s];
+  document.getElementById("dock-title").textContent = SETTINGS_OPEN ? "Agent 設定" : "和我的 Agent 對話";
+  const needsLogin = s === "relogin" && !SETTINGS_OPEN;
+  document.body.classList.toggle("needs-login", needsLogin);
+  renderRelogin(needsLogin);
+}
+
+// ---------- settings inside the dock
+function openSettings(){
+  SETTINGS_OPEN = true;
+  document.body.classList.add("settings-open");
+  setDockClosed(false);
+  syncConn();
+  refreshSettings();
+}
+function closeSettings(){
+  SETTINGS_OPEN = false;
+  document.body.classList.remove("settings-open");
+  syncConn();
+  if (connState() === "ok") document.getElementById("dmsg").focus();
+}
+
+// ---------- re-login card
+function renderRelogin(show){
+  const el = document.getElementById("relogin");
+  if (!show){ el.innerHTML = ""; return; }
+  if (el.firstChild) return;   // already shown: keep what the student typed
+  el.innerHTML = `<div class="relogin-card">
+    <div class="t"><span class="dot relogin"></span>連線已中斷</div>
+    <p>程式重新啟動後，密碼不會保留。請再輸入 <b>${esc(STATUS.email)}</b> 的密碼。</p>
+    <div class="row">
+      <input type="password" id="rl-pass" placeholder="密碼" autocomplete="current-password"
+        onkeydown="if(event.key==='Enter')doRelogin()">
+      <button class="save" id="rl-btn" onclick="doRelogin()">登入</button>
+      <a href="#" class="sublink" onclick="openSettings();return false">其他設定</a>
+    </div>
+    <div class="msgline err" id="rl-msg"></div></div>`;
+}
+
+async function doRelogin(){
+  const pass = document.getElementById("rl-pass"), btn = document.getElementById("rl-btn");
+  btn.disabled = true; btn.textContent = "登入中…";
+  const r = await postJSON("/api/login", {base_url: STATUS.base_url, email: STATUS.email, password: pass.value});
+  pass.value = "";
+  if (!r.ok){
+    btn.disabled = false; btn.textContent = "登入";
+    document.getElementById("rl-msg").textContent = r.data.error || "登入失敗。";
+    return;
+  }
+  SET.loginMsg = ""; resetLoginData();
+  await loadStatus();
+  onLoginChanged();
+}
+
+// ---------- chat
 function errorHint(code){
-  if (code === "auth") return `<br><a href="#settings">到「設定」重新登入</a>`;
-  if (code === "config") return `<br><a href="#settings">到「設定」完成設定</a>`;
+  if (code === "auth" || code === "config")
+    return `<br><a href="#" onclick="openSettings();return false">打開 Agent 設定</a>`;
   if (code === "network") return `<br>請確認這台電腦連得到學校的伺服器。`;
   return "";
 }
@@ -53,7 +129,7 @@ async function sendChat(){
   SENDING = false; btn.disabled = false;
   input.focus();
   reloadStage();   // backup: the file watcher should already have done it
-  if (reply.code === "auth"){ await loadStatus(); syncSettingsBadge(); }
+  if (reply.code === "auth"){ await loadStatus(); syncConn(); }
 }
 
 async function newChat(){
@@ -64,14 +140,21 @@ async function newChat(){
   document.getElementById("dmsg").focus();
 }
 
+function setDockClosed(v){
+  document.body.classList.toggle("dock-closed", v);
+  localStorage.setItem("dockClosed", v ? "1" : "0");
+}
+
 function wireDock(){
   const b = document.getElementById("dsend"), i = document.getElementById("dmsg");
   b.onclick = sendChat;
   i.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) sendChat(); };
   document.getElementById("newchat").onclick = newChat;
-  const setClosed = v => { document.body.classList.toggle("dock-closed", v); localStorage.setItem("dockClosed", v ? "1" : "0"); };
-  document.getElementById("dock-close").onclick = () => setClosed(true);
-  document.getElementById("dock-reopen").onclick = () => setClosed(false);
-  setClosed(localStorage.getItem("dockClosed") === "1");
+  document.getElementById("conn-chip").onclick = () => SETTINGS_OPEN ? closeSettings() : openSettings();
+  document.getElementById("settings-back").onclick = closeSettings;
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && SETTINGS_OPEN) closeSettings(); });
+  document.getElementById("dock-close").onclick = () => setDockClosed(true);
+  document.getElementById("dock-reopen").onclick = () => setDockClosed(false);
+  setDockClosed(localStorage.getItem("dockClosed") === "1");
   syncChatLog();
 }

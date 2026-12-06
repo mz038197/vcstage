@@ -1,17 +1,9 @@
-// Routing, resizable columns, stage auto-reload, bootstrap. Loads LAST.
+// Page head, resizable columns, stage auto-reload, bootstrap. Loads LAST.
 // Resizer and hide/show logic adapted from Waku (MIT).
+// The left menu has only the student's pages; the agent settings live in the dock.
 
-const TITLES = {stage: "舞台", settings: "設定"};
-
-function render(){
-  const v = (location.hash || "#stage").slice(1);
-  const view = TITLES[v] ? v : "stage";
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === view));
-  document.querySelectorAll(".view").forEach(el => el.classList.toggle("on", el.id === "view-" + view));
-  document.getElementById("title").textContent = TITLES[view];
-  document.getElementById("reload-stage").style.display = view === "stage" ? "" : "none";
-  if (view === "settings") refreshSettings();
-  syncSub();
+function markNav(){
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.v === "stage"));
 }
 
 function syncSub(){
@@ -25,6 +17,7 @@ function syncSub(){
 // Called after login, logout or a new Space/App choice.
 function onLoginChanged(){
   syncSub();
+  syncConn();
   CHAT.length = 0; syncChatLog();
 }
 
@@ -74,11 +67,11 @@ async function boot(){
   await loadStatus();
   if (!STATUS){ document.getElementById("sub").textContent = "連不到本機程式"; return; }
   document.body.classList.toggle("mock", !!STATUS.mock);
-  syncSettingsBadge();
-  // Not configured (or not logged in after a restart): open Settings first.
-  if (!isConfigured() && location.hash !== "#settings") location.hash = "#settings";
-  else render();
+  markNav(); syncSub();
+  // First run: open the agent settings. After a restart (only the password is gone)
+  // syncConn shows the re-login card in the dock instead.
+  if (connState() === "setup") openSettings();
+  else syncConn();
 }
 
-window.addEventListener("hashchange", render);
 boot();

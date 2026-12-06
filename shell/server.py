@@ -66,14 +66,14 @@ def save_env(**values) -> None:
 
 def require_client():
     if not STATE.client or not STATE.client.token:
-        raise HTTPException(401, "尚未登入，請到「設定」輸入密碼登入。")
+        raise HTTPException(401, "尚未登入，請在右邊的對話框輸入密碼登入。")
     return STATE.client
 
 
 def require_ids() -> tuple[int, int]:
     space, app_id = env("MITAC_SPACE_ID"), env("MITAC_APP_ID")
     if not space or not app_id:
-        raise HTTPException(400, "還沒選 Space 和 App，請到「設定」完成第 2 步。")
+        raise HTTPException(400, "還沒選 Space 和 App，請打開「Agent 設定」完成第 2 步。")
     return int(space), int(app_id)
 
 
@@ -261,7 +261,7 @@ def error_stream(e: HTTPException) -> StreamingResponse:
 
 class ChatBody(BaseModel):
     message: str
-    test: bool = False  # 設定頁第 5 步：用一個新的 Session，不影響右邊的對話
+    test: bool = False  # Agent 設定第 5 步：用一個新的 Session，不影響右邊的對話
 
 
 @app.post("/api/session/new")

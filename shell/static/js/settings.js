@@ -1,4 +1,5 @@
-// Settings page: 5 steps. Login, pick Space/App, MCP links, Instruction line, test.
+// Agent settings, shown inside the chat dock: 5 steps.
+// Login, pick Space/App, MCP links, Instruction line, test.
 
 const SET = {spaces: null, apps: null, appsFor: null, mcp: null, loginMsg: "", selMsg: "",
              testState: "idle", testText: "", testErr: ""};
@@ -89,21 +90,15 @@ function testStep(){
 function doneCard(){
   if (SET.testState !== "ok") return "";
   return `<div class="card done"><h2>設定完成</h2>
-    <p>現在可以在右邊和你的 agent 對話。agent 改了 <code>stage/</code> 裡的檔案，中間的舞台會自動更新。</p>
-    <div class="row" style="margin-top:10px"><a class="save" href="#stage" style="text-decoration:none">前往舞台</a></div></div>`;
+    <p>現在可以和你的 agent 對話。agent 改了 <code>stage/</code> 裡的檔案，中間的舞台會自動更新。</p>
+    <div class="row" style="margin-top:10px"><button class="save" onclick="closeSettings()">開始對話</button></div></div>`;
 }
 
 function renderSettings(){
   if (!STATUS) return;
   document.getElementById("settings").innerHTML =
     loginStep() + selectStep() + mcpStep() + instructionStep() + testStep() + doneCard();
-  syncSettingsBadge();
-}
-
-function syncSettingsBadge(){
-  const n = document.getElementById("n-settings");
-  n.textContent = isConfigured() ? "" : (STATUS && !STATUS.logged_in ? "需登入" : "未完成");
-  n.className = "n warn";
+  syncConn();
 }
 
 // Load whatever the current step needs, then render.
