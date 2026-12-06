@@ -1,7 +1,7 @@
 // Agent settings, shown inside the chat dock: 5 steps.
-// Login, pick Space/App, MCP links, Instruction line, test.
+// Login, pick Space/App, authorize MCP Servers and API tools, Instruction line, test.
 
-const SET = {spaces: null, apps: null, appsFor: null, mcp: null, loginMsg: "", selMsg: "",
+const SET = {spaces: null, apps: null, appsFor: null, auth: null, loginMsg: "", selMsg: "",
              testState: "idle", testText: "", testErr: "",
              form: null};   // {base, email} typed in a failed login; STATUS stays what the server says
 
@@ -51,22 +51,35 @@ function selectStep(){
   return stepCard(2, "選擇 Space 和 App", body, {locked, ok: !locked && s.space_id && s.app_id});
 }
 
-function mcpStep(){
+// One group of authorization links: the MCP Servers or the API tools.
+function authGroup(title, items){
+  if (!items.length) return "";
+  return `<div class="authgrp"><div class="authh">${title}</div><ul class="authlist">${items.map(l => `<li>
+    <span class="authname">${esc(l.name)}</span>
+    ${l.connected ? `<span class="authok">已授權</span>`
+                  : `<a class="authgo" href="${esc(l.url)}" target="_blank" rel="noopener">授權</a>`}</li>`).join("")}</ul></div>`;
+}
+
+function authStep(){
   const s = STATUS, locked = !(s.logged_in && s.space_id && s.app_id);
-  let body;
+  const a = SET.auth;
+  let body, ok = false;
   if (locked) body = `<p>先完成第 1、2 步。</p>`;
-  else if (!SET.mcp) body = `<p class="meta">讀取中&hellip;</p>`;
-  else if (SET.mcp.error) body = `<p class="msgline err">${esc(SET.mcp.error)}</p>`;
+  else if (!a) body = `<p class="meta">讀取中&hellip;</p>`;
+  else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>
+    <button class="save ghost" onclick="loadAuth()">重新檢查</button>`;
   else {
-    const m = SET.mcp;
-    body = `<p>你的 agent 要用 MCP 改這個專案的檔案。請點下面每一個連結，完成授權。</p>
-      <div class="note">先在同一個瀏覽器登入 <a href="${esc(m.platform_url)}" target="_blank" rel="noopener">Agent Builder 平台</a>，再點授權連結。沒有先登入，平台會回 401。</div>
-      ${m.note ? `<p class="meta">${esc(m.note)}</p>` : ""}
-      ${m.links.length
-        ? `<ul class="links">${m.links.map(l => `<li>${esc(l.name)}：<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.url)}</a></li>`).join("")}</ul>`
-        : `<p class="msgline err">沒有可以授權的 MCP Server。請老師在 <code>mcp_servers.json</code> 填入清單。</p>`}`;
+    const all = [...a.mcp, ...a.api];
+    ok = all.every(l => l.connected);
+    body = !all.length
+      ? `<p>這個 Space 沒有要你自己授權的 MCP Server 或 API 工具。</p>`
+      : `<p>你的 agent 要用這些工具。請點每一個「授權」，在平台上同意。</p>
+        <div class="note">先在同一個瀏覽器登入 <a href="${esc(a.platform_url)}" target="_blank" rel="noopener">Agent Builder 平台</a>，再點授權。沒有先登入，平台會回 401。</div>
+        ${authGroup("MCP Server", a.mcp)}${authGroup("API 工具", a.api)}
+        <button class="save ghost" onclick="loadAuth()">重新檢查</button>
+        ${ok ? `<div class="msgline okm">全部都授權了。</div>` : ""}`;
   }
-  return stepCard(3, "授權 MCP", body, {locked});
+  return stepCard(3, "授權 MCP 和 API 工具", body, {locked, ok});
 }
 
 function instructionStep(){
@@ -99,7 +112,7 @@ function doneCard(){
 function renderSettings(){
   if (!STATUS) return;
   document.getElementById("settings").innerHTML =
-    loginStep() + selectStep() + mcpStep() + instructionStep() + testStep() + doneCard();
+    loginStep() + selectStep() + authStep() + instructionStep() + testStep() + doneCard();
 }
 
 // Load whatever the current step needs, then render.
@@ -114,14 +127,14 @@ async function refreshSettings(){
     if (STATUS.space_id) await loadApps(STATUS.space_id, true);
     renderSettings();
   }
-  if (STATUS.space_id && STATUS.app_id && !SET.mcp) await loadMcp();
+  if (STATUS.space_id && STATUS.app_id && !SET.auth) await loadAuth();
 }
 
 function handleAuthFail(r){
   if (r.status === 401){ SET.loginMsg = r.data.error || "登入已失效，請重新登入。"; resetLoginData(); }
   refreshSettings();
 }
-function resetLoginData(){ SET.spaces = null; SET.apps = null; SET.appsFor = null; SET.mcp = null; }
+function resetLoginData(){ SET.spaces = null; SET.apps = null; SET.appsFor = null; SET.auth = null; }
 
 // The one login call, for the settings step and the dock's re-login card.
 // Returns the API answer; on success it resets the cached lists and STATUS.
@@ -173,15 +186,17 @@ async function doSelect(){
   if (!space || !app){ SET.selMsg = "請選 Space 和 App。"; renderSettings(); return; }
   const r = await postJSON("/api/select", {space_id: Number(space), app_id: Number(app)});
   SET.selMsg = r.ok ? "已儲存到 .env。" : (r.data.error || "儲存失敗。");
-  SET.mcp = null;
+  SET.auth = null;
   await refreshSettings();
   onLoginChanged();
 }
 
-async function loadMcp(){
-  const r = await getJSON("/api/mcp_links");
+// The MCP Servers and API tools of this Space, and whether this account authorized each one.
+// "重新檢查" calls this again after the student authorized in the platform.
+async function loadAuth(){
+  const r = await getJSON("/api/oauth_links");
   if (r.status === 401) return handleAuthFail(r);
-  SET.mcp = r.ok ? r.data : {error: r.data.error || "讀不到 MCP 清單。"};
+  SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};
   renderSettings();
 }
 

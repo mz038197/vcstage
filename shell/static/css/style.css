@@ -84,8 +84,15 @@ h1{font-size:17px;font-weight:600}
 .msgline.err{color:var(--bad)}
 .msgline.okm{color:var(--good)}
 .note{background:var(--warn-soft);color:var(--ink);border-radius:7px;padding:8px 11px;font-size:12.5px;margin:8px 0}
-.links a{color:var(--accent);word-break:break-all}
-.links li{margin:4px 0}
+/* step 3: one row for each MCP Server or API tool */
+.authgrp{margin:10px 0}
+.authh{font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:4px}
+.card .authlist{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:8px}
+.authlist li{display:flex;align-items:center;gap:10px;padding:7px 10px;border-top:1px solid var(--line)}
+.authlist li:first-child{border-top:none}
+.authname{flex:1;min-width:0;overflow-wrap:anywhere}
+.authok{font-size:12px;font-weight:600;color:var(--good);background:var(--good-soft);border-radius:99px;padding:1px 9px}
+.authgo{font-size:12px;font-weight:600;color:#fff;background:var(--accent);border-radius:6px;padding:3px 11px;text-decoration:none}
 .quote{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px solid var(--line);border-radius:8px;
        padding:10px 12px;margin:6px 0 10px;color:var(--ink)}
 .testout{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;

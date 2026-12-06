@@ -13,8 +13,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
-from .mitac import connect_link
-
 EXAMPLE_JSON = Path(__file__).resolve().parent.parent / "stage" / "data" / "example.json"
 
 CANNED_REPLY = (
@@ -41,9 +39,10 @@ class MockClient:
         return [{"id": 10 + space_id, "name": f"我的 Agent（Space {space_id}）"},
                 {"id": 20 + space_id, "name": "練習用 Agent"}]
 
-    def list_mcp_servers(self, space_id: int) -> list[dict]:
-        return [{"id": 3, "mcp_name": "vans-mcp（模擬）", "auth_type": "oauth2"},
-                {"id": 4, "mcp_name": "stage-files（模擬）", "auth_type": "oauth2"}]
+    def list_connectable(self, space_id: int) -> dict:
+        return {"w1": [{"server_id": 5, "server_name": "Google Calendar API（模擬）", "connected": False}],
+                "mcp": [{"server_id": 3, "server_name": "vans-mcp（模擬）", "connected": True},
+                        {"server_id": 4, "server_name": "stage-files（模擬）", "connected": False}]}
 
     def create_session(self, space_id: int, app_id: int) -> str:
         return f"mock-{uuid.uuid4().hex[:8]}"
@@ -68,4 +67,4 @@ def touch_example_json(text: str) -> None:
     EXAMPLE_JSON.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-__all__ = ["MockClient", "connect_link"]
+__all__ = ["MockClient"]

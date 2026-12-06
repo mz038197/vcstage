@@ -31,7 +31,7 @@ Agent Builder 學生專案範本。
 3. 第一次打開時，右邊會自動顯示「Agent 設定」。完成 5 個步驟：
    1. 登入 Agent Builder（Base URL、Email、密碼）。
    2. 選擇 Space 和 App（你的 agent）。
-   3. 點 MCP 授權連結。先在同一個瀏覽器登入平台，否則平台會回 401。
+   3. 授權 MCP Server 和 API 工具：點每一個「授權」。先在同一個瀏覽器登入平台，否則平台會回 401。授權完按「重新檢查」。
    4. 把 Instruction 那一行貼到你的 agent（見下面）。
    5. 送出測試訊息，看到回覆就完成了。
 
@@ -83,12 +83,11 @@ stage/        你的區域
   pages.json  左邊選單的頁面清單
   AGENT.md    給 agent 讀的規則
   data/       舞台讀的資料（agent 改這裡）
-mcp_servers.json  老師提供的 MCP Server 清單
 ```
 
 ## 給老師
 
-- `mcp_servers.json`：學生帳號不能列出 MCP Server（平台回 403）。這時程式改用這個檔案的清單產生授權連結。格式是 `[{"id": 3, "name": "vans-mcp"}]`。範本裡是空清單，請發給學生前填好。
+- 第 3 步的清單來自平台（API 文件 Ch.8 `GET /api/v1/identity/oauth/connectable`）。學生帳號只要是這個 Space 的成員就讀得到，不用 Admin。在平台上新增要授權的 MCP Server 或 API 工具，學生按「重新檢查」就會看到。
 - 其他電腦要連進來：`uv run app --host 0.0.0.0`。改連接埠：`--port 8800`。不要自動開瀏覽器：`--no-browser`。
 - 模擬模式：不連學校伺服器，用假資料試用介面。登入時什麼都可以填。對話會回固定的文字，並改 `stage/data/example.json`，讓你看到舞台自動更新。畫面左邊會顯示「模擬模式」。
 

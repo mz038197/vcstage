@@ -22,13 +22,12 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .mitac import AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, connect_link
+from .mitac import AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, connect_links
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
 STAGE = ROOT / "stage"
 ENV_FILE = ROOT / ".env"
-MCP_FALLBACK = ROOT / "mcp_servers.json"
 DEFAULT_PORT = 8790
 POLL_SECONDS = 1.0
 
@@ -224,31 +223,18 @@ def select(body: SelectBody):
     return {"ok": True}
 
 
-@app.get("/api/mcp_links")
-def mcp_links():
-    """先用學生的 token 列 MCP Server；403 或其他錯誤就改用老師給的 mcp_servers.json。"""
+@app.get("/api/oauth_links")
+def oauth_links():
+    """這個 Space 裡要授權的 MCP Server 和 API 工具。學生帳號就能讀，不用 Admin。"""
     c = require_client()
-    base = c.base
-    source, note, servers = "api", "", []
+    space, _ = require_ids()
     try:
-        space, _ = require_ids()
-        raw = c.list_mcp_servers(space)
-        servers = [{"id": s["id"], "name": s.get("mcp_name") or s.get("name") or f"MCP {s['id']}"}
-                   for s in raw if s.get("auth_type", "oauth2") == "oauth2"]
-    except AuthError:
-        STATE.client = None
-        raise HTTPException(401, "登入已失效，請重新登入。")
-    except (MitacError, HTTPException, KeyError, ValueError) as e:
-        source = "file"
-        note = "403：學生帳號不能列出 MCP Server，改用老師提供的清單。" if isinstance(e, ForbiddenError) \
-            else "無法從平台列出 MCP Server，改用老師提供的清單。"
-        try:
-            servers = json.loads(MCP_FALLBACK.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            servers = []
-    links = [{"name": s.get("name", f"MCP {s['id']}"), "url": connect_link(base, s["id"])}
-             for s in servers if "id" in s]
-    return {"source": source, "note": note, "platform_url": base, "links": links}
+        data = call(c.list_connectable, space)
+    except HTTPException as e:
+        if e.status_code == 403:
+            raise HTTPException(403, "這個帳號不是這個 Space 的成員，看不到要授權的工具。請問老師。")
+        raise
+    return {"platform_url": c.base, **connect_links(c.base, data)}
 
 
 # --- chat

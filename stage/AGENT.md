@@ -44,7 +44,7 @@
 - `shell/` 資料夾裡的全部檔案。
 - `stage/AGENT.md`（這個檔案）。
 - `stage/index.html`、`stage/pages.json` 和其他頁面檔，除非學生明確請你改畫面或選單。
-- `.env`、`pyproject.toml`、`mcp_servers.json`。
+- `.env`、`pyproject.toml`。
 - 【其他你不想讓 agent 改的檔案】
 
 ## 5. 做事的方式

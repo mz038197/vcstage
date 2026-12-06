@@ -6,8 +6,9 @@
     Ch.11 GET  /api/v1/spaces/{space}/apps
     Ch.15 POST /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions
     Ch.14 POST /api/v1/spaces/{space}/apps/{app}/run_sse
-    Ch.17 GET  /api/v1/spaces/{space}/mcp_servers（要 Admin 以上，學生會拿到 403）
-    Ch.9  {BASE}/api/v1/identity/mcp/oauth/connect?mcp_id=<id>
+    Ch.8  GET  /api/v1/identity/oauth/connectable?space_id=<id>（Space 成員就能用，不用 Admin）
+    Ch.8  {BASE}/api/v1/identity/oauth/connect?server_id=<id>       API 工具的授權連結
+    Ch.9  {BASE}/api/v1/identity/mcp/oauth/connect?mcp_id=<id>      MCP Server 的授權連結
 
 邏輯來自 agentic_ai_vans/scripts/mitac_minimal_chat.py 和 mitac_mcp_connect_links.py。
 token 只放在記憶體，不寫檔。
@@ -21,7 +22,12 @@ from typing import Iterator
 
 import requests
 
-CONNECT_PATH = "/api/v1/identity/mcp/oauth/connect"
+# connectable 的兩組清單和各自的授權連結。API 工具（API Server）在 "w1" 這一組。
+CONNECT = {
+    "mcp": "/api/v1/identity/mcp/oauth/connect?mcp_id=",
+    "api": "/api/v1/identity/oauth/connect?server_id=",
+}
+CONNECTABLE_GROUP = {"mcp": "mcp", "api": "w1"}
 
 
 class MitacError(Exception):
@@ -40,8 +46,16 @@ class NetworkError(MitacError):
     """連不到伺服器。"""
 
 
-def connect_link(base: str, mcp_id) -> str:
-    return f"{base}{CONNECT_PATH}?mcp_id={mcp_id}"
+def connect_links(base: str, connectable: dict) -> dict:
+    """把 connectable 的回應變成畫面用的兩組連結：{"mcp": [...], "api": [...]}。
+    每一項是 {"name", "url", "connected"}。沒有 server_id 的項目略過。"""
+    out = {}
+    for kind, group in CONNECTABLE_GROUP.items():
+        out[kind] = [{"name": s.get("server_name") or f"#{s['server_id']}",
+                      "url": f"{base}{CONNECT[kind]}{s['server_id']}",
+                      "connected": bool(s.get("connected"))}
+                     for s in (connectable.get(group) or []) if isinstance(s, dict) and "server_id" in s]
+    return out
 
 
 class MitacClient:
@@ -99,12 +113,10 @@ class MitacClient:
     def list_apps(self, space_id: int) -> list[dict]:
         return self._request("GET", f"/api/v1/spaces/{space_id}/apps").json().get("apps", [])
 
-    # --- Ch.17：文件回傳裸陣列；新版若包一層也接受。學生會拿到 ForbiddenError。
-    def list_mcp_servers(self, space_id: int) -> list[dict]:
-        data = self._request("GET", f"/api/v1/spaces/{space_id}/mcp_servers").json()
-        if isinstance(data, dict):
-            data = data.get("mcp_servers") or data.get("data") or []
-        return data
+    # --- Ch.8：這個 Space 裡要使用者自己授權的 MCP Server 和 API 工具，以及這個帳號授權過沒有。
+    # 回應：{"w1": [{"server_id", "server_name", "connected"}], "mcp": [...]}
+    def list_connectable(self, space_id: int) -> dict:
+        return self._request("GET", "/api/v1/identity/oauth/connectable", params={"space_id": space_id}).json()
 
     # --- Ch.15
     def create_session(self, space_id: int, app_id: int) -> str:
