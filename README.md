@@ -1,4 +1,6 @@
-# Agent 舞台（Agent Builder 學生專案範本）
+# VCStage
+
+Agent Builder 學生專案範本。
 
 這是一個在你自己電腦上執行的網頁程式。
 

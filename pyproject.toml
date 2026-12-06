@@ -1,5 +1,5 @@
 [project]
-name = "agent-builder-starter"
+name = "vcstage"
 version = "0.1.0"
 description = "學生專案範本：左邊選單、中間舞台、右邊和 Agent Builder（神通）agent 對話"
 readme = "README.md"

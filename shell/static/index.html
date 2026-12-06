@@ -1,12 +1,15 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Agent 舞台</title>
+<title>VCStage</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/css/style.css"></head>
 <body>
 <!-- Layout adapted from Waku (MIT, Sean Chen). See NOTICE. -->
 <nav id="nav">
-  <div class="brand">Agent 舞台<small>Agent Builder 學生專案</small>
+  <!-- The VCStage wordmark (docs/adr/0001): the screen glyph stands in for the V.
+       Change it together with static/favicon.svg. -->
+  <div class="brand"><span class="wm"><span class="sr-only">V</span><svg class="wm-v" viewBox="0 0 12 14" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true"><rect x="0" y="0" width="3" height="1"/><rect x="9" y="0" width="3" height="1"/><rect x="0" y="1" width="3" height="1"/><rect x="9" y="1" width="3" height="1"/><rect x="1" y="2" width="3" height="1"/><rect x="8" y="2" width="3" height="1"/><rect x="1" y="3" width="3" height="1"/><rect x="8" y="3" width="3" height="1"/><rect x="2" y="4" width="3" height="1"/><rect x="7" y="4" width="3" height="1"/><rect x="2" y="5" width="3" height="1"/><rect x="7" y="5" width="3" height="1"/><rect x="3" y="6" width="3" height="1"/><rect x="6" y="6" width="3" height="1"/><path class="wm-screen" d="M1 7h10v7h-10zM3 9v3h6v-3z" fill-rule="evenodd"/></svg>CStage</span>
     <button id="nav-toggle" title="收起選單">&#10094;</button></div>
   <div class="grp">選單</div>
   <div id="pages"></div>

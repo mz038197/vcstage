@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" shape-rendering="crispEdges">
+  <!-- VCStage favicon: the screen glyph of the wordmark (index.html, docs/adr/0001) on a white tile,
+       like the VCRouter and VCQuiz ones. A favicon cannot read CSS variables: the screen is
+       the brand green of style.css, and the border is that green mixed with 45 percent black.
+       Change the glyph here and in index.html together. -->
+  <rect x="0.28125" y="0.28125" width="17.4375" height="17.4375" rx="2.25" fill="#ffffff" stroke="#096647" stroke-width="0.5625"/>
+  <g transform="translate(3 2)" fill="#111827">
+    <rect x="0" y="0" width="3" height="1"/><rect x="9" y="0" width="3" height="1"/><rect x="0" y="1" width="3" height="1"/><rect x="9" y="1" width="3" height="1"/><rect x="1" y="2" width="3" height="1"/><rect x="8" y="2" width="3" height="1"/><rect x="1" y="3" width="3" height="1"/><rect x="8" y="3" width="3" height="1"/><rect x="2" y="4" width="3" height="1"/><rect x="7" y="4" width="3" height="1"/><rect x="2" y="5" width="3" height="1"/><rect x="7" y="5" width="3" height="1"/><rect x="3" y="6" width="3" height="1"/><rect x="6" y="6" width="3" height="1"/>
+    <path d="M1 7h10v7h-10zM3 9v3h6v-3z" fill="#10b981" fill-rule="evenodd"/>
+  </g>
+</svg>

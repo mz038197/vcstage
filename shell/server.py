@@ -335,7 +335,7 @@ async def http_error(_req, exc: HTTPException):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Agent Builder 舞台")
+    parser = argparse.ArgumentParser(description="VCStage：Agent Builder 學生專案")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="不要自動開瀏覽器")

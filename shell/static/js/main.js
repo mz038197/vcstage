@@ -51,6 +51,7 @@ function showPage(){
     history.replaceState(null, "", location.pathname + location.search + "#/" + encodeURI(page.file));
   renderNav();
   document.getElementById("title").textContent = page.title;
+  document.title = page.title + " · VCStage";
   const f = document.getElementById("stage"), src = stageUrl(page.file);
   if (f.getAttribute("src") === src) return false;
   f.setAttribute("src", src);
