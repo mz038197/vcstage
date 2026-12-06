@@ -112,8 +112,12 @@ function doneCard(){
 }
 
 function renderSettings(){
-  if (!STATUS) return;
-  document.getElementById("settings").innerHTML =
+  const el = document.getElementById("settings");
+  if (!STATUS){
+    el.innerHTML = `<div class="card"><p>連不到本機程式。請確認終端機裡的程式還在執行，再按 F5 重新整理。</p></div>`;
+    return;
+  }
+  el.innerHTML =
     loginStep() + selectStep() + authStep() + instructionStep() + testStep() + doneCard();
 }
 
@@ -121,7 +125,7 @@ function renderSettings(){
 async function refreshSettings(){
   await loadStatus();
   renderSettings();
-  if (!STATUS.logged_in) return;
+  if (!STATUS || !STATUS.logged_in) return;
   if (SET.spaces === null){
     const r = await getJSON("/api/spaces");
     if (!r.ok) return handleAuthFail(r);

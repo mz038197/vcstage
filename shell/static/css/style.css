@@ -95,7 +95,7 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
 .done h2{color:var(--good)}
 code{font-family:var(--mono);font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 4px}
 
-/* status dot: ok / relogin / setup */
+/* status dot: ok / relogin / setup / offline */
 .dot{display:inline-block;width:8px;height:8px;border-radius:99px;background:var(--ink3);flex-shrink:0}
 .dot.ok{background:var(--good)}
 .dot.relogin{background:var(--bad)}
