@@ -2,7 +2,7 @@
 // Resizer and hide/show logic adapted from Waku (MIT).
 // The left menu has only the student's pages; the agent settings live in the dock.
 
-// --- pages: the student lists them in stage/pages.json, so they never edit shell/.
+// --- pages: the student lists them in stage/pages.json, so a new page needs no change in shell/.
 // [{"title": "舞台", "file": "index.html", "icon": "home"}, {"title": "關於", "file": "about.html", "icon": "info"}]
 // The URL hash keeps the open page: #/about.html
 const DEFAULT_PAGES = [{title: "舞台", file: "index.html", icon: "home"}];

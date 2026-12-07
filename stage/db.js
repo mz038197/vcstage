@@ -1,7 +1,7 @@
 // db.js：舞台讀寫資料庫的唯一入口。
 // 它只是一個 fetch：把 SQL 和參數送到殼層的 POST /api/db/sql。
 // db.watch 只是聽殼層的事件串流 /api/stage/events 裡的 db-change。
-// 資料庫的規則都在殼層（shell/db.py）。不要改這個檔案。
+// 資料庫的規則都在殼層（shell/db.py）。要改這個檔案，也要一起看 shell/server.py 的 /api/db/sql。
 //
 // 用法：
 //   const rows = await db.sql("SELECT * FROM notes WHERE done = ?", [0]);   // 讀取：回傳 rows

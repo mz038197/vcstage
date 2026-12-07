@@ -161,11 +161,11 @@ git 看不出 `app.db` 裡改了什麼，所以不能合併兩邊的資料。`ap
 ```
 README.md       你的專案說明（Agent 先讀這個檔）
 SETUP.md        這個檔案：範本的設定和使用說明
-shell/          老師的殼層，學生不用改
+shell/          後端（殼層）：可以改，改完重新執行 uv run app
 stage/          你的區域
   index.html    舞台頁面
   pages.json    左邊選單的頁面清單
-  db.js         網頁讀寫資料庫用的程式（不要改）
+  db.js         網頁讀寫資料庫用的程式
   db/app.db     內建資料庫
   db/migrations/  Migration（資料表改動檔）
 ```

@@ -1,4 +1,4 @@
-"""老師的殼層：FastAPI 路由。學生不用改這個檔案。
+"""殼層（後端）：FastAPI 路由。可以改；改完重新執行 uv run app 才會生效。
 
 啟動：uv run app      （選項：--host 0.0.0.0、--port 8790、--no-browser）
 密碼和 token 只放在記憶體（STATE），不寫檔。.env 只寫 Base URL、Email、Space ID、App ID。
