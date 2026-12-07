@@ -1,5 +1,5 @@
-// Agent settings, shown inside the chat dock: 5 steps.
-// Login, pick Space/App, authorize MCP Servers and API tools, Instruction line, test.
+// Agent settings, shown inside the chat dock: 4 steps.
+// Login, pick Space/App, authorize MCP Servers and API tools, test.
 
 const SET = {spaces: null, apps: null, appsFor: null, auth: null, loginMsg: "", selMsg: "",
              testState: "idle", testText: "", testErr: "",
@@ -106,21 +106,13 @@ function authStep(){
   return stepCard(3, "授權 MCP 和 API 工具", body, {locked, ok, tool});
 }
 
-function instructionStep(){
-  const text = STATUS.instruction;
-  return stepCard(4, "把這一行貼到 agent 的 Instruction",
-    `<p>在 Agent Builder 打開你的 agent，把下面這一行貼到 Instruction 的最前面，然後儲存。</p>
-     <div class="quote" id="instr">${esc(text)}</div>
-     <button class="save ghost" onclick="copyText(STATUS.instruction, this)">複製</button>`);
-}
-
 function testStep(){
   const s = STATUS, locked = !(s.logged_in && s.space_id && s.app_id);
   const running = SET.testState === "running";
   const out = SET.testState === "idle" ? "" :
     `<div class="testout">${esc(SET.testText)}${running ? '<span class="caret"></span>' : ""}</div>
      ${SET.testErr ? `<div class="msgline err">${esc(SET.testErr)}</div>` : ""}`;
-  return stepCard(5, "測試",
+  return stepCard(4, "測試",
     `<p>送出「請用一句話介紹你自己」，看看 agent 有沒有回答。</p>
      <button class="save" onclick="doTest()" ${running || locked ? "disabled" : ""}>${running ? "等待回覆中…" : "送出測試訊息"}</button>${out}`,
     {locked, ok: SET.testState === "ok"});
@@ -140,7 +132,7 @@ function renderSettings(){
     return;
   }
   el.innerHTML =
-    loginStep() + selectStep() + authStep() + instructionStep() + testStep() + doneCard();
+    loginStep() + selectStep() + authStep() +testStep() + doneCard();
 }
 
 // Load whatever the current step needs, then render.

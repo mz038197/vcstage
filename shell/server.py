@@ -206,7 +206,6 @@ def status():
         "email": env("MITAC_EMAIL"),
         "space_id": env("MITAC_SPACE_ID"),
         "app_id": env("MITAC_APP_ID"),
-        "instruction": "開始前，先用 MCP 讀取專案的 stage/AGENT.md，依照裡面的規則修改舞台資料。",
     }
 
 
@@ -331,7 +330,7 @@ def error_stream(e: HTTPException) -> StreamingResponse:
 
 class ChatBody(BaseModel):
     message: str
-    test: bool = False  # Agent 設定第 5 步：用一個新的 Session，不影響右邊的對話
+    test: bool = False  # Agent 設定第 4 步：用一個新的 Session，不影響右邊的對話
 
 
 # --- 對話清單（docs/adr/0002）：對話記錄只存在平台上，這裡只記住目前用哪一個 Session。

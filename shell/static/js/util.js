@@ -54,13 +54,3 @@ async function streamChat(body, onEvent){
     }
   }
 }
-
-async function copyText(text, btn){
-  try { await navigator.clipboard.writeText(text); }
-  catch(e){   // not a secure context (for example a LAN IP): use the old way
-    const t = document.createElement("textarea");
-    t.value = text; document.body.appendChild(t); t.select();
-    document.execCommand("copy"); t.remove();
-  }
-  if (btn){ const old = btn.textContent; btn.textContent = "已複製"; setTimeout(() => btn.textContent = old, 1500); }
-}
