@@ -12,6 +12,10 @@
     Ch.8  GET  /api/v1/identity/oauth/connectable?space_id=<id>（Space 成員就能用，不用 Admin）
     Ch.8  {BASE}/api/v1/identity/oauth/connect?server_id=<id>       API 工具的授權連結
     Ch.9  {BASE}/api/v1/identity/mcp/oauth/connect?mcp_id=<id>      MCP Server 的授權連結
+    Ch.17 GET  /api/v1/spaces/{space}/mcp_servers/health?mcp_id=<id>   MCP 授權還能不能用
+    Ch.19 GET  /api/v1/spaces/{space}/api_servers/{id}/tools
+    Ch.19 POST /api/v1/spaces/{space}/api_servers/{id}/tools/{tool}/test  API 工具授權還能不能用
+          （文件說 Ch.17 / Ch.19 限 Admin，但學生帳號實測叫得動，見 docs/adr/0003）
 
 邏輯來自 agentic_ai_vans/scripts/mitac_minimal_chat.py 和 mitac_mcp_connect_links.py。
 token 只放在記憶體，不寫檔。
@@ -54,10 +58,10 @@ class NetworkError(MitacError):
 
 def connect_links(base: str, connectable: dict) -> dict:
     """把 connectable 的回應變成畫面用的兩組連結：{"mcp": [...], "api": [...]}。
-    每一項是 {"name", "url", "connected"}。沒有 server_id 的項目略過。"""
+    每一項是 {"id", "name", "url", "connected"}。沒有 server_id 的項目略過。"""
     out = {}
     for kind, (group, connect_url) in AUTH_KINDS.items():
-        out[kind] = [{"name": s.get("server_name") or f"#{s['server_id']}",
+        out[kind] = [{"id": s["server_id"], "name": s.get("server_name") or f"#{s['server_id']}",
                       "url": f"{base}{connect_url}{s['server_id']}",
                       "connected": bool(s.get("connected"))}
                      for s in (connectable.get(group) or []) if isinstance(s, dict) and "server_id" in s]
@@ -92,6 +96,61 @@ def chat_history(events: list[dict]) -> list[dict]:
         else:
             out.append({"role": role, "text": text})
     return out
+
+
+# --- 授權還能不能用（docs/adr/0003）
+# connectable 的 connected 只表示「有授權記錄」。要知道授權還能不能用，得實際檢查：
+#   MCP Server：健康檢查。API 工具：測試一個只讀（GET）的工具。
+# 檢查結果 {"kind": ...}：healthy | credential_required | refresh_failed
+#                        | upstream_error | unreachable | cannot_check
+
+def check_from_mcp_health(status: int, body) -> dict:
+    """GET mcp_servers/health?mcp_id= 的回應。不論結果，平台都回 200，要看 body。"""
+    h = body[0] if status == 200 and isinstance(body, list) and body and isinstance(body[0], dict) else None
+    if h is None:
+        return {"kind": "cannot_check"}
+    error_type = (h.get("metadata") or {}).get("error_type")
+    if h.get("status") == "healthy":
+        return {"kind": "healthy"}
+    if error_type == "CredentialRequired":
+        return {"kind": "credential_required"}
+    if error_type == "OAuthRefreshError":
+        return {"kind": "refresh_failed"}
+    return {"kind": "unreachable"}
+
+
+def check_from_tool_test(status: int, body) -> dict:
+    """POST api_servers/{id}/tools/{tool}/test 的回應。
+    success: true 不代表能用：沒有授權時，錯誤放在 body_preview 裡。"""
+    if status != 200 or not isinstance(body, dict):
+        return {"kind": "cannot_check"}
+    if '"CredentialRequired"' in str(body.get("body_preview") or ""):
+        return {"kind": "credential_required"}
+    return {"kind": "healthy" if body.get("success") else "upstream_error"}
+
+
+def pick_test_tool(tools: list[dict]) -> int | None:
+    """測授權用的工具：GET、不用輸入、沒有停用。測試會真的呼叫它一次，所以只挑只讀的工具。"""
+    for t in tools:
+        if (isinstance(t, dict) and str(t.get("http_method", "")).upper() == "GET"
+                and not t.get("input_schema") and not t.get("deprecated") and t.get("id") is not None):
+            return t["id"]
+    return None
+
+
+def auth_state(connected: bool, check: dict) -> str:
+    """一項工具的狀態，畫面用它決定標籤和按鈕：
+    ok 正常 | none 未授權 | expired 授權失效 | broken 工具故障 | unknown 已授權過（無法確認）"""
+    kind = check.get("kind")
+    if kind == "healthy":
+        return "ok"
+    if kind == "refresh_failed":
+        return "expired"
+    if kind in ("upstream_error", "unreachable"):
+        return "broken"
+    if kind == "credential_required":
+        return "expired" if connected else "none"
+    return "unknown" if connected else "none"
 
 
 class MitacClient:
@@ -183,6 +242,33 @@ class MitacClient:
 
     def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
         self._request("DELETE", f"{self._sessions_path(space_id, app_id)}/{session_id}")
+
+    # --- Ch.17 / Ch.19：授權還能不能用。只回檢查結果，不丟例外（401 和連不到除外）。
+    def _probe(self, method: str, path: str, **kw) -> tuple[int, object]:
+        kw.setdefault("timeout", 70)   # 工具測試在平台上最多 60 秒
+        try:
+            resp = requests.request(method, f"{self.base}{path}", headers=self.headers, **kw)
+        except requests.RequestException as e:
+            raise NetworkError(f"連不到伺服器 {self.base}：{e.__class__.__name__}") from e
+        if resp.status_code == 401:
+            raise AuthError("登入已失效，請重新登入。")
+        try:
+            return resp.status_code, resp.json()
+        except ValueError:
+            return resp.status_code, None
+
+    def check_mcp(self, space_id: int, mcp_id: int) -> dict:
+        return check_from_mcp_health(*self._probe(
+            "GET", f"/api/v1/spaces/{space_id}/mcp_servers/health", params={"mcp_id": mcp_id}))
+
+    def check_api(self, space_id: int, server_id: int) -> dict:
+        """測試一個只讀的工具。這會真的呼叫那個工具一次。"""
+        status, tools = self._probe("GET", f"/api/v1/spaces/{space_id}/api_servers/{server_id}/tools")
+        tool_id = pick_test_tool(tools) if status == 200 and isinstance(tools, list) else None
+        if tool_id is None:
+            return {"kind": "cannot_check"}
+        return check_from_tool_test(*self._probe(
+            "POST", f"/api/v1/spaces/{space_id}/api_servers/{server_id}/tools/{tool_id}/test", json={"args": {}}))
 
     # --- Ch.14
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> Iterator[str]:

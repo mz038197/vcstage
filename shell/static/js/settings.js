@@ -9,9 +9,10 @@ function isConfigured(){
   return STATUS && STATUS.logged_in && STATUS.space_id && STATUS.app_id;
 }
 
-function stepCard(n, title, body, {locked = false, ok = false} = {}){
+// tool: a small button at the right end of the title, e.g. 重新檢查 in step 3
+function stepCard(n, title, body, {locked = false, ok = false, tool = ""} = {}){
   return `<div class="card ${locked ? "locked" : ""} ${ok ? "ok" : ""}">
-    <h2><span class="num">${n}</span>${title}</h2>${body}</div>`;
+    <h2><span class="num">${n}</span>${title}${tool ? `<span class="cardtool">${tool}</span>` : ""}</h2>${body}</div>`;
 }
 
 function loginStep(){
@@ -51,13 +52,38 @@ function selectStep(){
   return stepCard(2, "選擇 Space 和 App", body, {locked, ok: !locked && s.space_id && s.app_id});
 }
 
+// The state of one tool, from the server's check (docs/adr/0003):
+// ok 正常 | none 未授權 | expired 授權失效 | broken 工具故障 | unknown 已授權過 (the check could not run)
+const AUTH_STATE = {
+  ok:      {label: "正常"},
+  none:    {label: "未授權", link: "授權"},
+  expired: {label: "授權失效", link: "重新授權", say: "平台還記得你授權過，但這個授權已經不能用了。請重新授權。"},
+  broken:  {label: "工具故障", say: "這個工具的伺服器出錯了，或連不到。請告訴老師。"},
+  unknown: {label: "已授權過", link: "重新授權", say: "無法確認授權還能不能用。如果 agent 用不了這個工具，請重新授權。"},
+};
+const authStateOf = l => l.state || (l.connected ? "unknown" : "none");
+
 // One group of authorization links: the MCP Servers or the API tools.
 function authGroup(title, items){
   if (!items.length) return "";
-  return `<div class="authgrp"><div class="authh">${title}</div><ul class="authlist">${items.map(l => `<li>
-    <span class="authname">${esc(l.name)}</span>
-    ${l.connected ? `<span class="authok">已授權</span>`
-                  : `<a class="authgo" href="${esc(l.url)}" target="_blank" rel="noopener">授權</a>`}</li>`).join("")}</ul></div>`;
+  return `<div class="authgrp"><div class="authh">${title}</div><ul class="authlist">${items.map(l => {
+    const key = authStateOf(l), st = AUTH_STATE[key];
+    const badge = !st.label ? "" : key === "ok" ? `<span class="authok">${st.label}</span>`
+                : `<span class="authbadge ${key}">${st.label}</span>`;
+    const link = st.link ? `<a class="authgo" href="${esc(l.url)}" target="_blank" rel="noopener">${st.link}</a>` : "";
+    return `<li><span class="authname">${esc(l.name)}</span>${badge}${link}
+      ${st.say ? `<span class="authsay">${st.say}</span>` : ""}</li>`;
+  }).join("")}</ul></div>`;
+}
+
+// The line under the list: what the student does next.
+function authSummary(items){
+  const n = k => items.filter(l => authStateOf(l) === k).length;
+  const todo = n("none") + n("expired");
+  if (todo) return `<div class="msgline err">還有 ${todo} 項要授權。授權完按「重新檢查」。</div>`;
+  if (n("broken")) return `<div class="msgline warnm">有工具故障。可以繼續設定，請告訴老師。</div>`;
+  if (n("unknown")) return `<div class="msgline meta">授權記錄都在，但無法確認能不能用。</div>`;
+  return "";   // all 正常: each item already says so
 }
 
 function authStep(){
@@ -65,23 +91,19 @@ function authStep(){
   const a = SET.auth;
   let body, ok = false;
   if (locked) body = `<p>先完成第 1、2 步。</p>`;
-  else if (!a) body = `<p class="meta">讀取中&hellip;</p>`;
-  else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>
-    <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>`;
+  else if (!a) body = `<p class="meta">檢查授權中&hellip;</p>`;
+  else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>`;
   else {
     const all = [...a.mcp, ...a.api];
-    ok = all.length > 0 && all.every(l => l.connected);
+    ok = all.length > 0 && all.every(l => authStateOf(l) === "ok");
     body = !all.length
-      ? `<p>這個 Space 沒有要你授權的 MCP Server 或 API 工具。</p>
-         <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>
-         <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>`
-      : `<p>你的 agent 要用這些工具。請點每一個「授權」，在平台上同意。</p>
-        <div class="note">先在同一個瀏覽器登入 <a href="${esc(a.platform_url)}" target="_blank" rel="noopener">Agent Builder 平台</a>，再點授權。沒有先登入，平台會回 401。</div>
-        ${authGroup("MCP Server", a.mcp)}${authGroup("API 工具", a.api)}
-        <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>
-        ${ok ? `<div class="msgline okm">全部都授權了。</div>` : ""}`;
+      ? `<p>這個 Space 沒有要你授權的 MCP 工具或 API 工具。</p>
+         <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>`
+      : `${authGroup("MCP 工具", a.mcp)}${authGroup("API 工具", a.api)}${authSummary(all)}`;
   }
-  return stepCard(3, "授權 MCP 和 API 工具", body, {locked, ok});
+  const tool = locked ? "" : a ? `<button class="save ghost small" onclick="loadAuth(this)">重新檢查</button>`
+                               : `<button class="save ghost small" disabled>檢查中…</button>`;
+  return stepCard(3, "授權 MCP 和 API 工具", body, {locked, ok, tool});
 }
 
 function instructionStep(){
@@ -197,7 +219,8 @@ async function doSelect(){
   onLoginChanged();
 }
 
-// The MCP Servers and API tools of this Space, and whether this account authorized each one.
+// The MCP Servers and API tools of this Space, and whether each authorization still works.
+// The server checks each one on the platform, so this takes a few seconds.
 // "重新檢查" calls this again after the student authorized in the platform.
 async function loadAuth(btn){
   if (btn){ btn.disabled = true; btn.textContent = "檢查中…"; }

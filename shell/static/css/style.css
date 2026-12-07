@@ -73,6 +73,8 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
 .save{background:var(--accent);color:#fff;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
 .save:disabled{opacity:.4;cursor:default}
 .save.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line2)}
+.save.small{padding:3px 10px;font-size:12px;font-weight:500}
+.card h2 .cardtool{margin-left:auto}
 .msgline{font-size:12.5px;margin-top:8px}
 .msgline.err{color:var(--bad)}
 .msgline.okm{color:var(--good)}
@@ -86,6 +88,15 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
 .authlist li:first-child{border-top:none}
 .authname{flex:1;min-width:0;overflow-wrap:anywhere}
 .authok{font-size:12px;font-weight:600;color:var(--good);background:var(--good-soft);border-radius:99px;padding:1px 9px}
+/* step 3 item states: ok 正常 / none 未授權 / expired 授權失效 / broken 工具故障 / unknown 已授權過 */
+.authlist li{flex-wrap:wrap}
+.authbadge{font-size:12px;font-weight:600;border-radius:99px;padding:1px 9px;white-space:nowrap}
+.authbadge.none,.authbadge.expired{color:var(--bad);background:var(--bad-soft)}
+.authbadge.broken{color:var(--warn);background:var(--warn-soft)}
+.authbadge.unknown{color:var(--ink2);background:var(--line)}
+.authsay{flex-basis:100%;font-size:12px;color:var(--ink2);margin-top:-2px}
+.msgline.warnm{color:var(--warn)}
+.msgline.meta{color:var(--ink2)}
 .authgo{font-size:12px;font-weight:600;color:#fff;background:var(--accent);border-radius:6px;padding:3px 11px;text-decoration:none}
 .quote{font-family:var(--mono);font-size:12.5px;background:var(--bg);border:1px solid var(--line);border-radius:8px;
        padding:10px 12px;margin:6px 0 10px;color:var(--ink)}

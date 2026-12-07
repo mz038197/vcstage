@@ -16,3 +16,15 @@ _Avoid_: log, transcript, events
 **對話清單** (Session list):
 All Sessions of the student in the selected App, newest first.
 _Avoid_: history list, 歷史紀錄
+
+**授權** (authorization):
+The student's consent on the platform that lets the agent use one MCP 工具 or API tool with the student's account.
+_Avoid_: 連線, connection, login
+
+**授權狀態** (authorization state):
+Whether one authorization works now. One of: 正常, 未授權 (no authorization), 授權失效 (an authorization that no longer works), 工具故障 (the authorization works but the tool does not), 已授權過 (an authorization exists, but nobody could check it).
+_Avoid_: 已授權 (it does not tell if the authorization works)
+
+**MCP 工具** (MCP tool):
+One MCP server in the student's Space that the agent can use. The platform calls it "MCP Server".
+_Avoid_: MCP Server

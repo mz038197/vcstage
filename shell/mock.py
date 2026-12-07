@@ -48,6 +48,16 @@ class MockClient:
                 "mcp": [{"server_id": 3, "server_name": "vans-mcp（模擬）", "connected": True},
                         {"server_id": 4, "server_name": "stage-files（模擬）", "connected": False}]}
 
+    # 有授權記錄的就當作能用；沒有的回「要授權」，和平台一樣。
+    def _connected(self, space_id: int, kind: str, item_id: int) -> bool:
+        return any(s["server_id"] == item_id and s["connected"] for s in self.list_connectable(space_id)[kind])
+
+    def check_mcp(self, space_id: int, mcp_id: int) -> dict:
+        return {"kind": "healthy" if self._connected(space_id, "mcp", mcp_id) else "credential_required"}
+
+    def check_api(self, space_id: int, server_id: int) -> dict:
+        return {"kind": "healthy" if self._connected(space_id, "w1", server_id) else "credential_required"}
+
     def list_sessions(self, space_id: int, app_id: int) -> list[dict]:
         return session_list(list(self.sessions.values()))
 
