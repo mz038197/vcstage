@@ -25,7 +25,7 @@ The VCRouter node and the VCQuiz node are a small 4 x 4 square. The VCStage scre
 ## Not in this decision
 
 - **No animation.** VCRouter and VCQuiz animate the glyph only on their sign-in page. VCStage has no sign-in page, so the glyph does not move.
-- **The page accent stays.** Only the wordmark uses the green. The buttons and the links keep the accent colour `--accent` from the Waku look.
+- **The page accent follows the logo.** At first only the wordmark used the green, and the buttons and links kept a purple accent. Later the accent `--accent` became the same green family, with the darker `#047857` (`--accent-fill`) under white text, so that text stays readable.
 
 ## Considered options
 

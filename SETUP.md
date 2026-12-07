@@ -189,8 +189,3 @@ stage/          你的區域
   ```
 
   模擬模式的程式碼在 `shell/mock.py`，和 `shell/server.py` 裡標了「模擬模式」的幾行。不需要時，可以整段刪掉。
-
-## 致謝
-
-介面的版面和樣式（左側選單、右側對話欄、可拖曳寬度、可收起的欄位、對話紀錄樣式）改自
-[Waku](https://github.com/ShenSeanChen/waku-agent)，作者 Sean Chen，MIT 授權。詳見 `NOTICE`。

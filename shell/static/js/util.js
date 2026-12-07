@@ -1,4 +1,4 @@
-// Shared helpers. Classic script, shared global scope (pattern from Waku, MIT).
+// Shared helpers. Classic script: every file shares one global scope.
 
 let STATUS = null;   // last /api/status answer
 
@@ -38,19 +38,27 @@ async function streamChat(body, onEvent){
     onEvent({error: "連不到本機程式，請確認終端機裡的程式還在執行。", code: "network"});
     return;
   }
-  const reader = res.body.getReader(), dec = new TextDecoder();
-  let buf = "";
-  for (;;){
-    let chunk;
-    try { chunk = await reader.read(); }
-    catch(e){ onEvent({error: "串流中斷：" + e, code: "network"}); return; }
-    if (chunk.done) break;
-    buf += dec.decode(chunk.value, {stream: true});
-    let i;
-    while ((i = buf.indexOf("\n\n")) >= 0){
-      const line = buf.slice(0, i); buf = buf.slice(i + 2);
-      if (!line.startsWith("data:")) continue;
-      try { onEvent(JSON.parse(line.slice(5).trim())); } catch(e){}
+  // The body arrives as text pieces. A blank line ends an SSE event; keep the unfinished tail.
+  const pieces = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  try {
+    while (true){
+      const {value: piece, done} = await pieces.read();
+      if (done) break;
+      const events = (pending + piece).split("\n\n");
+      pending = events.pop();
+      events.forEach(ev => emitSseData(ev, onEvent));
     }
+  } catch(e){
+    onEvent({error: "串流中斷：" + e, code: "network"});
   }
+}
+
+// One SSE event: pass the JSON of its "data:" line on. Other lines and bad JSON are skipped.
+function emitSseData(ev, onEvent){
+  const data = ev.split("\n").find(l => l.startsWith("data:"));
+  if (!data) return;
+  let obj;
+  try { obj = JSON.parse(data.slice("data:".length)); } catch(e){ return; }
+  onEvent(obj);
 }

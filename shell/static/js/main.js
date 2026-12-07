@@ -1,5 +1,4 @@
 // Page head, resizable columns, stage auto-reload, bootstrap. Loads LAST.
-// Resizer and hide/show logic adapted from Waku (MIT).
 // The left menu has only the student's pages; the agent settings live in the dock.
 
 // --- pages: the student lists them in stage/pages.json, so a new page needs no change in shell/.
@@ -114,29 +113,42 @@ function watchStage(){
   // EventSource reconnects by itself after a server restart ("retry: 2000").
 }
 
-// --- resizable columns: drag the thin handle between nav|main and main|dock.
-function wireResizer(id, cssVar, key, fromRight, min, max){
-  const el = document.getElementById(id);
-  el.onmousedown = e => {
-    e.preventDefault();
-    document.body.classList.add("resizing");
-    const move = ev => {
-      let w = fromRight ? (window.innerWidth - ev.clientX) : ev.clientX;
-      w = Math.max(min, Math.min(max, w));
-      document.documentElement.style.setProperty(cssVar, w + "px");
-      localStorage.setItem(key, w);
-    };
-    const up = () => { document.body.classList.remove("resizing");
-      document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); };
-    document.addEventListener("mousemove", move);
-    document.addEventListener("mouseup", up);
-  };
+// --- column widths: a drag on a handle sets a CSS width variable, kept in localStorage.
+const COLUMNS = [
+  {handle: "nav-resizer",  width: "--nav-w",  saved: "navW",  edge: "left",  least: 140, most: 360},
+  {handle: "dock-resizer", width: "--dock-w", saved: "dockW", edge: "right", least: 260, most: 720},
+];
+
+function setColumnWidth(col, px){
+  const clamped = Math.round(Math.min(col.most, Math.max(col.least, px)));
+  document.documentElement.style.setProperty(col.width, `${clamped}px`);
+  return clamped;
 }
+
+function wireColumn(col){
+  const handle = document.getElementById(col.handle);
+  handle.addEventListener("pointerdown", down => {
+    down.preventDefault();
+    handle.setPointerCapture(down.pointerId);   // the handle keeps the pointer, also over the iframe
+    document.body.classList.add("resizing");
+    const onMove = ev => {
+      const px = col.edge === "left" ? ev.clientX : document.documentElement.clientWidth - ev.clientX;
+      localStorage.setItem(col.saved, setColumnWidth(col, px));
+    };
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", () => {
+      handle.removeEventListener("pointermove", onMove);
+      document.body.classList.remove("resizing");
+    }, {once: true});
+  });
+}
+
 function wireChrome(){
-  const nw = localStorage.getItem("navW"); if (nw) document.documentElement.style.setProperty("--nav-w", nw + "px");
-  const dw = localStorage.getItem("dockW"); if (dw) document.documentElement.style.setProperty("--dock-w", dw + "px");
-  wireResizer("nav-resizer", "--nav-w", "navW", false, 140, 360);
-  wireResizer("dock-resizer", "--dock-w", "dockW", true, 260, 720);
+  for (const col of COLUMNS){
+    const saved = Number(localStorage.getItem(col.saved));
+    if (saved) setColumnWidth(col, saved);
+    wireColumn(col);
+  }
   const setNav = v => { document.body.classList.toggle("nav-hidden", v); localStorage.setItem("navHidden", v ? "1" : "0"); };
   document.getElementById("nav-toggle").onclick = () => setNav(true);
   document.getElementById("nav-reopen").onclick = () => setNav(false);

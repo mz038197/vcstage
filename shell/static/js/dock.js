@@ -1,4 +1,4 @@
-// Chat dock (right column). Look and flow adapted from Waku's dock (MIT).
+// Chat dock (right column): the Session list, the chat log and the message box.
 // The dock holds everything about the agent:
 //   - the chat: one Agent Builder Session per conversation. The platform keeps every
 //     Session and its 對話記錄 (docs/adr/0002); the backend keeps only the current id.
@@ -251,9 +251,11 @@ function setDockClosed(v){
 }
 
 function wireDock(){
-  const b = document.getElementById("dsend"), i = document.getElementById("dmsg");
-  b.onclick = sendChat;
-  i.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) sendChat(); };
+  document.getElementById("dsend").addEventListener("click", sendChat);
+  // Enter sends; an Enter that only confirms an IME word (注音、倉頡) does not
+  document.getElementById("dmsg").addEventListener("keydown", ev => {
+    if (ev.key === "Enter" && !ev.isComposing) sendChat();
+  });
   document.getElementById("newchat").onclick = newChat;
   document.getElementById("delchat").onclick = deleteChat;
   document.getElementById("sesspick").onchange = e => { if (e.target.value) openSession(e.target.value); };
