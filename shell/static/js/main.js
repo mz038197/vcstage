@@ -60,6 +60,7 @@ function showPage(){
 // Called after login, logout or a new Space/App choice.
 function onLoginChanged(){
   CHAT.length = 0; syncChatLog();
+  loadSessions(true);   // a new login or a new App: open its newest Session
 }
 
 // --- stage: reload the iframe when any file in stage/ changes
@@ -127,6 +128,7 @@ async function boot(){
   await loadStatus();
   if (!STATUS){ syncConn(); return; }   // the chip says "連不到本機程式"
   document.body.classList.toggle("mock", !!STATUS.mock);
+  loadSessions(true);   // F5 or a restart: open the newest Session again
   // First run: open the agent settings. After a restart (only the password is gone)
   // loadStatus -> syncConn already shows the re-login card in the dock instead.
   if (connState() === "setup") openSettings();

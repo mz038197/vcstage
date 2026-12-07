@@ -4,7 +4,10 @@
     Ch.3  POST /api/v1/auth/login
     Ch.10 GET  /api/v1/spaces
     Ch.11 GET  /api/v1/spaces/{space}/apps
+    Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions              我在這個 App 的 Session
     Ch.15 POST /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions
+    Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}/events  一個 Session 的對話
+    Ch.15 DELETE /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}
     Ch.14 POST /api/v1/spaces/{space}/apps/{app}/run_sse
     Ch.8  GET  /api/v1/identity/oauth/connectable?space_id=<id>（Space 成員就能用，不用 Admin）
     Ch.8  {BASE}/api/v1/identity/oauth/connect?server_id=<id>       API 工具的授權連結
@@ -58,6 +61,36 @@ def connect_links(base: str, connectable: dict) -> dict:
                       "url": f"{base}{connect_url}{s['server_id']}",
                       "connected": bool(s.get("connected"))}
                      for s in (connectable.get(group) or []) if isinstance(s, dict) and "server_id" in s]
+    return out
+
+
+def session_list(sessions: list[dict]) -> list[dict]:
+    """對話清單：[{"id", "name", "updated"}]，最新的在最前面。沒有名稱的 Session 顯示 id。"""
+    out = [{"id": s["id"], "name": s.get("sessionName") or s["id"], "updated": s.get("lastUpdateTime") or 0}
+           for s in sessions if isinstance(s, dict) and s.get("id")]
+    return sorted(out, key=lambda s: s["updated"], reverse=True)
+
+
+def chat_history(events: list[dict]) -> list[dict]:
+    """把平台的 Session events 變成對話記錄：[{"role": "user" | "agent", "text"}]。
+
+    只留學生的文字和 agent 的文字（docs/adr/0002）。略過 thought、functionCall、
+    functionResponse 和空的事件。functionResponse 的 role 也是 "user"，所以用 author 分。
+    同一次回覆裡 agent 的幾段文字併成一則。
+    """
+    out: list[dict] = []
+    for ev in events:
+        parts = ((ev.get("content") or {}).get("parts")) or []
+        text = "\n\n".join(p["text"].strip() for p in parts
+                           if isinstance(p, dict) and isinstance(p.get("text"), str)
+                           and not p.get("thought") and p["text"].strip())
+        if not text:
+            continue
+        role = "user" if ev.get("author") == "user" else "agent"
+        if role == "agent" and out and out[-1]["role"] == "agent":
+            out[-1]["text"] += "\n\n" + text
+        else:
+            out.append({"role": role, "text": text})
     return out
 
 
@@ -130,14 +163,26 @@ class MitacClient:
             raise MitacError("平台回傳的授權清單格式不對。")
         return data
 
-    # --- Ch.15
-    def create_session(self, space_id: int, app_id: int) -> str:
+    # --- Ch.15：只能讀寫自己的 Session，不用 Admin。
+    def _sessions_path(self, space_id: int, app_id: int) -> str:
+        return f"/api/v1/spaces/{space_id}/apps/{app_id}/users/{self.user_id}/sessions"
+
+    def list_sessions(self, space_id: int, app_id: int) -> list[dict]:
+        return session_list(self._request("GET", self._sessions_path(space_id, app_id)).json().get("sessions", []))
+
+    def session_history(self, space_id: int, app_id: int, session_id: str) -> list[dict]:
+        data = self._request("GET", f"{self._sessions_path(space_id, app_id)}/{session_id}/events").json()
+        return chat_history(data.get("events") or [])
+
+    def create_session(self, space_id: int, app_id: int, name: str = "舞台對話") -> str:
         resp = self._request(
-            "POST",
-            f"/api/v1/spaces/{space_id}/apps/{app_id}/users/{self.user_id}/sessions",
-            json={"session_id": f"stage-{uuid.uuid4().hex[:12]}", "session_name": "舞台對話"},
+            "POST", self._sessions_path(space_id, app_id),
+            json={"session_id": f"stage-{uuid.uuid4().hex[:12]}", "session_name": name},
         )
         return resp.json()["id"]
+
+    def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
+        self._request("DELETE", f"{self._sessions_path(space_id, app_id)}/{session_id}")
 
     # --- Ch.14
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> Iterator[str]:

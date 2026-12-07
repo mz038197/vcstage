@@ -13,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
+from shell.mitac import chat_history, session_list
+
 EXAMPLE_JSON = Path(__file__).resolve().parent.parent / "stage" / "data" / "example.json"
 
 CANNED_REPLY = (
@@ -27,6 +29,8 @@ class MockClient:
         self.base = base_url.rstrip("/") or "http://mock.local"
         self.token: str | None = None
         self.user_id: str | None = None
+        # 假的 Session，形狀和平台的一樣：{id: {"id", "sessionName", "lastUpdateTime", "events"}}
+        self.sessions: dict[str, dict] = {}
 
     def login(self, email: str, password: str) -> str:
         self.token, self.user_id = "mock-token", "mock-user"
@@ -44,8 +48,19 @@ class MockClient:
                 "mcp": [{"server_id": 3, "server_name": "vans-mcp（模擬）", "connected": True},
                         {"server_id": 4, "server_name": "stage-files（模擬）", "connected": False}]}
 
-    def create_session(self, space_id: int, app_id: int) -> str:
-        return f"mock-{uuid.uuid4().hex[:8]}"
+    def list_sessions(self, space_id: int, app_id: int) -> list[dict]:
+        return session_list(list(self.sessions.values()))
+
+    def session_history(self, space_id: int, app_id: int, session_id: str) -> list[dict]:
+        return chat_history(self.sessions.get(session_id, {}).get("events", []))
+
+    def create_session(self, space_id: int, app_id: int, name: str = "舞台對話") -> str:
+        sid = f"mock-{uuid.uuid4().hex[:8]}"
+        self.sessions[sid] = {"id": sid, "sessionName": name, "lastUpdateTime": time.time(), "events": []}
+        return sid
+
+    def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
+        self.sessions.pop(session_id, None)
 
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> Iterator[str]:
         for i in range(0, len(CANNED_REPLY), 3):
@@ -53,6 +68,11 @@ class MockClient:
                 touch_example_json(text)  # 模擬 agent 透過 MCP 改了舞台資料
             time.sleep(0.05)
             yield CANNED_REPLY[i:i + 3]
+        s = self.sessions.get(session_id)
+        if s is not None:
+            s["events"] += [{"author": "user", "content": {"role": "user", "parts": [{"text": text}]}},
+                            {"author": "mock_agent", "content": {"role": "model", "parts": [{"text": CANNED_REPLY}]}}]
+            s["lastUpdateTime"] = time.time()
 
 
 def touch_example_json(text: str) -> None:

@@ -246,7 +246,9 @@ def sse(obj: dict) -> str:
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
 
-def stream_reply(client, space: int, app_id: int, session_id: str, text: str):
+def stream_reply(client, space: int, app_id: int, session_id: str, text: str, throwaway: bool = False):
+    """throwaway: the Session of the settings test. Delete it after the reply,
+    so it does not sit at the top of the 對話清單."""
     try:
         for delta in client.run_sse(space, app_id, session_id, text):
             yield sse({"delta": delta})
@@ -258,6 +260,12 @@ def stream_reply(client, space: int, app_id: int, session_id: str, text: str):
         yield sse({"error": str(e), "code": "network"})
     except MitacError as e:
         yield sse({"error": str(e), "code": "agent"})
+    finally:
+        if throwaway:
+            try:
+                client.delete_session(space, app_id, session_id)
+            except MitacError:
+                pass   # only a leftover test Session in the list
 
 
 def error_stream(e: HTTPException) -> StreamingResponse:
@@ -270,9 +278,44 @@ class ChatBody(BaseModel):
     test: bool = False  # Agent 設定第 5 步：用一個新的 Session，不影響右邊的對話
 
 
+# --- 對話清單（docs/adr/0002）：對話記錄只存在平台上，這裡只記住目前用哪一個 Session。
+SESSION_NAME_LEN = 20   # Session 名稱 = 學生的第一句話，最多這麼多字
+
+
+class SessionBody(BaseModel):
+    session_id: str
+
+
+@app.get("/api/sessions")
+def sessions():
+    c = require_client()
+    space, app_id = require_ids()
+    return {"sessions": call(c.list_sessions, space, app_id), "current": STATE.chat_session}
+
+
+@app.post("/api/session/open")
+def open_session(body: SessionBody):
+    """接著一個舊的 Session 聊。回傳它的對話記錄。"""
+    c = require_client()
+    space, app_id = require_ids()
+    messages = call(c.session_history, space, app_id, body.session_id)
+    STATE.chat_session = body.session_id
+    return {"messages": messages}
+
+
 @app.post("/api/session/new")
 def new_session():
     STATE.chat_session = None  # 下一則訊息會建立新的 Session
+    return {"ok": True}
+
+
+@app.post("/api/session/delete")
+def delete_session(body: SessionBody):
+    c = require_client()
+    space, app_id = require_ids()
+    call(c.delete_session, space, app_id, body.session_id)
+    if STATE.chat_session == body.session_id:
+        STATE.chat_session = None
     return {"ok": True}
 
 
@@ -282,14 +325,15 @@ def chat(body: ChatBody):
         c = require_client()
         space, app_id = require_ids()
         if body.test:
-            session_id = call(c.create_session, space, app_id)
+            session_id = call(c.create_session, space, app_id, "設定測試")
         else:
             if not STATE.chat_session:
-                STATE.chat_session = call(c.create_session, space, app_id)
+                name = " ".join(body.message.split())[:SESSION_NAME_LEN] or "舞台對話"
+                STATE.chat_session = call(c.create_session, space, app_id, name)
             session_id = STATE.chat_session
     except HTTPException as e:
         return error_stream(e)
-    return StreamingResponse(stream_reply(c, space, app_id, session_id, body.message),
+    return StreamingResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 

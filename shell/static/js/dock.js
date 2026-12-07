@@ -1,13 +1,16 @@
 // Chat dock (right column). Look and flow adapted from Waku's dock (MIT).
 // The dock holds everything about the agent:
-//   - the chat: one Agent Builder Session per conversation. The backend keeps the
-//     Session id; "新對話" drops it so the next message makes a new one.
+//   - the chat: one Agent Builder Session per conversation. The platform keeps every
+//     Session and its 對話記錄 (docs/adr/0002); the backend keeps only the current id.
+//     The 對話清單 lists them; "新對話" drops the id so the next message makes a new one.
 //   - the connection chip in the header, which opens the agent settings in the dock.
 //   - the re-login card: after a restart only the password is gone, so the student
 //     types it here instead of going through the settings again.
 
 const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, error, code}
 let SENDING = false;
+let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
+let CURRENT = null;       // the open Session id; null = a new chat, not on the platform yet
 let SETTINGS_OPEN = false;
 
 // ---------- connection state
@@ -107,7 +110,7 @@ async function sendChat(){
   const text = input.value.trim();
   if (!text || SENDING) return;
   input.value = "";
-  SENDING = true; btn.disabled = true;
+  SENDING = true; btn.disabled = true; syncSessions();
   CHAT.push({role: "user", text});
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
   CHAT.push(reply);
@@ -123,17 +126,87 @@ async function sendChat(){
   if (!reply.text && !reply.error) reply.error = "agent 沒有回覆文字。";
   syncChatLog();
   SENDING = false; btn.disabled = false;
+  if (!CURRENT) await loadSessions(false);   // the first message made a Session: list it
+  else syncSessions();
   input.focus();
   checkStage();   // the agent may have changed stage/ just before the reply ended
   if (reply.code === "auth") await loadStatus();   // shows the re-login card
 }
 
+// ---------- 對話清單
+function sessLabel(s){
+  const d = new Date(s.updated * 1000), p = n => String(n).padStart(2, "0");
+  return `${s.name} · ${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function syncSessions(){
+  const pick = document.getElementById("sesspick");
+  const opts = SESSIONS.map(s => `<option value="${esc(s.id)}">${esc(sessLabel(s))}</option>`);
+  if (!CURRENT) opts.unshift(`<option value="">（新對話）</option>`);
+  pick.innerHTML = opts.join("");
+  pick.value = CURRENT || "";
+  pick.disabled = SENDING || connState() !== "ok";
+  document.getElementById("newchat").disabled = SENDING || !CURRENT;
+  const del = document.getElementById("delchat");
+  del.disabled = SENDING || !CURRENT;
+  if (del.disabled) disarmDelete();
+}
+
+// Reads the 對話清單. openNewest: when no Session is open, open the newest one
+// (after start, F5, login or a new App choice).
+async function loadSessions(openNewest){
+  if (connState() !== "ok"){ SESSIONS = []; CURRENT = null; syncSessions(); return; }
+  const r = await getJSON("/api/sessions");
+  if (!r.ok){ if (r.status === 401) await loadStatus(); return; }
+  SESSIONS = r.data.sessions; CURRENT = r.data.current;
+  const id = CURRENT || (openNewest && SESSIONS[0] && SESSIONS[0].id);
+  if (id) await openSession(id); else syncSessions();
+}
+
+async function openSession(id){
+  if (SENDING) return;
+  const r = await postJSON("/api/session/open", {session_id: id});
+  if (!r.ok){
+    if (r.status === 401) await loadStatus();
+    CHAT.length = 0;
+    CHAT.push({role: "agent", text: "", error: r.data.error || "讀不到這個對話。", code: "agent"});
+    syncChatLog(); syncSessions(); return;
+  }
+  CURRENT = id;
+  CHAT.length = 0;
+  for (const m of r.data.messages) CHAT.push({role: m.role, text: m.text});
+  syncChatLog(); syncSessions();
+}
+
 async function newChat(){
   if (SENDING) return;
   await postJSON("/api/session/new");
+  CURRENT = null;
   CHAT.length = 0;
-  syncChatLog();
+  syncChatLog(); syncSessions();
   document.getElementById("dmsg").focus();
+}
+
+// Delete takes two clicks: the platform cannot bring a deleted Session back.
+let DEL_TIMER = null;
+function disarmDelete(){
+  clearTimeout(DEL_TIMER); DEL_TIMER = null;
+  const del = document.getElementById("delchat");
+  del.classList.remove("armed"); del.textContent = "刪除";
+}
+async function deleteChat(){
+  const del = document.getElementById("delchat");
+  if (SENDING || !CURRENT) return;
+  if (!DEL_TIMER){
+    del.classList.add("armed"); del.textContent = "再按一次刪除";
+    DEL_TIMER = setTimeout(disarmDelete, 4000);
+    return;
+  }
+  disarmDelete();
+  const r = await postJSON("/api/session/delete", {session_id: CURRENT});
+  if (!r.ok){ CHAT.push({role: "agent", text: "", error: r.data.error || "刪除失敗。", code: "agent"}); syncChatLog(); return; }
+  CURRENT = null; CHAT.length = 0; syncChatLog();
+  await loadSessions(true);   // open the next newest one, as PEAS does
 }
 
 function setDockClosed(v){
@@ -146,6 +219,8 @@ function wireDock(){
   b.onclick = sendChat;
   i.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) sendChat(); };
   document.getElementById("newchat").onclick = newChat;
+  document.getElementById("delchat").onclick = deleteChat;
+  document.getElementById("sesspick").onchange = e => { if (e.target.value) openSession(e.target.value); };
   document.getElementById("conn-chip").onclick = () => SETTINGS_OPEN ? closeSettings() : openSettings();
   document.getElementById("settings-back").onclick = closeSettings;
   document.addEventListener("keydown", e => {
