@@ -1,11 +1,11 @@
 // Shared helpers. Classic script: every file shares one global scope.
 
 let STATUS = null;   // last /api/status answer
-let REMOTE = null;   // last /api/connection answer for REMOTE_KEY; null = not checked yet
-let REMOTE_KEY = "";
-let REMOTE_AT = 0;
-let REMOTE_BUSY = false;
-const REMOTE_EVERY_MS = 30000;
+let PLATFORM = null;   // the platform part of the 連線狀態: last /api/connection answer for PLATFORM_KEY; null = not checked yet
+let PLATFORM_KEY = "";
+let PLATFORM_AT = 0;
+let PLATFORM_BUSY = false;
+const PLATFORM_EVERY_MS = 60000;   // each check runs the App health check on the platform: keep it rare
 
 function esc(s){
   return String(s ?? "").replace(/[&<>"']/g, c =>
@@ -32,25 +32,27 @@ async function loadStatus(){
   if (r.ok) STATUS = r.data;
   else if (r.status === 0) STATUS = null;   // the local program stopped
   syncConn();   // syncConn is in dock.js (runs after load)
-  checkRemote();
+  checkPlatform();
   return STATUS;
 }
 
 // /api/status only reads memory. This asks the platform and the chosen App, in the background.
 // It runs again when the login or the App changes, and when the last check is old.
-async function checkRemote(force){
-  if (!isConfigured()){ REMOTE = null; REMOTE_KEY = ""; return; }
+async function checkPlatform(force){
+  if (!isConfigured()){ PLATFORM = null; PLATFORM_KEY = ""; return; }
   const key = [STATUS.base_url, STATUS.email, STATUS.space_id, STATUS.app_id].join("|");
-  if (key !== REMOTE_KEY){ REMOTE = null; REMOTE_KEY = key; syncConn(); }
-  else if (!force && Date.now() - REMOTE_AT < REMOTE_EVERY_MS) return;
-  if (REMOTE_BUSY) return;
-  REMOTE_BUSY = true;
+  if (key !== PLATFORM_KEY){ PLATFORM = null; PLATFORM_KEY = key; syncConn(); }
+  else if (!force && Date.now() - PLATFORM_AT < PLATFORM_EVERY_MS) return;
+  if (PLATFORM_BUSY) return;
+  PLATFORM_BUSY = true;
   const r = await getJSON("/api/connection");
-  REMOTE_BUSY = false; REMOTE_AT = Date.now();
+  PLATFORM_BUSY = false; PLATFORM_AT = Date.now();
   if (r.status === 0){ STATUS = null; syncConn(); return; }
-  if (key !== REMOTE_KEY) return checkRemote(true);   // the login or the App changed during the check
-  REMOTE = r.ok ? r.data.state : "unknown";
-  if (REMOTE === "relogin") return loadStatus();   // the server forgot the login: show the re-login card
+  if (key !== PLATFORM_KEY) return checkPlatform(true);   // the login or the App changed during the check
+  PLATFORM = r.ok ? r.data.state : "unknown";
+  // "relogin": the server forgot the login. "setup": the local program restarted and has no login.
+  // Read /api/status again, so the chip and the re-login card show the new state.
+  if (PLATFORM === "relogin" || PLATFORM === "setup"){ PLATFORM = null; return loadStatus(); }
   syncConn();
 }
 

@@ -25,6 +25,10 @@ _Avoid_: 連線, connection, login
 Whether one authorization works now. One of: 正常, 未授權 (no authorization), 授權失效 (an authorization that no longer works), 工具故障 (the authorization works but the tool does not), 已授權過 (an authorization exists, but nobody could check it).
 _Avoid_: 已授權 (it does not tell if the authorization works)
 
+**連線狀態** (connection state):
+Whether the student can chat with the Remote Agent now. The chip at the top of the chat shows it. One of: 已連線, 檢查連線中, 連不到 Agent Builder, agent 有問題, 無法確認 agent, 需要登入, 尚未設定, 連不到本機程式. Only 已連線 means that the platform and the chosen App answered.
+_Avoid_: 授權 (that is one tool, not the platform)
+
 **MCP 工具** (MCP tool):
 One MCP server in the student's Space that the agent can use. The platform calls it "MCP Server".
 _Avoid_: MCP Server

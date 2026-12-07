@@ -19,10 +19,10 @@ let SETTINGS_OPEN = false;
 // or the App is gone. "unknown": the App's health check gave no clear answer; chat may still work.
 // "relogin": everything is set, only the password is gone (or the token expired).
 // "setup": first run, or Space/App not chosen yet. "offline": the local program did not answer.
-const REMOTE_CONN = {ok: "ok", unreachable: "unreachable", agent_broken: "agent", app_missing: "agent", unknown: "unknown"};
+const PLATFORM_CONN = {ok: "ok", unreachable: "unreachable", agent_broken: "agent", app_missing: "agent", unknown: "unknown"};
 function connState(){
   if (!STATUS) return "offline";
-  if (isConfigured()) return REMOTE_CONN[REMOTE] || "checking";
+  if (isConfigured()) return PLATFORM_CONN[PLATFORM] || "checking";
   if (!STATUS.logged_in && STATUS.email && STATUS.space_id && STATUS.app_id) return "relogin";
   return "setup";
 }
@@ -140,7 +140,8 @@ async function sendChat(){
   input.focus();
   checkStage();   // the agent may have changed stage/ just before the reply ended
   if (reply.code === "auth") await loadStatus();   // shows the re-login card
-  else if (reply.code === "network") checkRemote(true);   // the chip shows if the platform is gone
+  else if (!reply.error && connState() !== "ok") checkPlatform(true);   // the agent answered: the chip can say 已連線
+  else if (reply.code === "network") checkPlatform(true);   // the chip shows if the platform is gone
 }
 
 // ---------- 對話清單

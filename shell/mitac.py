@@ -156,7 +156,7 @@ def auth_state(connected: bool, check: dict) -> str:
 
 
 CONNECTION_TIMEOUT = 5     # 秒。/version 只回版本號，平台在線就很快
-APP_HEALTH_TIMEOUT = 15    # 秒。App 健康檢查會檢查父代理和子代理鏈，比較慢
+APP_HEALTH_TIMEOUT = 10    # 秒。App 健康檢查會檢查父代理和子代理鏈，比較慢
 
 
 def connection_from(version_status: int | None, app_status: int | None) -> str:
@@ -233,7 +233,7 @@ class MitacClient:
 
     def check_connection(self, space_id: int, app_id: int) -> str:
         version = self._status_of("/api/v1/version", CONNECTION_TIMEOUT)
-        if version != 200:
+        if version != 200:   # 平台不在線：不用再問 App
             return connection_from(version, None)
         app = self._status_of(f"/api/v1/spaces/{space_id}/apps/{app_id}/health", APP_HEALTH_TIMEOUT)
         return connection_from(version, app)
