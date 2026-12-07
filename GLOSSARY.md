@@ -28,3 +28,15 @@ _Avoid_: 已授權 (it does not tell if the authorization works)
 **MCP 工具** (MCP tool):
 One MCP server in the student's Space that the agent can use. The platform calls it "MCP Server".
 _Avoid_: MCP Server
+
+**Remote Agent**:
+The agent the student builds in Agent Builder, the one in the chat on the right. It runs on the platform, and it reaches the student's computer only through the Local Tools of vans-mcp-server and VansPod.
+_Avoid_: 平台 agent, App Agent, 你的 agent, AI ①
+
+**Coding Agent**:
+The AI coding tool on the student's computer, such as Claude Code, that writes the stage code for the student.
+_Avoid_: AI 寫程式工具, AI ②, Remote Agent
+
+**Migration** (資料表改動檔):
+One numbered SQL file that makes one change to the tables of the database, with any rows the project needs from the start. Together, the Migrations in number order make the whole database from nothing.
+_Avoid_: 修改單, 表格改動檔, schema file, seed.sql
