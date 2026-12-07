@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import db
 from .mitac import (AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, NotFoundError,
                     auth_state, connect_links)
 
@@ -358,6 +359,21 @@ def chat(body: ChatBody):
     return StreamingResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+# --- database: the stage's db.js calls this. All database rules are in shell/db.py (docs/adr/0004).
+# The endpoint is open also with --host 0.0.0.0, so people on the same network can change the rows.
+class SqlBody(BaseModel):
+    sql: str
+    params: list = []
+
+
+@app.post("/api/db/sql")
+def db_sql(body: SqlBody):
+    try:
+        return db.run(body.sql, body.params, stage=STAGE)
+    except db.DbError as e:
+        return JSONResponse({"detail": str(e), "sql": body.sql}, status_code=400)
 
 
 # --- stage change events
