@@ -25,4 +25,3 @@ Each tool gets one state: 正常 (ok), 未授權 (none), 授權失效 (expired),
 - The docs say Ch.17 and Ch.19 need Admin. A student account can call both endpoints (tested on 2026-12-07). If the platform closes them, the check returns 403, and the state falls back to the record: 已授權過 with a 重新授權 link.
 - The API tool check really calls a tool once each time step 3 loads. Only a GET tool with no input is used. An API with no such tool gets 已授權過.
 - Step 3 takes a few seconds longer: the tool test took 0.4 to 2.3 seconds. The checks run in parallel.
-- The test on the real server and the prototype of the states are on the branch `prototype/auth-states`.
