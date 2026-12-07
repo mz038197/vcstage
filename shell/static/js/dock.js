@@ -10,7 +10,7 @@
 const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, error, code}
 let SENDING = false;
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
-let CURRENT = null;       // the open Session id; null = a new chat, not on the platform yet
+let CURRENT = null;       // the open Session id; null = no Session yet: the next message makes one
 let SETTINGS_OPEN = false;
 
 // ---------- connection state
@@ -108,7 +108,7 @@ function syncChatLog(){
 async function sendChat(){
   const input = document.getElementById("dmsg"), btn = document.getElementById("dsend");
   const text = input.value.trim();
-  if (!text || SENDING) return;
+  if (!text || busy()) return;
   input.value = "";
   SENDING = true; btn.disabled = true; syncSessions();
   CHAT.push({role: "user", text});
@@ -126,7 +126,10 @@ async function sendChat(){
   if (!reply.text && !reply.error) reply.error = "agent 沒有回覆文字。";
   syncChatLog();
   SENDING = false; btn.disabled = false;
-  if (!CURRENT) await loadSessions(false);   // the first message made a Session: list it
+  if (PENDING_LOAD !== null){            // a login or an App change came during the reply
+    const openNewest = PENDING_LOAD; PENDING_LOAD = null;
+    await loadSessions(openNewest);
+  } else if (!CURRENT) await loadSessions(false);   // the first message made a Session: list it
   else syncSessions();
   input.focus();
   checkStage();   // the agent may have changed stage/ just before the reply ended
@@ -134,6 +137,10 @@ async function sendChat(){
 }
 
 // ---------- 對話清單
+let LOADING = false;       // the list or a Session is on its way from the platform
+let PENDING_LOAD = null;   // a loadSessions() call that came while SENDING: run it after the reply
+const busy = () => SENDING || LOADING;
+
 function sessLabel(s){
   const d = new Date(s.updated * 1000), p = n => String(n).padStart(2, "0");
   return `${s.name} · ${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -145,43 +152,73 @@ function syncSessions(){
   if (!CURRENT) opts.unshift(`<option value="">（新對話）</option>`);
   pick.innerHTML = opts.join("");
   pick.value = CURRENT || "";
-  pick.disabled = SENDING || connState() !== "ok";
-  document.getElementById("newchat").disabled = SENDING || !CURRENT;
+  pick.disabled = busy() || connState() !== "ok";
+  document.getElementById("dsend").disabled = busy();
+  document.getElementById("newchat").disabled = busy() || !CURRENT;
   const del = document.getElementById("delchat");
-  del.disabled = SENDING || !CURRENT;
+  del.disabled = busy() || !CURRENT;
   if (del.disabled) disarmDelete();
 }
 
-// Reads the 對話清單. openNewest: when no Session is open, open the newest one
-// (after start, F5, login or a new App choice).
+function chatError(text){
+  CHAT.push({role: "agent", text: "", error: text, code: "agent"});
+  syncChatLog();
+}
+
+// Forget the open Session: the next message makes a new one.
+async function dropSession(){
+  await postJSON("/api/session/new");
+  CURRENT = null;
+}
+
+// Reads the 對話清單.
+// openNewest true (start, F5, login, a new App choice, after a delete): open the newest Session.
+// openNewest false (after the first message of a new chat): only learn the new Session's id and name.
 async function loadSessions(openNewest){
+  if (SENDING){ PENDING_LOAD = PENDING_LOAD || openNewest; return; }
   if (connState() !== "ok"){ SESSIONS = []; CURRENT = null; syncSessions(); return; }
+  LOADING = true; syncSessions();
   const r = await getJSON("/api/sessions");
-  if (!r.ok){ if (r.status === 401) await loadStatus(); return; }
-  SESSIONS = r.data.sessions; CURRENT = r.data.current;
-  const id = CURRENT || (openNewest && SESSIONS[0] && SESSIONS[0].id);
-  if (id) await openSession(id); else syncSessions();
+  LOADING = false;
+  if (!r.ok){ if (r.status === 401) await loadStatus(); syncSessions(); return; }
+  SESSIONS = r.data.sessions;
+  if (openNewest){
+    if (SESSIONS.length) return openSession(SESSIONS[0].id);
+    CHAT.length = 0; syncChatLog();
+    await dropSession();
+  } else {
+    const was = r.data.current || CURRENT;
+    CURRENT = r.data.current;
+    // deleted somewhere else, e.g. on the platform web page: start a new chat
+    if (was && !SESSIONS.some(s => s.id === was)){
+      await dropSession();
+      CHAT.length = 0; syncChatLog();
+    }
+  }
+  syncSessions();
 }
 
 async function openSession(id){
-  if (SENDING) return;
+  if (busy()) return;
+  LOADING = true; syncSessions();
   const r = await postJSON("/api/session/open", {session_id: id});
-  if (!r.ok){
-    if (r.status === 401) await loadStatus();
-    CHAT.length = 0;
-    CHAT.push({role: "agent", text: "", error: r.data.error || "讀不到這個對話。", code: "agent"});
-    syncChatLog(); syncSessions(); return;
-  }
-  CURRENT = id;
+  LOADING = false;
   CHAT.length = 0;
-  for (const m of r.data.messages) CHAT.push({role: m.role, text: m.text});
-  syncChatLog(); syncSessions();
+  if (r.ok){
+    CURRENT = id;
+    for (const m of r.data.messages) CHAT.push({role: m.role, text: m.text});
+    syncChatLog();
+  } else {
+    if (r.status === 401) await loadStatus();
+    await dropSession();
+    chatError(r.data.error || "讀不到這個對話。");
+  }
+  syncSessions();
 }
 
 async function newChat(){
-  if (SENDING) return;
-  await postJSON("/api/session/new");
-  CURRENT = null;
+  if (busy()) return;
+  await dropSession();
   CHAT.length = 0;
   syncChatLog(); syncSessions();
   document.getElementById("dmsg").focus();
@@ -196,17 +233,16 @@ function disarmDelete(){
 }
 async function deleteChat(){
   const del = document.getElementById("delchat");
-  if (SENDING || !CURRENT) return;
+  if (busy() || !CURRENT) return;
   if (!DEL_TIMER){
-    del.classList.add("armed"); del.textContent = "再按一次刪除";
+    del.classList.add("armed"); del.textContent = "再按一次：永久刪除";
     DEL_TIMER = setTimeout(disarmDelete, 4000);
     return;
   }
   disarmDelete();
   const r = await postJSON("/api/session/delete", {session_id: CURRENT});
-  if (!r.ok){ CHAT.push({role: "agent", text: "", error: r.data.error || "刪除失敗。", code: "agent"}); syncChatLog(); return; }
-  CURRENT = null; CHAT.length = 0; syncChatLog();
-  await loadSessions(true);   // open the next newest one, as PEAS does
+  if (!r.ok) return chatError(r.data.error || "刪除失敗。");
+  await loadSessions(true);
 }
 
 function setDockClosed(v){

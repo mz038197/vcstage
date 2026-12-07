@@ -6,7 +6,7 @@
     Ch.11 GET  /api/v1/spaces/{space}/apps
     Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions              我在這個 App 的 Session
     Ch.15 POST /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions
-    Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}/events  一個 Session 的對話
+    Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}/events  一個 Session 的對話記錄
     Ch.15 DELETE /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}
     Ch.14 POST /api/v1/spaces/{space}/apps/{app}/run_sse
     Ch.8  GET  /api/v1/identity/oauth/connectable?space_id=<id>（Space 成員就能用，不用 Admin）
@@ -174,7 +174,7 @@ class MitacClient:
         data = self._request("GET", f"{self._sessions_path(space_id, app_id)}/{session_id}/events").json()
         return chat_history(data.get("events") or [])
 
-    def create_session(self, space_id: int, app_id: int, name: str = "舞台對話") -> str:
+    def create_session(self, space_id: int, app_id: int, name: str) -> str:
         resp = self._request(
             "POST", self._sessions_path(space_id, app_id),
             json={"session_id": f"stage-{uuid.uuid4().hex[:12]}", "session_name": name},
