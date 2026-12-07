@@ -1,0 +1,17 @@
+# The platform keeps the chat history, not the student's computer
+
+VCStage saves no chat messages on the student's computer. The Agent Builder platform already keeps every Session with all its events (Ch.15), and the agent runs there, so the platform is the only record. To show a chat, VCStage reads it from the platform: the 對話清單 comes from `GET …/apps/{app}/users/{user}/sessions`, and the 對話記錄 of one Session from `GET …/sessions/{id}/events`. On start, on F5 and on an App change, VCStage opens the Session with the newest `lastUpdateTime`, so it does not even save the current Session id.
+
+This is the opposite of PEAS (`peas-agent-runtime`, `sessions/*.jsonl`). Do not copy the PEAS way here: in PEAS the agent runs on the student's computer and the JSONL file is its memory. In VCStage a local copy would only drift away from the platform.
+
+## Considered options
+
+- **A local file of messages and the Session id** (`.vcstage/chat.json` or a SQLite file). Rejected: two copies of one chat, and Sessions started on the platform web page would be missing.
+- **Only the current Session id on disk.** Rejected: the newest `lastUpdateTime` gives the same result with no file.
+
+## Consequences
+
+- A test on the real server (2026-12-07, App 74) showed both parts work: the events come back in full, and the agent remembers an old Session when the chat goes on in it.
+- To show the 對話記錄, keep only the student's text (`author == "user"`) and the agent's text parts. Drop `thought` parts, `functionCall`, `functionResponse` (its `role` is also `"user"`, so filter on `author`) and empty events.
+- Sessions made on the platform web page also show in the 對話清單.
+- Without the platform there is no chat history. That is acceptable: without the platform there is no agent either.
