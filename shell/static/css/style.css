@@ -3,7 +3,7 @@
 :root{
   --bg:#fafaf9;--panel:#ffffff;--line:#e7e6e4;--line2:#d9d8d5;
   --ink:#21201d;--ink2:#6f6e69;--ink3:#a3a29d;
-  --accent:#5e6ad2;--accent-soft:#eef0fb;
+  --accent:#047857;--accent-soft:#e3f5ec;--accent-fill:#047857;   /* green of the logo (--brand-green), dark enough for white text */
   --good:#1f7a4d;--good-soft:#e8f4ee;--bad:#c0392b;--bad-soft:#faeceb;
   --warn:#b0870f;--warn-soft:#fbf3dc;
   --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
@@ -13,11 +13,14 @@
 @media (prefers-color-scheme:dark){:root{
   --bg:#101012;--panel:#18181b;--line:#26262a;--line2:#333338;
   --ink:#ececea;--ink2:#96959f;--ink3:#5f5e66;
-  --accent:#7c8aec;--accent-soft:#20223a;
+  --accent:#34d399;--accent-soft:#0f2a22;--accent-fill:#047857;
   --good:#4cc38a;--good-soft:#12291d;--bad:#e5655a;--bad-soft:#331714;
   --warn:#e0b84a;--warn-soft:#2c2412;
 }}
 *{box-sizing:border-box;margin:0}
+/* thin scrollbars: hidden until the pointer is over the area, then a quiet gray thumb */
+*{scrollbar-width:thin;scrollbar-color:transparent transparent}
+*:hover{scrollbar-color:var(--line2) transparent}
 /* three fixed-height columns, each scrolling on its own */
 body{background:var(--bg);color:var(--ink);
      font:14px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft JhengHei',sans-serif;
@@ -41,10 +44,12 @@ body.nav-hidden #view-stage{padding-left:58px}   /* room for #nav-reopen */
 .wm-v{width:calc(.72em * 12 / 14);height:.72em;margin-right:-1px;vertical-align:baseline}
 .wm-screen{fill:var(--brand-green)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-nav a{display:flex;justify-content:space-between;align-items:center;color:var(--ink2);
+nav a{display:flex;align-items:center;gap:9px;color:var(--ink2);
       text-decoration:none;padding:6px 10px;border-radius:6px;font-size:13.5px;margin-top:2px}
 nav a:hover{background:var(--panel);color:var(--ink)}
 nav a.on{background:var(--accent-soft);color:var(--accent);font-weight:550}
+nav a .ico{width:16px;height:16px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav a span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 nav .grp{font-size:10.5px;letter-spacing:.09em;color:var(--ink3);padding:16px 10px 4px}
 .mockbadge{display:none;margin:14px 10px 0;font-size:11px;font-weight:600;padding:3px 9px;border-radius:99px;
            background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn);text-align:center}
@@ -70,7 +75,7 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
         color:var(--ink);font-size:13.5px;outline:none;font-family:inherit}
 .fld input:focus,.fld select:focus{border-color:var(--accent)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.save{background:var(--accent);color:#fff;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
+.save{background:var(--accent-fill);color:#fff;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
 .save:disabled{opacity:.4;cursor:default}
 .save.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line2)}
 .save.small{padding:3px 10px;font-size:12px;font-weight:500}
@@ -97,7 +102,7 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
 .authsay{flex-basis:100%;font-size:12px;color:var(--ink2);margin-top:-2px}
 .msgline.warnm{color:var(--warn)}
 .msgline.meta{color:var(--ink2)}
-.authgo{font-size:12px;font-weight:600;color:#fff;background:var(--accent);border-radius:6px;padding:3px 11px;text-decoration:none}
+.authgo{font-size:12px;font-weight:600;color:#fff;background:var(--accent-fill);border-radius:6px;padding:3px 11px;text-decoration:none}
 .testout{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;
          padding:10px 12px;margin-top:10px;font-size:13.5px;min-height:40px}
 .done{border-color:var(--good);background:var(--good-soft)}
@@ -157,7 +162,7 @@ body.needs-login .chatbar{opacity:.4;pointer-events:none}
 .chatlog{display:flex;flex-direction:column;gap:10px;flex:1;overflow-y:auto;overflow-x:hidden;padding:12px 2px}
 /* long words, URLs and JSON in an error have no spaces: break them anywhere, never scroll sideways */
 .chatlog .card,.chatlog .bubble{min-width:0;overflow-wrap:anywhere}
-.bubble{align-self:flex-end;background:var(--accent);color:#fff;padding:8px 13px;
+.bubble{align-self:flex-end;background:var(--accent-fill);color:#fff;padding:8px 13px;
         border-radius:14px 14px 3px 14px;max-width:75%;font-size:13.5px;white-space:pre-wrap}
 .chatlog .card{margin-bottom:0}
 .r{color:var(--ink);white-space:pre-wrap;font-size:13.5px}
@@ -174,11 +179,11 @@ body.needs-login .chatbar{opacity:.4;pointer-events:none}
 .chatbar input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line2);border-radius:8px;
                padding:10px 14px;color:var(--ink);font-size:14px;outline:none;font-family:inherit}
 .chatbar input:focus{border-color:var(--accent)}
-.chatbar button{background:var(--accent);color:#fff;border:none;border-radius:8px;
+.chatbar button{background:var(--accent-fill);color:#fff;border:none;border-radius:8px;
                 padding:0 18px;font-weight:600;font-size:13.5px;cursor:pointer}
 .chatbar button:disabled{opacity:.5;cursor:default}
 #dock-reopen{display:none;position:fixed;bottom:16px;right:16px;z-index:20;
-             background:var(--accent);color:#fff;border:none;border-radius:99px;
+             background:var(--accent-fill);color:#fff;border:none;border-radius:99px;
              padding:9px 16px;font-weight:600;font-size:13px;cursor:pointer;
              box-shadow:0 2px 10px rgba(0,0,0,.25)}
 body.dock-closed #dock,body.dock-closed #dock-resizer{display:none}

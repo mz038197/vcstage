@@ -30,7 +30,7 @@ function syncConn(){
   for (const id of ["conn-dot", "conn-dot2"]) document.getElementById(id).className = "dot " + s;
   document.getElementById("conn-dot2").title = CONN_TEXT[s];
   document.getElementById("conn-text").textContent = CONN_TEXT[s];
-  document.getElementById("dock-title").textContent = SETTINGS_OPEN ? "Agent 設定" : "和我的 Agent 對話";
+  document.getElementById("dock-title").textContent = SETTINGS_OPEN ? "Agent 設定" : "Remote Agent";
   const needsLogin = s === "relogin" && !SETTINGS_OPEN;
   document.body.classList.toggle("needs-login", needsLogin);
   renderRelogin(needsLogin);

@@ -10,4 +10,4 @@ CREATE TABLE notes (
 
 INSERT INTO notes (text) VALUES
     ('這是內建資料庫 app.db 裡的 notes 資料表。'),
-    ('請 Agent 執行 uv run db "SELECT * FROM notes"，就能看到這些資料。');
+    ('請 Agent 查 notes 資料表，就能看到這些資料。');

@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import threading
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -447,6 +448,9 @@ async def http_error(_req, exc: HTTPException):
 
 def reset_database() -> None:
     """uv run app --reset-db: warn, then rebuild app.db from the Migrations (docs/adr/0004)."""
+    for stream in (sys.stdout, sys.stderr):   # a pipe on Windows is not UTF-8 by default, as in db_cli
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     print("\n  注意：資料庫裡的資料會全部清空，只留下 Migration 裡的資料。"
           "\n  要救回舊資料：git checkout -- stage/db/app.db（在 commit 之前）。\n")
     try:

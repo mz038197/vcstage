@@ -133,12 +133,18 @@ git 看不出 `app.db` 裡改了什麼，所以不能合併兩邊的資料。`ap
 
    ```json
    [
-     {"title": "舞台", "file": "index.html"},
-     {"title": "關於", "file": "about.html"}
+     {"title": "舞台", "file": "index.html", "icon": "home"},
+     {"title": "關於", "file": "about.html", "icon": "info"}
    ]
    ```
 
 3. 存檔。左邊選單會自動多出「關於」。
+
+`icon` 是選單上的小圖示，可以不寫。可以用的名稱有：
+
+`home`、`page`、`list`、`check`、`table`、`chart`、`calendar`、`chat`、`user`、`star`、`book`、`image`、`map`、`cart`、`settings`、`info`
+
+沒有寫 `icon`，或寫了不在清單裡的名稱，就用 `page`。
 
 `file` 是 `stage/` 裡的路徑：
 - 可以用中文、英文、數字、空格和 `_ - .`。
