@@ -9,13 +9,10 @@ from __future__ import annotations
 import time
 import uuid
 from datetime import datetime
-from pathlib import Path
 from typing import Iterator
 
 from shell import db
 from shell.mitac import chat_history, session_list
-
-STAGE = Path(__file__).resolve().parent.parent / "stage"
 
 CANNED_REPLY = (
     "你好！我是你在 Agent Builder 上做的 agent（現在是模擬模式）。"
@@ -89,7 +86,7 @@ def add_note(text: str) -> None:
     """Add one row to notes through the database module, as the Remote Agent does with uv run db."""
     stamp = datetime.now().strftime("%H:%M:%S")
     try:
-        db.run("INSERT INTO notes (text) VALUES (?)", [f"模擬 agent 在 {stamp} 收到：{text[:30]}"], stage=STAGE)
+        db.run("INSERT INTO notes (text) VALUES (?)", [f"模擬 agent 在 {stamp} 收到：{text[:30]}"], stage=db.STAGE)
     except db.DbError:
         pass   # 例如學生刪掉了 notes 資料表：模擬回覆照樣完成
 

@@ -132,7 +132,7 @@ function renderSettings(){
     return;
   }
   el.innerHTML =
-    loginStep() + selectStep() + authStep() +testStep() + doneCard();
+    loginStep() + selectStep() + authStep() + testStep() + doneCard();
 }
 
 // Load whatever the current step needs, then render.

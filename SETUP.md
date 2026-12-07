@@ -76,6 +76,8 @@ Remote Agent 在平台上執行。它透過 VansPod 讀寫這個資料夾，也�
 - Agent 用這個指令讀寫資料：`uv run --no-sync db "SELECT * FROM notes"`。一定要加 `--no-sync`：`uv run app` 執行時，Windows 會鎖住程式檔，沒有 `--no-sync` 可能失敗。
 - 資料一改，舞台上的資料會自動更新，不用重新整理。
 
+> 警告：用 `uv run app --host 0.0.0.0` 時，同一個網路的人都能打開你的舞台，也都能改你的資料。只用 `uv run app`，就只有你的電腦能打開。改壞了，用 git 救回 `stage/db/app.db`。
+
 ### Migration（資料表改動檔）
 
 Migration 是 `stage/db/migrations/` 裡有編號的 SQL 檔，例如 `001_notes.sql`。每一個 Migration 對資料表做一個改動。全部的 Migration 照編號合起來，就是整個資料庫的資料表。

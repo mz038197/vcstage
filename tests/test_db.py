@@ -234,3 +234,66 @@ def test_reset_of_a_broken_database_file_rebuilds_it(tmp_path):
     assert "--reset-db" in refused(stage, "SELECT * FROM t")
     db.reset(stage=stage)
     assert db.run("SELECT * FROM t", stage=stage) == {"rows": []}
+
+
+def test_two_callers_at_once_apply_a_new_migration_once_and_both_succeed(tmp_path):
+    """The page and `uv run db` after a git pull: both see the new Migration, only one applies it."""
+    import threading
+
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT);"
+                                           "INSERT INTO t (x) VALUES ('once');")
+    holder = sqlite3.connect(db.database_file(stage), isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")   # both callers read user_version 0, then wait for the write lock
+    results, errors = [], []
+
+    def call():
+        try:
+            results.append(db.run("SELECT x FROM t", stage=stage))
+        except db.DbError as error:
+            errors.append(str(error))
+
+    callers = [threading.Thread(target=call) for _ in range(2)]
+    for caller in callers:
+        caller.start()
+    threading.Event().wait(0.5)
+    holder.execute("ROLLBACK")
+    holder.close()
+    for caller in callers:
+        caller.join()
+    assert errors == []
+    assert results == [{"rows": [{"x": "once"}]}] * 2
+
+
+def test_a_change_with_returning_gives_the_rows_and_the_count(tmp_path):
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT);")
+    assert db.run("INSERT INTO t (x) VALUES ('a') RETURNING id, x", stage=stage) == {
+        "rows": [{"id": 1, "x": "a"}], "changes": 1, "lastId": 1}
+
+
+@pytest.mark.parametrize("sql", ["SELECT load_extension('evil')", "SELECT LOAD_EXTENSION('evil', 'init')"])
+def test_a_function_that_reaches_outside_the_database_is_refused(tmp_path, sql):
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    assert refused(stage, sql) == db.RUN_TIME_RULE
+
+
+def test_a_normal_function_is_allowed(tmp_path):
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    assert db.run("SELECT abs(-2) AS n, upper('a') AS u", stage=stage) == {"rows": [{"n": 2, "u": "A"}]}
+
+
+@pytest.mark.parametrize("script", ["BEGIN; CREATE TABLE t (id INTEGER); COMMIT;",
+                                    "CREATE TABLE t (id INTEGER); COMMIT;"])
+def test_a_migration_with_its_own_begin_or_commit_says_to_remove_them(tmp_path, script):
+    stage = stage_with(tmp_path, m001_make=script)
+    message = refused(stage, "SELECT 1")
+    assert "001_make.sql" in message
+    assert "BEGIN" in message and "COMMIT" in message and "刪掉" in message
+
+
+def test_a_migration_error_names_the_migration_with_its_chinese_name_first(tmp_path):
+    stage = stage_with(tmp_path, m001_broken="ALTER TABLE missing ADD COLUMN y TEXT;")
+    assert refused(stage, "SELECT 1").startswith("Migration（資料表改動檔） 001_broken.sql")
+    stage_with(tmp_path, m001_other="CREATE TABLE u (id INTEGER);")
+    assert refused(stage, "SELECT 1").startswith("兩個 Migration（資料表改動檔）")
+    assert "Migration（資料表改動檔）" in refused(stage_with(tmp_path / "x", m001_t="CREATE TABLE t (id INTEGER);"),
+                                            "SELECT * FROM snacks")

@@ -42,3 +42,11 @@ def test_an_error_prints_the_message_and_exits_with_a_non_zero_code(tmp_path, ca
     stage = stage_with_table(tmp_path, 0)
     assert db_cli.main(["SELECT * FROM no_table"], stage=stage) != 0
     assert "no_table" in capsys.readouterr().err
+
+
+def test_an_error_also_prints_the_sql(tmp_path, capsys):
+    stage = stage_with_table(tmp_path, 0)
+    assert db_cli.main(["SELECT * FROM no_table WHERE id = ?", "1"], stage=stage) == 1
+    err = capsys.readouterr().err
+    assert "沒有資料表 no_table" in err
+    assert "SQL：SELECT * FROM no_table WHERE id = ?" in err

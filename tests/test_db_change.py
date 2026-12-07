@@ -71,7 +71,7 @@ def test_no_write_is_no_database_change(stage):
 
 def test_a_mock_reply_adds_a_note(stage, monkeypatch):
     from shell import db, mock
-    monkeypatch.setattr(mock, "STAGE", stage)
+    monkeypatch.setattr(db, "STAGE", stage)
     client = mock.MockClient("http://mock.local")
     client.login("a@b.c", "x")
     session = client.create_session(1, 11, "測試")
@@ -82,3 +82,25 @@ def test_a_mock_reply_adds_a_note(stage, monkeypatch):
     rows = db.run("SELECT text FROM notes", stage=stage)["rows"]
     assert len(rows) == 1
     assert "幫我加一筆" in rows[0]["text"]
+
+
+def test_a_write_with_returning_sends_db_change_at_once(stage):
+    client = TestClient(server.app)
+    add_note(client, "第一筆")
+    before = server.DB_VERSION
+
+    response = client.post("/api/db/sql", json={"sql": "INSERT INTO notes (text) VALUES (?) RETURNING id",
+                                                 "params": ["第二筆"]})
+
+    assert response.json()["rows"] == [{"id": 2}]
+    assert server.DB_VERSION > before
+
+
+def test_a_file_next_to_app_db_that_is_not_a_side_file_reloads_the_stage(stage):
+    client = TestClient(server.app)
+    add_note(client, "第一筆")
+    before = client.post("/api/stage/check").json()["version"]
+
+    (stage / "db" / "app.db.notes.txt").write_text("備份說明", encoding="utf-8")
+
+    assert client.post("/api/stage/check").json()["version"] > before

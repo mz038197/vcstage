@@ -109,9 +109,10 @@ def stage_snapshot() -> dict:
     """The stage files, without app.db and its side files: a data change must not reload the page."""
     snap = {}
     database = db.database_file(STAGE)
+    skip = {database} | {database.with_name(database.name + side) for side in ("-journal", "-wal", "-shm")}
     for p in STAGE.rglob("*"):
         try:
-            if p.parent == database.parent and p.name.startswith(database.name):   # app.db, app.db-journal ...
+            if p in skip:
                 continue
             if p.is_file():
                 st = p.stat()
@@ -406,7 +407,7 @@ def db_sql(body: SqlBody):
         result = db.run(body.sql, body.params, stage=STAGE)
     except db.DbError as e:
         return JSONResponse({"detail": str(e), "sql": body.sql}, status_code=400)
-    if "changes" in result:
+    if "changes" in result:   # also a change with RETURNING, which gives rows too
         check_db(force=True)   # send db-change at once, not at the next poll
     return result
 
@@ -446,8 +447,6 @@ async def http_error(_req, exc: HTTPException):
 
 def reset_database() -> None:
     """uv run app --reset-db: warn, then rebuild app.db from the Migrations (docs/adr/0004)."""
-    from . import db
-
     print("\n  注意：資料庫裡的資料會全部清空，只留下 Migration 裡的資料。"
           "\n  要救回舊資料：git checkout -- stage/db/app.db（在 commit 之前）。\n")
     try:

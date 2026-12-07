@@ -35,17 +35,20 @@ def run(sql: str, params=(), *, stage: Path = STAGE) -> dict:
     """Run one SQL statement with ? parameters against the stage's database.
 
     A read gives {"rows": [{column: value}, ...]}. A change gives {"changes": n, "lastId": id}.
+    A change with RETURNING gives all three keys. "changes" in the result means the statement is a change.
     """
     denied = []   # the authorizer actions that the statement tried and the run-time rule refused
+    writes = []   # the INSERT, UPDATE and DELETE actions: they make the statement a change
     conn = None
     try:
         conn = connect(stage)
         apply_migrations(conn, stage)
-        conn.set_authorizer(lambda action, *_: allow_rows_only(action, denied))
+        conn.set_authorizer(lambda action, _table, function, *_: allow_rows_only(action, function, denied, writes))
         cursor = conn.execute(sql, params)
-        if cursor.description is None:   # a statement with no result columns changed rows
-            return {"changes": cursor.rowcount, "lastId": cursor.lastrowid}
-        return {"rows": [dict(row) for row in cursor.fetchall()]}
+        result = {} if cursor.description is None else {"rows": [dict(row) for row in cursor.fetchall()]}
+        if writes or not result:
+            result.update(changes=cursor.rowcount, lastId=cursor.lastrowid)
+        return result
     except sqlite3.Error as error:
         raise DbError(RUN_TIME_RULE if denied else in_chinese(error)) from error
     finally:
@@ -71,12 +74,19 @@ def reset(*, stage: Path = STAGE) -> None:
 RUN_TIME_RULE = "執行時只能用 SELECT、INSERT、UPDATE、DELETE。要改資料表，請新增 Migration（資料表改動檔）。"
 
 # The authorizer actions of a statement that only reads or changes rows (ADR 0004, "At run time, data only").
-ROW_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE,
-               sqlite3.SQLITE_DELETE, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
+WRITE_ACTIONS = {sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE}
+ROW_ACTIONS = WRITE_ACTIONS | {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
+                               sqlite3.SQLITE_RECURSIVE}
+# Functions that reach outside the database file. Python does not load extensions, but the rule says it too.
+DENIED_FUNCTIONS = {"load_extension", "readfile", "writefile", "edit", "fts3_tokenizer"}
 
 
-def allow_rows_only(action: int, denied: list) -> int:
+def allow_rows_only(action: int, function: str | None, denied: list, writes: list) -> int:
+    if action == sqlite3.SQLITE_FUNCTION and (function or "").lower() in DENIED_FUNCTIONS:
+        action = -1   # refused like a statement that is not a row read or change
     if action in ROW_ACTIONS:
+        if action in WRITE_ACTIONS:
+            writes.append(action)
         return sqlite3.SQLITE_OK
     denied.append(action)
     return sqlite3.SQLITE_DENY
@@ -92,14 +102,17 @@ def in_chinese(error: Exception) -> str:
     return f"SQL 執行失敗。SQLite 的訊息：{message}"
 
 
+OWN_TRANSACTION = ("Migration 裡不能有 BEGIN、COMMIT 或 END：殼層已經把每一個 Migration 放在自己的 transaction 裡。"
+                   "請刪掉這幾行。")
+
 # (SQLite message pattern, Chinese text). {0} is the first group of the pattern.
 TRANSLATIONS = [
     (r"one statement at a time",
      "一次只能執行一句 SQL。請把每一句分開執行。"),
     (r"no such table: (\S+)",
-     "沒有資料表 {0}。請看 stage/db/migrations/ 裡的 Migration，確認資料表的名稱；要新增資料表，請新增 Migration。"),
+     "沒有資料表 {0}。請看 stage/db/migrations/ 裡的 Migration（資料表改動檔），確認資料表的名稱；要新增資料表，請新增 Migration。"),
     (r"no such column: (\S+)",
-     "沒有欄位 {0}。請看 stage/db/migrations/ 裡的 Migration，確認欄位的名稱；要新增欄位，請新增 Migration。"),
+     "沒有欄位 {0}。請看 stage/db/migrations/ 裡的 Migration（資料表改動檔），確認欄位的名稱；要新增欄位，請新增 Migration。"),
     (r"NOT NULL constraint failed: (\S+)",
      "欄位 {0} 不能是空的（NOT NULL）。請給這個欄位一個值。"),
     (r"UNIQUE constraint failed: (.+)",
@@ -109,7 +122,9 @@ TRANSLATIONS = [
      "請先新增被指向的資料，或先刪除指向它的資料。"),
     (r"file is not a database|database disk image is malformed",
      "app.db 壞了，不是能讀的 SQLite 資料庫。請用 git 救回舊的 stage/db/app.db，"
-     "或執行 uv run app --reset-db 依照 Migration 重建（資料會清空）。"),
+     "或執行 uv run app --reset-db 依照 Migration（資料表改動檔）重建（資料會清空）。"),
+    (r"cannot start a transaction within a transaction|cannot commit - no transaction is active",
+     OWN_TRANSACTION),
     (r"database is locked",
      "資料庫被其他程式鎖住了。請在外部工具（例如 DB Browser for SQLite）按儲存（寫入變更），或關掉外部工具，再試一次。"),
 ]
@@ -131,6 +146,8 @@ def connect(stage: Path) -> sqlite3.Connection:
 def apply_migrations(conn: sqlite3.Connection, stage: Path) -> None:
     """Apply each Migration with a number above user_version, in order, each in its own transaction.
 
+    Each transaction takes the write lock first (BEGIN IMMEDIATE) and reads user_version again,
+    so two callers at once (the page and uv run db) apply a Migration only one time.
     Foreign keys are off while a Migration runs, so it can rebuild a table. foreign_key_check runs
     before its commit, so a Migration that leaves a broken reference is not applied.
     """
@@ -144,7 +161,14 @@ def apply_migrations(conn: sqlite3.Connection, stage: Path) -> None:
     try:
         for number, path in pending:
             try:
-                conn.executescript("BEGIN;\n" + path.read_text(encoding="utf-8") + "\n;")
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute("PRAGMA user_version").fetchone()[0] >= number:   # another caller applied it
+                    conn.execute("COMMIT")
+                    continue
+                for statement in statements(path.read_text(encoding="utf-8")):
+                    conn.execute(statement)   # not executescript: it commits first, and drops the lock
+                    if not conn.in_transaction:   # the Migration has its own COMMIT
+                        raise DbError(migration_failed(path, OWN_TRANSACTION))
                 broken = conn.execute("PRAGMA foreign_key_check").fetchall()
                 if broken:
                     raise DbError(migration_failed(path, f"資料表 {broken[0][0]} 有資料指向不存在的資料"
@@ -162,8 +186,22 @@ def apply_migrations(conn: sqlite3.Connection, stage: Path) -> None:
         conn.execute("PRAGMA foreign_keys = ON")
 
 
+def statements(script: str) -> list[str]:
+    """The statements of a Migration file, one by one. complete_statement knows strings, comments and triggers."""
+    found, statement = [], ""
+    for piece in script.split(";"):
+        statement += piece + ";"
+        if sqlite3.complete_statement(statement):
+            if statement.strip("; \t\r\n"):
+                found.append(statement)
+            statement = ""
+    if statement.strip("; \t\r\n"):
+        found.append(statement)   # an unfinished statement: SQLite gives the error
+    return found
+
+
 def migration_failed(path: Path, reason: str) -> str:
-    return (f"Migration {path.name} 套用失敗：{reason}\n"
+    return (f"Migration（資料表改動檔） {path.name} 套用失敗：{reason}\n"
             f"請修好 stage/db/migrations/{path.name}。修好之前，每一次資料庫呼叫都會停在這裡。")
 
 
@@ -171,5 +209,5 @@ def refuse_same_numbers(found: list[tuple[int, Path]]) -> None:
     """Two Migrations with one number, often from work on two computers, stop every database call (ADR 0004)."""
     for (number, first), (next_number, second) in zip(found, found[1:]):
         if number == next_number:
-            raise DbError(f"兩個 Migration 的編號相同：{first.name} 和 {second.name}。"
+            raise DbError(f"兩個 Migration（資料表改動檔）的編號相同：{first.name} 和 {second.name}。"
                           f"請把其中一個還沒套用的檔案改成新的編號（比現在最大的編號再大），資料庫才能再使用。")

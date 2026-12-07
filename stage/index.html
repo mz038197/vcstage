@@ -22,7 +22,7 @@
 <body>
   <div class="box">
     <h1>這裡是你的舞台</h1>
-    <p>之後你會用 AI 寫程式工具，把這一頁改成你自己的專案。</p>
+    <p>之後你會用 Coding Agent（例如 Claude Code），把這一頁改成你自己的專案。</p>
     <ul id="notes"></ul>
     <form id="add">
       <input id="text" placeholder="寫一筆 note" autocomplete="off">
@@ -65,7 +65,7 @@
   });
 
   showNotes();
-  db.watch(showNotes);   // 資料一改（這一頁、uv run db、Agent），就重畫清單。輸入框不受影響。
+  db.watch(showNotes);   // 資料一改（這一頁、uv run db、Remote Agent 或 Coding Agent），就重畫清單。輸入框不受影響。
 </script>
 </body>
 </html>

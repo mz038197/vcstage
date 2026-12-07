@@ -2,7 +2,8 @@
 
 A thin adapter on shell.db.run(). The parameters bind to the ? marks in order.
 A read prints one JSON object for each row, at most MAX_ROWS rows, then the row count.
-A change prints {"changes": n, "lastId": id}. An error prints its text and exits with 1.
+A change prints {"changes": n, "lastId": id}. A change with RETURNING prints its rows like a read.
+An error prints its text and the SQL to stderr and exits with 1.
 The agents run it as `uv run --no-sync db ...`: see docs/adr/0004 for why.
 """
 
@@ -18,7 +19,7 @@ MAX_ROWS = 200   # VansPod cuts long tool output; the agent can ask again with L
 def main(argv: list[str] | None = None, *, stage: Path = db.STAGE) -> int:
     args = sys.argv[1:] if argv is None else argv
     if not args:
-        print('用法：uv run db "SQL" 參數1 參數2 ...', file=sys.stderr)
+        print('用法：uv run --no-sync db "SQL" 參數1 參數2 ...', file=sys.stderr)
         return 2
     for stream in (sys.stdout, sys.stderr):   # a pipe on Windows is not UTF-8 by default
         if hasattr(stream, "reconfigure"):
@@ -26,7 +27,7 @@ def main(argv: list[str] | None = None, *, stage: Path = db.STAGE) -> int:
     try:
         result = db.run(args[0], args[1:], stage=stage)
     except db.DbError as error:
-        print(error, file=sys.stderr)
+        print(f"{error}\nSQL：{args[0]}", file=sys.stderr)
         return 1
     if "rows" not in result:
         print(json.dumps(result))
