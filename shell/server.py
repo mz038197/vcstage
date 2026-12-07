@@ -12,6 +12,7 @@ import json
 import os
 import threading
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -22,7 +23,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .mitac import AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, NotFoundError, connect_links
+from .mitac import (AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, NotFoundError,
+                    auth_state, connect_links)
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
@@ -227,7 +229,8 @@ def select(body: SelectBody):
 
 @app.get("/api/oauth_links")
 def oauth_links():
-    """這個 Space 裡要授權的 MCP Server 和 API 工具。學生帳號就能讀，不用 Admin。"""
+    """這個 Space 裡要授權的 MCP Server 和 API 工具，以及每一項的授權還能不能用。
+    connected 只表示有授權記錄；state 來自實際檢查（docs/adr/0003）。API 工具的檢查會真的呼叫一個只讀的工具。"""
     c = require_client()
     space, _ = require_ids()
     try:
@@ -238,7 +241,26 @@ def oauth_links():
         if e.status_code == 404:
             raise HTTPException(404, "找不到這個 Space。請回到第 2 步，重新選擇 Space 和 App。")
         raise
-    return {"platform_url": c.base, **connect_links(c.base, data)}
+    links = connect_links(c.base, data)
+    checks = [(item, c.check_mcp if kind == "mcp" else c.check_api) for kind in links for item in links[kind]]
+    if checks:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(lambda ic: check_one(ic[1], space, ic[0]["id"]), checks))
+        for (item, _), check in zip(checks, results):
+            item["state"] = auth_state(item["connected"], check)
+    return {"platform_url": c.base, **links}
+
+
+def check_one(run_check, space: int, item_id: int) -> dict:
+    """授權還能不能用（docs/adr/0003）。只有 401 會往外丟；其他問題都算「無法確認」。"""
+    try:
+        return call(run_check, space, item_id)
+    except HTTPException as e:
+        if e.status_code == 401:
+            raise
+    except Exception:   # 平台回了沒看過的格式：退回只看授權記錄，不讓第 3 步壞掉
+        pass
+    return {"kind": "cannot_check"}
 
 
 # --- chat
