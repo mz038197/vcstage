@@ -445,12 +445,30 @@ async def http_error(_req, exc: HTTPException):
     return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
 
 
+def reset_database() -> None:
+    """uv run app --reset-db: warn, then rebuild app.db from the Migrations (docs/adr/0004)."""
+    from . import db
+
+    print("\n  注意：資料庫裡的資料會全部清空，只留下 Migration 裡的資料。"
+          "\n  要救回舊資料：git checkout -- stage/db/app.db（在 commit 之前）。\n")
+    try:
+        db.reset()
+    except db.DbError as error:
+        raise SystemExit(f"  重建失敗：{error}")
+    print("  完成：已經依照 Migration 重建 stage/db/app.db。執行 uv run app 開始使用。\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="VCStage：Agent Builder 學生專案")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--no-browser", action="store_true", help="不要自動開瀏覽器")
+    parser.add_argument("--reset-db", action="store_true",
+                        help="清空資料庫，依照 Migration 重建 stage/db/app.db，然後結束")
     args = parser.parse_args()
+    if args.reset_db:
+        reset_database()
+        return
     url = f"http://127.0.0.1:{args.port}/"
     print(f"\n  打開瀏覽器：{url}" + ("   （模擬模式）" if MOCK else "") + "\n  按 Ctrl+C 結束\n")
     if not args.no_browser:

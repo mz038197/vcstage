@@ -117,3 +117,120 @@ def test_the_template_migrations_make_notes_with_two_help_rows(tmp_path):
     rows = db.run("SELECT id, text, done, created_at FROM notes ORDER BY id", stage=tmp_path)["rows"]
     assert [row["id"] for row in rows] == [1, 2]
     assert all(row["text"] and row["done"] == 0 and row["created_at"] for row in rows)
+
+
+def refused(stage, sql, params=()):
+    """The Chinese text of the DbError that run() raises for this statement."""
+    with pytest.raises(db.DbError) as error:
+        db.run(sql, params, stage=stage)
+    return str(error.value)
+
+
+@pytest.mark.parametrize("sql", [
+    "CREATE TABLE u (id INTEGER)",
+    "ALTER TABLE t ADD COLUMN y TEXT",
+    "DROP TABLE t",
+    "CREATE INDEX t_x ON t (x)",
+    "PRAGMA user_version = 99",
+    "ATTACH DATABASE ':memory:' AS other",
+])
+def test_a_statement_that_is_not_a_row_read_or_change_is_refused_with_the_migration_text(tmp_path, sql):
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT);")
+    assert "要改資料表，請新增 Migration" in refused(stage, sql)
+    assert db.run("SELECT count(*) AS n FROM t", stage=stage) == {"rows": [{"n": 0}]}
+    assert pragma(stage, "user_version") == 1
+
+
+def test_more_than_one_statement_in_a_call_is_refused_and_nothing_runs(tmp_path):
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT);")
+    assert "一次只能執行一句 SQL" in refused(stage, "INSERT INTO t (x) VALUES ('a'); INSERT INTO t (x) VALUES ('b')")
+    assert db.run("SELECT count(*) AS n FROM t", stage=stage) == {"rows": [{"n": 0}]}
+
+
+def shop(tmp_path):
+    return stage_with(tmp_path, m001_make="""
+        CREATE TABLE menu (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+        CREATE TABLE orders (id INTEGER PRIMARY KEY, menu_id INTEGER NOT NULL REFERENCES menu(id));
+        INSERT INTO menu (id, name) VALUES (1, 'tea');
+        INSERT INTO orders (menu_id) VALUES (1);""")
+
+
+@pytest.mark.parametrize("sql, expected", [
+    ("SELECT * FROM snacks", ["沒有資料表 snacks", "Migration"]),
+    ("SELECT price FROM menu", ["沒有欄位 price", "Migration"]),
+    ("INSERT INTO menu (name) VALUES (NULL)", ["menu.name", "不能是空的"]),
+    ("INSERT INTO menu (name) VALUES ('tea')", ["menu.name", "已經有了"]),
+    ("INSERT INTO orders (menu_id) VALUES (99)", ["FOREIGN KEY", "不存在"]),
+    ("DELETE FROM menu WHERE id = 1", ["FOREIGN KEY", "先刪除"]),
+])
+def test_a_common_sqlite_error_is_explained_in_chinese(tmp_path, sql, expected):
+    message = refused(shop(tmp_path), sql)
+    for text in expected:
+        assert text in message
+
+
+def test_another_sqlite_error_keeps_the_sqlite_text_after_a_chinese_lead(tmp_path):
+    message = refused(shop(tmp_path), "SELEC * FROM menu")
+    assert message.startswith("SQL 執行失敗")
+    assert 'near "SELEC": syntax error' in message
+
+
+def test_a_database_that_another_program_locks_gives_the_save_or_close_text(tmp_path):
+    stage = shop(tmp_path)
+    db.run("SELECT * FROM menu", stage=stage)
+    other = sqlite3.connect(db.database_file(stage), isolation_level=None)
+    try:
+        other.execute("BEGIN EXCLUSIVE")
+        message = refused(stage, "SELECT * FROM menu")
+    finally:
+        other.close()
+    assert "其他程式鎖住" in message
+    assert "儲存" in message and "關掉" in message
+
+
+def test_two_migrations_with_the_same_number_stop_every_call_and_name_both_files(tmp_path):
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT);")
+    db.run("INSERT INTO t (x) VALUES ('mine')", stage=stage)
+    stage_with(tmp_path, m002_menu="CREATE TABLE menu (id INTEGER PRIMARY KEY);",
+               m002_orders="CREATE TABLE orders (id INTEGER PRIMARY KEY);")
+    for sql in ["SELECT * FROM t", "INSERT INTO t (x) VALUES ('more')"]:
+        message = refused(stage, sql)
+        assert "編號相同" in message
+        assert "002_menu.sql" in message and "002_orders.sql" in message
+    assert pragma(stage, "user_version") == 1
+    (tmp_path / "db" / "migrations" / "002_orders.sql").rename(tmp_path / "db" / "migrations" / "003_orders.sql")
+    assert db.run("SELECT x FROM t", stage=stage) == {"rows": [{"x": "mine"}]}
+
+
+def test_a_failed_migration_stops_at_that_file_and_every_call_gives_its_error_until_it_is_fixed(tmp_path):
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT);",
+                       m002_broken="ALTER TABLE missing ADD COLUMN y TEXT;",
+                       m003_after="CREATE TABLE u (id INTEGER PRIMARY KEY);")
+    first = refused(stage, "SELECT * FROM t")
+    assert "002_broken.sql" in first and "沒有資料表 missing" in first
+    assert refused(stage, "SELECT * FROM t") == first
+    assert pragma(stage, "user_version") == 1
+    stage_with(tmp_path, m002_broken="ALTER TABLE t ADD COLUMN y TEXT;")
+    assert db.run("SELECT count(*) AS n FROM u", stage=stage) == {"rows": [{"n": 0}]}
+    assert pragma(stage, "user_version") == 3
+
+
+def test_reset_deletes_the_rows_and_the_side_files_and_makes_the_tables_again(tmp_path):
+    stage = stage_with(tmp_path, m001_make="""
+        CREATE TABLE t (id INTEGER PRIMARY KEY, x TEXT);
+        INSERT INTO t (x) VALUES ('from the migration');""")
+    db.run("INSERT INTO t (x) VALUES ('mine')", stage=stage)
+    side = db.database_file(stage).with_name("app.db-journal")
+    side.write_bytes(b"left by a crash")
+    db.reset(stage=stage)
+    assert not side.exists()
+    assert pragma(stage, "user_version") == 1
+    assert db.run("SELECT x FROM t", stage=stage) == {"rows": [{"x": "from the migration"}]}
+
+
+def test_reset_of_a_broken_database_file_rebuilds_it(tmp_path):
+    stage = stage_with(tmp_path, m001_make="CREATE TABLE t (id INTEGER PRIMARY KEY);")
+    db.database_file(stage).write_bytes(b"not a database")
+    assert "--reset-db" in refused(stage, "SELECT * FROM t")
+    db.reset(stage=stage)
+    assert db.run("SELECT * FROM t", stage=stage) == {"rows": []}
