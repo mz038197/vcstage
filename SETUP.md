@@ -66,7 +66,9 @@ Remote Agent 在平台上執行。它透過 VansPod 讀寫這個資料夾，也�
 2. 把 Project Folder 設成 VCStage 資料夾。
 3. 打開 Local Tool Access。
 4. 建議打開 Auto Approval。沒有打開時，Remote Agent 每執行一次 `uv run --no-sync db`，你都要按一次核准。
-5. 在「Agent 設定」第 3 步授權 MCP 工具。授權時，用和 VansPod 相同的暱稱。
+5. 在「Agent 設定」第 3 步授權 MCP 工具。授權時，用和 VansPod 一樣的方式登入：
+   - VansPod 用暱稱連線：選暱稱，輸入一模一樣的暱稱，大小寫要相同。
+   - VansPod 用 Google 連線：選 Google，用同一個 Google 帳號。
 
 ## 內建資料庫
 
