@@ -23,7 +23,7 @@
 <div class="resizer" id="dock-resizer" title="拖曳調整對話寬度"></div>
 <!-- The dock holds everything about the agent: the chat, its settings and the re-login card. -->
 <aside id="dock">
-  <div class="dockhead">
+  <div class="dock-top">
     <button id="settings-back" title="回到對話">&lsaquo;</button>
     <span class="dt" id="dock-title">Remote Agent</span>
     <button id="conn-chip" title="Agent 設定"><span class="dot" id="conn-dot"></span>
@@ -37,8 +37,8 @@
       <button class="sessbtn" id="delchat" title="從平台刪除這個對話">刪除</button>
     </div>
     <div id="relogin"></div>
-    <div class="chatlog" id="docklog"></div>
-    <div class="chatbar">
+    <div class="messages" id="messages"></div>
+    <div class="composer">
       <input id="dmsg" placeholder="輸入訊息&hellip;" autocomplete="off">
       <button id="dsend">送出</button>
     </div>

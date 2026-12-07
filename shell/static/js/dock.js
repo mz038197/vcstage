@@ -100,7 +100,7 @@ function renderChatLog(){
 }
 
 function syncChatLog(){
-  const el = document.getElementById("docklog");
+  const el = document.getElementById("messages");
   el.innerHTML = renderChatLog();
   el.scrollTop = el.scrollHeight;
 }
@@ -251,11 +251,11 @@ function setDockClosed(v){
 }
 
 function wireDock(){
-  document.getElementById("dsend").addEventListener("click", sendChat);
+  document.getElementById("dsend").onclick = sendChat;
   // Enter sends; an Enter that only confirms an IME word (注音、倉頡) does not
-  document.getElementById("dmsg").addEventListener("keydown", ev => {
+  document.getElementById("dmsg").onkeydown = ev => {
     if (ev.key === "Enter" && !ev.isComposing) sendChat();
-  });
+  };
   document.getElementById("newchat").onclick = newChat;
   document.getElementById("delchat").onclick = deleteChat;
   document.getElementById("sesspick").onchange = e => { if (e.target.value) openSession(e.target.value); };

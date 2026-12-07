@@ -38,23 +38,26 @@ async function streamChat(body, onEvent){
     onEvent({error: "連不到本機程式，請確認終端機裡的程式還在執行。", code: "network"});
     return;
   }
+  if (!res.ok){
+    onEvent({error: `本機程式回覆了錯誤（HTTP ${res.status}）。`, code: "agent"});
+    return;
+  }
   // The body arrives as text pieces. A blank line ends an SSE event; keep the unfinished tail.
   const pieces = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let pending = "";
-  try {
-    while (true){
-      const {value: piece, done} = await pieces.read();
-      if (done) break;
-      const events = (pending + piece).split("\n\n");
-      pending = events.pop();
-      events.forEach(ev => emitSseData(ev, onEvent));
-    }
-  } catch(e){
-    onEvent({error: "串流中斷：" + e, code: "network"});
+  while (true){
+    let step;
+    try { step = await pieces.read(); }   // only the read can fail as a network error
+    catch(e){ onEvent({error: "串流中斷：" + e, code: "network"}); return; }
+    if (step.done) break;
+    const events = (pending + step.value).replace(/\r\n/g, "\n").split("\n\n");
+    pending = events.pop();
+    events.forEach(ev => emitSseData(ev, onEvent));
   }
+  if (pending.trim()) emitSseData(pending, onEvent);   // a last event with no blank line after it
 }
 
-// One SSE event: pass the JSON of its "data:" line on. Other lines and bad JSON are skipped.
+// One SSE event: pass the JSON of its first "data:" line on. Other lines and bad JSON are skipped.
 function emitSseData(ev, onEvent){
   const data = ev.split("\n").find(l => l.startsWith("data:"));
   if (!data) return;

@@ -115,12 +115,12 @@ function watchStage(){
 
 // --- column widths: a drag on a handle sets a CSS width variable, kept in localStorage.
 const COLUMNS = [
-  {handle: "nav-resizer",  width: "--nav-w",  saved: "navW",  edge: "left",  least: 140, most: 360},
-  {handle: "dock-resizer", width: "--dock-w", saved: "dockW", edge: "right", least: 260, most: 720},
+  {handle: "nav-resizer",  width: "--nav-w",  saved: "navW",  edge: "left",  minPx: 140, maxPx: 360},
+  {handle: "dock-resizer", width: "--dock-w", saved: "dockW", edge: "right", minPx: 260, maxPx: 720},
 ];
 
 function setColumnWidth(col, px){
-  const clamped = Math.round(Math.min(col.most, Math.max(col.least, px)));
+  const clamped = Math.round(Math.min(col.maxPx, Math.max(col.minPx, px)));
   document.documentElement.style.setProperty(col.width, `${clamped}px`);
   return clamped;
 }
@@ -128,6 +128,7 @@ function setColumnWidth(col, px){
 function wireColumn(col){
   const handle = document.getElementById(col.handle);
   handle.addEventListener("pointerdown", down => {
+    if (down.button !== 0) return;   // only the main button drags
     down.preventDefault();
     handle.setPointerCapture(down.pointerId);   // the handle keeps the pointer, also over the iframe
     document.body.classList.add("resizing");
@@ -135,11 +136,15 @@ function wireColumn(col){
       const px = col.edge === "left" ? ev.clientX : document.documentElement.clientWidth - ev.clientX;
       localStorage.setItem(col.saved, setColumnWidth(col, px));
     };
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", () => {
+    // A drag ends on release, and also when the system takes the pointer away (alt-tab, a touch gesture).
+    const ENDS = ["pointerup", "pointercancel", "lostpointercapture"];
+    const onEnd = () => {
       handle.removeEventListener("pointermove", onMove);
+      ENDS.forEach(name => handle.removeEventListener(name, onEnd));
       document.body.classList.remove("resizing");
-    }, {once: true});
+    };
+    handle.addEventListener("pointermove", onMove);
+    ENDS.forEach(name => handle.addEventListener(name, onEnd));
   });
 }
 
