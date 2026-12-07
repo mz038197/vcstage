@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 app = "shell.server:main"
+db = "shell.db_cli:entry"
 
 [build-system]
 requires = ["hatchling"]

@@ -2,3 +2,7 @@
 .venv/
 __pycache__/
 *.pyc
+# SQLite side files. stage/db/app.db itself is in git (docs/adr/0004).
+*.db-journal
+*.db-wal
+*.db-shm
