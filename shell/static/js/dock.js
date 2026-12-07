@@ -13,16 +13,22 @@ let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest fir
 let CURRENT = null;       // the open Session id; null = no Session yet: the next message makes one
 let SETTINGS_OPEN = false;
 
-// ---------- connection state
-// "ok": ready to chat. "relogin": everything is set, only the password is gone.
-// "setup": first run, or Space/App not chosen yet. "offline": /api/status did not answer.
+// ---------- 連線狀態
+// "ok": the platform and the chosen App answered (/api/connection). "checking": no answer yet.
+// "unreachable": the platform did not answer. "agent": the App's agent failed its health check,
+// or the App is gone. "unknown": the App's health check gave no clear answer; chat may still work.
+// "relogin": everything is set, only the password is gone (or the token expired).
+// "setup": first run, or Space/App not chosen yet. "offline": the local program did not answer.
+const REMOTE_CONN = {ok: "ok", unreachable: "unreachable", agent_broken: "agent", app_missing: "agent", unknown: "unknown"};
 function connState(){
   if (!STATUS) return "offline";
-  if (isConfigured()) return "ok";
+  if (isConfigured()) return REMOTE_CONN[REMOTE] || "checking";
   if (!STATUS.logged_in && STATUS.email && STATUS.space_id && STATUS.app_id) return "relogin";
   return "setup";
 }
-const CONN_TEXT = {ok: "已連線", relogin: "需要登入", setup: "尚未設定", offline: "連不到本機程式"};
+const CONN_TEXT = {ok: "已連線", checking: "檢查連線中…", unreachable: "連不到 Agent Builder",
+                   agent: "agent 有問題", unknown: "無法確認 agent", relogin: "需要登入",
+                   setup: "尚未設定", offline: "連不到本機程式"};
 
 // loadStatus() calls this after every STATUS change; the dock calls it when its view changes.
 function syncConn(){
@@ -48,7 +54,7 @@ function closeSettings(){
   SETTINGS_OPEN = false;
   document.body.classList.remove("settings-open");
   syncConn();
-  if (connState() === "ok") document.getElementById("dmsg").focus();
+  if (isConfigured()) document.getElementById("dmsg").focus();
 }
 
 // ---------- re-login card
@@ -58,7 +64,7 @@ function renderRelogin(show){
   if (el.firstChild) return;   // already shown: keep what the student typed
   el.innerHTML = `<div class="relogin-card">
     <div class="t"><span class="dot relogin"></span>連線已中斷</div>
-    <p>程式重新啟動後，密碼不會保留。請再輸入 <b>${esc(STATUS.email)}</b> 的密碼。</p>
+    <p>程式重新啟動過，或登入已過期。請再輸入 <b>${esc(STATUS.email)}</b> 的密碼。</p>
     <div class="row">
       <input type="password" id="rl-pass" placeholder="密碼" autocomplete="current-password"
         onkeydown="if(event.key==='Enter')doRelogin()">
@@ -134,6 +140,7 @@ async function sendChat(){
   input.focus();
   checkStage();   // the agent may have changed stage/ just before the reply ended
   if (reply.code === "auth") await loadStatus();   // shows the re-login card
+  else if (reply.code === "network") checkRemote(true);   // the chip shows if the platform is gone
 }
 
 // ---------- 對話清單
@@ -152,7 +159,7 @@ function syncSessions(){
   if (!CURRENT) opts.unshift(`<option value="">（新對話）</option>`);
   pick.innerHTML = opts.join("");
   pick.value = CURRENT || "";
-  pick.disabled = busy() || connState() !== "ok";
+  pick.disabled = busy() || !isConfigured();
   document.getElementById("dsend").disabled = busy();
   document.getElementById("newchat").disabled = busy() || !CURRENT;
   const del = document.getElementById("delchat");
@@ -176,7 +183,7 @@ async function dropSession(){
 // openNewest false (after the first message of a new chat): only learn the new Session's id and name.
 async function loadSessions(openNewest){
   if (SENDING){ PENDING_LOAD = PENDING_LOAD || openNewest; return; }
-  if (connState() !== "ok"){ SESSIONS = []; CURRENT = null; syncSessions(); return; }
+  if (!isConfigured()){ SESSIONS = []; CURRENT = null; syncSessions(); return; }
   LOADING = true; syncSessions();
   const r = await getJSON("/api/sessions");
   LOADING = false;

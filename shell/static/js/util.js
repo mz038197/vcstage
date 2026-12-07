@@ -1,6 +1,11 @@
 // Shared helpers. Classic script: every file shares one global scope.
 
 let STATUS = null;   // last /api/status answer
+let REMOTE = null;   // last /api/connection answer for REMOTE_KEY; null = not checked yet
+let REMOTE_KEY = "";
+let REMOTE_AT = 0;
+let REMOTE_BUSY = false;
+const REMOTE_EVERY_MS = 30000;
 
 function esc(s){
   return String(s ?? "").replace(/[&<>"']/g, c =>
@@ -24,8 +29,29 @@ const postJSON = (url, body) => api("POST", url, body || {});
 
 async function loadStatus(){
   const r = await getJSON("/api/status");
-  if (r.ok){ STATUS = r.data; syncConn(); }   // syncConn is in dock.js (runs after load)
+  if (r.ok) STATUS = r.data;
+  else if (r.status === 0) STATUS = null;   // the local program stopped
+  syncConn();   // syncConn is in dock.js (runs after load)
+  checkRemote();
   return STATUS;
+}
+
+// /api/status only reads memory. This asks the platform and the chosen App, in the background.
+// It runs again when the login or the App changes, and when the last check is old.
+async function checkRemote(force){
+  if (!isConfigured()){ REMOTE = null; REMOTE_KEY = ""; return; }
+  const key = [STATUS.base_url, STATUS.email, STATUS.space_id, STATUS.app_id].join("|");
+  if (key !== REMOTE_KEY){ REMOTE = null; REMOTE_KEY = key; syncConn(); }
+  else if (!force && Date.now() - REMOTE_AT < REMOTE_EVERY_MS) return;
+  if (REMOTE_BUSY) return;
+  REMOTE_BUSY = true;
+  const r = await getJSON("/api/connection");
+  REMOTE_BUSY = false; REMOTE_AT = Date.now();
+  if (r.status === 0){ STATUS = null; syncConn(); return; }
+  if (key !== REMOTE_KEY) return checkRemote(true);   // the login or the App changed during the check
+  REMOTE = r.ok ? r.data.state : "unknown";
+  if (REMOTE === "relogin") return loadStatus();   // the server forgot the login: show the re-login card
+  syncConn();
 }
 
 // POST a JSON body and read the "data: {...}" SSE reply. Calls onEvent(obj) for each event.

@@ -168,6 +168,8 @@ async function boot(){
   if (!STATUS){ syncConn(); return; }   // the chip says "連不到本機程式"
   document.body.classList.toggle("mock", !!STATUS.mock);
   loadSessions(true);   // F5 or a restart: open the newest Session again
+  // Check the 連線狀態 again now and then. When the local program stopped, see if it is back.
+  setInterval(() => { if (!document.hidden) STATUS ? checkRemote() : loadStatus(); }, REMOTE_EVERY_MS);
   // First run: open the agent settings. After a restart (only the password is gone)
   // loadStatus -> syncConn already shows the re-login card in the dock instead.
   if (connState() === "setup") openSettings();
