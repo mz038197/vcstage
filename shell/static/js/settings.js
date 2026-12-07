@@ -82,7 +82,7 @@ function authSummary(items){
   if (todo) return `<div class="msgline err">還有 ${todo} 項要授權。授權完按「重新檢查」。</div>`;
   if (n("broken")) return `<div class="msgline warnm">有工具故障。可以繼續設定，請告訴老師。</div>`;
   if (n("unknown")) return `<div class="msgline meta">授權記錄都在，但無法確認能不能用。</div>`;
-  return `<div class="msgline okm">全部正常。</div>`;
+  return "";   // all 正常: each item already says so
 }
 
 function authStep(){
@@ -100,9 +100,7 @@ function authStep(){
       ? `<p>這個 Space 沒有要你授權的 MCP Server 或 API 工具。</p>
          <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>
          <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>`
-      : `<p>你的 agent 要用這些工具。請點每一個「授權」或「重新授權」，在平台上同意。</p>
-        <div class="note">先在同一個瀏覽器登入 <a href="${esc(a.platform_url)}" target="_blank" rel="noopener">Agent Builder 平台</a>，再點授權。沒有先登入，平台會回 401。</div>
-        ${authGroup("MCP Server", a.mcp)}${authGroup("API 工具", a.api)}
+      : `${authGroup("MCP Server", a.mcp)}${authGroup("API 工具", a.api)}
         <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>
         ${authSummary(all)}`;
   }
