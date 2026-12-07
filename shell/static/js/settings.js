@@ -100,7 +100,7 @@ function authStep(){
       ? `<p>這個 Space 沒有要你授權的 MCP Server 或 API 工具。</p>
          <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>
          <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>`
-      : `${authGroup("MCP Server", a.mcp)}${authGroup("API 工具", a.api)}
+      : `${authGroup("MCP 工具", a.mcp)}${authGroup("API 工具", a.api)}
         <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>
         ${authSummary(all)}`;
   }
