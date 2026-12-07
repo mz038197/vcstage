@@ -73,6 +73,8 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
 .save{background:var(--accent);color:#fff;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
 .save:disabled{opacity:.4;cursor:default}
 .save.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line2)}
+.save.small{padding:3px 10px;font-size:12px;font-weight:500}
+.card h2 .cardtool{margin-left:auto}
 .msgline{font-size:12.5px;margin-top:8px}
 .msgline.err{color:var(--bad)}
 .msgline.okm{color:var(--good)}

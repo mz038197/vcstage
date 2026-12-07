@@ -9,9 +9,10 @@ function isConfigured(){
   return STATUS && STATUS.logged_in && STATUS.space_id && STATUS.app_id;
 }
 
-function stepCard(n, title, body, {locked = false, ok = false} = {}){
+// tool: a small button at the right end of the title, e.g. 重新檢查 in step 3
+function stepCard(n, title, body, {locked = false, ok = false, tool = ""} = {}){
   return `<div class="card ${locked ? "locked" : ""} ${ok ? "ok" : ""}">
-    <h2><span class="num">${n}</span>${title}</h2>${body}</div>`;
+    <h2><span class="num">${n}</span>${title}${tool ? `<span class="cardtool">${tool}</span>` : ""}</h2>${body}</div>`;
 }
 
 function loginStep(){
@@ -91,20 +92,18 @@ function authStep(){
   let body, ok = false;
   if (locked) body = `<p>先完成第 1、2 步。</p>`;
   else if (!a) body = `<p class="meta">檢查授權中&hellip;</p>`;
-  else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>
-    <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>`;
+  else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>`;
   else {
     const all = [...a.mcp, ...a.api];
     ok = all.length > 0 && all.every(l => authStateOf(l) === "ok");
     body = !all.length
       ? `<p>這個 Space 沒有要你授權的 MCP 工具或 API 工具。</p>
-         <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>
-         <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>`
-      : `${authGroup("MCP 工具", a.mcp)}${authGroup("API 工具", a.api)}
-        <button class="save ghost" onclick="loadAuth(this)">重新檢查</button>
-        ${authSummary(all)}`;
+         <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>`
+      : `${authGroup("MCP 工具", a.mcp)}${authGroup("API 工具", a.api)}${authSummary(all)}`;
   }
-  return stepCard(3, "授權 MCP 和 API 工具", body, {locked, ok});
+  const tool = locked ? "" : a ? `<button class="save ghost small" onclick="loadAuth(this)">重新檢查</button>`
+                               : `<button class="save ghost small" disabled>檢查中…</button>`;
+  return stepCard(3, "授權 MCP 和 API 工具", body, {locked, ok, tool});
 }
 
 function instructionStep(){
