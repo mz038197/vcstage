@@ -106,9 +106,13 @@ STAGE_LOCK = threading.Lock()
 
 
 def stage_snapshot() -> dict:
+    """The stage files, without app.db and its side files: a data change must not reload the page."""
     snap = {}
+    database = db.database_file(STAGE)
     for p in STAGE.rglob("*"):
         try:
+            if p.parent == database.parent and p.name.startswith(database.name):   # app.db, app.db-journal ...
+                continue
             if p.is_file():
                 st = p.stat()
                 snap[str(p)] = (st.st_mtime_ns, st.st_size)
@@ -128,12 +132,41 @@ def check_stage() -> int:
         return STAGE_VERSION
 
 
+# --- database watcher: the stage watcher skips app.db. A change of its change time
+# (from the page, uv run db, the Remote Agent or an outside tool) bumps DB_VERSION,
+# and the event stream sends db-change. The stage page redraws through db.watch, with no reload.
+DB_VERSION = 0
+DB_LAST: tuple | None = None
+DB_LOCK = threading.Lock()
+
+
+def db_snapshot() -> tuple | None:
+    try:
+        st = db.database_file(STAGE).stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def check_db(force: bool = False) -> int:
+    """Compare app.db with the last snapshot. Bump the version when it changed, or when force is set."""
+    global DB_VERSION, DB_LAST
+    with DB_LOCK:
+        now = db_snapshot()
+        if force or now != DB_LAST:
+            DB_LAST = now
+            DB_VERSION += 1
+        return DB_VERSION
+
+
 async def watch_stage() -> None:
-    global STAGE_LAST
+    global STAGE_LAST, DB_LAST
     STAGE_LAST = await asyncio.to_thread(stage_snapshot)   # the start is version 0, no change
+    DB_LAST = await asyncio.to_thread(db_snapshot)
     while True:
         await asyncio.sleep(POLL_SECONDS)
         await asyncio.to_thread(check_stage)
+        await asyncio.to_thread(check_db)
 
 
 @asynccontextmanager
@@ -371,9 +404,12 @@ class SqlBody(BaseModel):
 @app.post("/api/db/sql")
 def db_sql(body: SqlBody):
     try:
-        return db.run(body.sql, body.params, stage=STAGE)
+        result = db.run(body.sql, body.params, stage=STAGE)
     except db.DbError as e:
         return JSONResponse({"detail": str(e), "sql": body.sql}, status_code=400)
+    if "changes" in result:
+        check_db(force=True)   # send db-change at once, not at the next poll
+    return result
 
 
 # --- stage change events
@@ -385,7 +421,7 @@ def stage_check():
 @app.get("/api/stage/events")
 async def stage_events(request: Request):
     async def gen():
-        seen = STAGE_VERSION
+        seen, db_seen = STAGE_VERSION, DB_VERSION
         yield "retry: 2000\n\n"
         # "hello" gives the current version on every connect, also after a server
         # restart, when the version starts again at 0.
@@ -396,6 +432,9 @@ async def stage_events(request: Request):
             if STAGE_VERSION != seen:
                 seen = STAGE_VERSION
                 yield f"event: change\ndata: {seen}\n\n"
+            if DB_VERSION != db_seen:
+                db_seen = DB_VERSION
+                yield f"event: db-change\ndata: {db_seen}\n\n"
             await asyncio.sleep(0.3)
 
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})

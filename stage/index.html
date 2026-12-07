@@ -58,14 +58,14 @@
     if (!text) return;
     try {
       await db.sql("INSERT INTO notes (text) VALUES (?)", [text]);
-      input.value = "";
-      await showNotes();
+      input.value = "";   // 清單由下面的 db.watch 重畫
     } catch (e) {
       error.textContent = e.message;
     }
   });
 
   showNotes();
+  db.watch(showNotes);   // 資料一改（這一頁、uv run db、Agent），就重畫清單。輸入框不受影響。
 </script>
 </body>
 </html>

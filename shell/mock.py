@@ -6,20 +6,20 @@ MockClient 的方法和 mitac.MitacClient 一樣。
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Iterator
 
+from shell import db
 from shell.mitac import chat_history, session_list
 
-EXAMPLE_JSON = Path(__file__).resolve().parent.parent / "stage" / "data" / "example.json"
+STAGE = Path(__file__).resolve().parent.parent / "stage"
 
 CANNED_REPLY = (
     "你好！我是你在 Agent Builder 上做的 agent（現在是模擬模式）。"
-    "我剛剛用 MCP 讀了 stage/AGENT.md，並在 stage/data/example.json 加了一筆資料。"
+    "我剛剛用 uv run db 在 app.db 的 notes 資料表加了一筆資料。"
     "看看中間的舞台，它應該已經自動更新了。"
 )
 
@@ -75,7 +75,7 @@ class MockClient:
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> Iterator[str]:
         for i in range(0, len(CANNED_REPLY), 3):
             if i == 30:
-                touch_example_json(text)  # 模擬 agent 透過 MCP 改了舞台資料
+                add_note(text)  # 模擬 agent 用 uv run db 新增一筆 note
             time.sleep(0.05)
             yield CANNED_REPLY[i:i + 3]
         s = self.sessions.get(session_id)
@@ -85,16 +85,13 @@ class MockClient:
             s["lastUpdateTime"] = time.time()
 
 
-def touch_example_json(text: str) -> None:
-    try:
-        data = json.loads(EXAMPLE_JSON.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        data = {"title": "舞台資料", "items": []}
-    items = data.get("items") or []
+def add_note(text: str) -> None:
+    """Add one row to notes through the database module, as the Remote Agent does with uv run db."""
     stamp = datetime.now().strftime("%H:%M:%S")
-    items.append({"text": f"模擬 agent 在 {stamp} 收到：{text[:30]}"})
-    data["items"] = items[-5:]
-    EXAMPLE_JSON.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    try:
+        db.run("INSERT INTO notes (text) VALUES (?)", [f"模擬 agent 在 {stamp} 收到：{text[:30]}"], stage=STAGE)
+    except db.DbError:
+        pass   # 例如學生刪掉了 notes 資料表：模擬回覆照樣完成
 
 
 __all__ = ["MockClient"]
