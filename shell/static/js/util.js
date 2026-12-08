@@ -1,6 +1,11 @@
 // Shared helpers. Classic script: every file shares one global scope.
 
 let STATUS = null;   // last /api/status answer
+let PLATFORM = null;   // the platform part of the 連線狀態: last /api/connection answer for PLATFORM_KEY; null = not checked yet
+let PLATFORM_KEY = "";
+let PLATFORM_AT = 0;
+let PLATFORM_BUSY = false;
+const PLATFORM_EVERY_MS = 60000;   // each check runs the App health check on the platform: keep it rare
 
 function esc(s){
   return String(s ?? "").replace(/[&<>"']/g, c =>
@@ -24,8 +29,31 @@ const postJSON = (url, body) => api("POST", url, body || {});
 
 async function loadStatus(){
   const r = await getJSON("/api/status");
-  if (r.ok){ STATUS = r.data; syncConn(); }   // syncConn is in dock.js (runs after load)
+  if (r.ok) STATUS = r.data;
+  else if (r.status === 0) STATUS = null;   // the local program stopped
+  syncConn();   // syncConn is in dock.js (runs after load)
+  checkPlatform();
   return STATUS;
+}
+
+// /api/status only reads memory. This asks the platform and the chosen App, in the background.
+// It runs again when the login or the App changes, and when the last check is old.
+async function checkPlatform(force){
+  if (!isConfigured()){ PLATFORM = null; PLATFORM_KEY = ""; return; }
+  const key = [STATUS.base_url, STATUS.email, STATUS.space_id, STATUS.app_id].join("|");
+  if (key !== PLATFORM_KEY){ PLATFORM = null; PLATFORM_KEY = key; syncConn(); }
+  else if (!force && Date.now() - PLATFORM_AT < PLATFORM_EVERY_MS) return;
+  if (PLATFORM_BUSY) return;
+  PLATFORM_BUSY = true;
+  const r = await getJSON("/api/connection");
+  PLATFORM_BUSY = false; PLATFORM_AT = Date.now();
+  if (r.status === 0){ STATUS = null; syncConn(); return; }
+  if (key !== PLATFORM_KEY) return checkPlatform(true);   // the login or the App changed during the check
+  PLATFORM = r.ok ? r.data.state : "unknown";
+  // "relogin": the server forgot the login. "setup": the local program restarted and has no login.
+  // Read /api/status again, so the chip and the re-login card show the new state.
+  if (PLATFORM === "relogin" || PLATFORM === "setup"){ PLATFORM = null; return loadStatus(); }
+  syncConn();
 }
 
 // POST a JSON body and read the "data: {...}" SSE reply. Calls onEvent(obj) for each event.

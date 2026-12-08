@@ -33,6 +33,9 @@ class MockClient:
         self.token, self.user_id = "mock-token", "mock-user"
         return self.user_id
 
+    def check_connection(self, space_id: int, app_id: int) -> str:
+        return "ok"
+
     def list_spaces(self) -> list[dict]:
         return [{"id": 1, "name": "模擬班級 Space"}, {"id": 2, "name": "模擬社團 Space"}]
 

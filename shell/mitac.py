@@ -2,6 +2,8 @@
 
 對照 API 文件 v1.2.2：
     Ch.3  POST /api/v1/auth/login
+    Ch.28 GET  /api/v1/version                       平台在不在線（公開，一定回 200）
+    Ch.11 GET  /api/v1/spaces/{space}/apps/{app}/health   選的 App 能不能用（健康時 204）
     Ch.10 GET  /api/v1/spaces
     Ch.11 GET  /api/v1/spaces/{space}/apps
     Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions              我在這個 App 的 Session
@@ -153,6 +155,25 @@ def auth_state(connected: bool, check: dict) -> str:
     return "unknown" if connected else "none"
 
 
+CONNECTION_TIMEOUT = 5     # 秒。/version 只回版本號，平台在線就很快
+APP_HEALTH_TIMEOUT = 10    # 秒。App 健康檢查會檢查父代理和子代理鏈，比較慢
+
+
+def connection_from(version_status: int | None, app_status: int | None) -> str:
+    """連線狀態：學生現在能不能和 agent 對話。None 表示那次呼叫沒有回應（逾時或連不上）。"""
+    if version_status != 200:   # /version 是公開的，平台在線就一定回 200
+        return "unreachable"
+    if app_status in (200, 204):
+        return "ok"
+    if app_status == 401:
+        return "relogin"
+    if app_status == 400:
+        return "agent_broken"
+    if app_status in (403, 404):
+        return "app_missing"
+    return "unknown"   # App 健康檢查逾時，或回了其他錯誤
+
+
 class MitacClient:
     def __init__(self, base_url: str):
         self.base = base_url.rstrip("/")
@@ -202,6 +223,20 @@ class MitacClient:
         data = resp.json()
         self.token, self.user_id = data["access_token"], str(data["user_id"])
         return self.user_id
+
+    # --- Ch.28 / Ch.11：連線狀態。逾時要短，學生不用等。
+    def _status_of(self, path: str, timeout: float) -> int | None:
+        try:
+            return requests.get(f"{self.base}{path}", headers=self.headers, timeout=timeout).status_code
+        except requests.RequestException:
+            return None
+
+    def check_connection(self, space_id: int, app_id: int) -> str:
+        version = self._status_of("/api/v1/version", CONNECTION_TIMEOUT)
+        if version != 200:   # 平台不在線：不用再問 App
+            return connection_from(version, None)
+        app = self._status_of(f"/api/v1/spaces/{space_id}/apps/{app_id}/health", APP_HEALTH_TIMEOUT)
+        return connection_from(version, app)
 
     # --- Ch.10 / Ch.11
     def list_spaces(self) -> list[dict]:

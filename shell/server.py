@@ -211,6 +211,18 @@ def status():
     }
 
 
+@app.get("/api/connection")
+def connection():
+    """連線狀態：現在問一次平台和選好的 App。/api/status 只看記憶體，這裡才真的連線。"""
+    c, space, app_id = STATE.client, env("MITAC_SPACE_ID"), env("MITAC_APP_ID")
+    if not (c and c.token and space and app_id):
+        return {"state": "setup"}
+    state = c.check_connection(int(space), int(app_id))
+    if state == "relogin":
+        STATE.client, STATE.chat_session = None, None
+    return {"state": state}
+
+
 class LoginBody(BaseModel):
     base_url: str
     email: str
