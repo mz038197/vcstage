@@ -76,16 +76,6 @@ function authGroup(title, items){
   }).join("")}</ul></div>`;
 }
 
-// The line under the list: what the student does next.
-function authSummary(items){
-  const n = k => items.filter(l => authStateOf(l) === k).length;
-  const todo = n("none") + n("expired");
-  if (todo) return `<div class="msgline err">還有 ${todo} 項要授權。授權完按「重新檢查」。</div>`;
-  if (n("broken")) return `<div class="msgline warnm">有工具故障。可以繼續設定，請告訴老師。</div>`;
-  if (n("unknown")) return `<div class="msgline meta">授權記錄都在，但無法確認能不能用。</div>`;
-  return "";   // all 正常: each item already says so
-}
-
 function authStep(){
   const s = STATUS, locked = !(s.logged_in && s.space_id && s.app_id);
   const a = SET.auth;
@@ -99,7 +89,7 @@ function authStep(){
     body = !all.length
       ? `<p>這個 Space 沒有要你授權的 MCP 工具或 API 工具。</p>
          <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>`
-      : `${authGroup("MCP 工具", a.mcp)}${authGroup("API 工具", a.api)}${authSummary(all)}`;
+      : `${authGroup("MCP 工具", a.mcp)}${authGroup("API 工具", a.api)}`;
   }
   const tool = locked ? "" : a ? `<button class="save ghost small" onclick="loadAuth(this)">重新檢查</button>`
                                : `<button class="save ghost small" disabled>檢查中…</button>`;

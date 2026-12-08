@@ -103,7 +103,6 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column}
 .authbadge.broken{color:var(--warn);background:var(--warn-soft)}
 .authbadge.unknown{color:var(--ink2);background:var(--line)}
 .authsay{flex-basis:100%;font-size:12px;color:var(--ink2);margin-top:-2px}
-.msgline.warnm{color:var(--warn)}
 .msgline.meta{color:var(--ink2)}
 .authgo{font-size:12px;font-weight:600;color:#fff;background:var(--accent-fill);border-radius:6px;padding:3px 11px;text-decoration:none}
 .testout{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;
