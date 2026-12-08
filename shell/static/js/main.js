@@ -84,6 +84,23 @@ function onLoginChanged(){
   loadSessions(true);   // a new login or a new App: open its newest Session
 }
 
+// --- stage scrollbars: the same thin scrollbars as the shell (style.css), on every stage page.
+// The student's pages do not have to copy this rule. color-scheme gives a dark track in dark mode.
+const STAGE_SCROLLBARS = `:root{color-scheme:light dark}
+*{scrollbar-width:thin;scrollbar-color:transparent transparent}
+*:hover{scrollbar-color:#d9d8d5 transparent}
+@media (prefers-color-scheme:dark){*:hover{scrollbar-color:#333338 transparent}}`;
+
+function styleStageScrollbars(){
+  try {
+    const doc = document.getElementById("stage").contentDocument;
+    if (!doc || doc.getElementById("vcstage-scrollbars")) return;
+    const s = doc.createElement("style");
+    s.id = "vcstage-scrollbars"; s.textContent = STAGE_SCROLLBARS;
+    (doc.head || doc.documentElement).appendChild(s);   // last, so it wins over the page's own rule
+  } catch(e){}   // a page from another origin: leave it as it is
+}
+
 // --- stage: reload the iframe when any file in stage/ changes
 let STAGE_SEEN = 0;   // the last stage version this page has shown
 
@@ -162,6 +179,8 @@ function wireChrome(){
 
 async function boot(){
   wireChrome(); wireDock(); watchStage();
+  document.getElementById("stage").addEventListener("load", styleStageScrollbars);
+  styleStageScrollbars();   // the first page may be loaded already
   await loadPages(); showPage();
   window.addEventListener("hashchange", showPage);
   // Check the 連線狀態 again now and then. When the local program stopped, see if it is back.
