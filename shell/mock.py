@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Iterator
 
 from shell import db
-from shell.mitac import chat_history, session_list
+from shell.mitac import AUTH_KINDS, chat_history, session_list
 
 CANNED_REPLY = (
     "你好！我是你在 Agent Builder 上做的 agent（現在是模擬模式）。"
@@ -28,6 +28,7 @@ class MockClient:
         self.user_id: str | None = None
         # 假的 Session，形狀和平台的一樣：{id: {"id", "sessionName", "lastUpdateTime", "events"}}
         self.sessions: dict[str, dict] = {}
+        self.revoked: set[tuple[str, int]] = set()   # 撤銷過的授權：(組名, id)
 
     def login(self, email: str, password: str) -> str:
         self.token, self.user_id = "mock-token", "mock-user"
@@ -44,9 +45,16 @@ class MockClient:
                 {"id": 20 + space_id, "name": "練習用 Agent"}]
 
     def list_connectable(self, space_id: int) -> dict:
-        return {"w1": [{"server_id": 5, "server_name": "Google Calendar API（模擬）", "connected": False}],
+        data = {"w1": [{"server_id": 5, "server_name": "Google Calendar API（模擬）", "connected": False}],
                 "mcp": [{"server_id": 3, "server_name": "vans-mcp（模擬）", "connected": True},
                         {"server_id": 4, "server_name": "stage-files（模擬）", "connected": False}]}
+        for group, items in data.items():
+            for s in items:
+                s["connected"] = s["connected"] and (group, s["server_id"]) not in self.revoked
+        return data
+
+    def revoke(self, kind: str, item_id: int) -> None:
+        self.revoked.add((AUTH_KINDS[kind][0], item_id))
 
     # 有授權記錄的就當作能用；沒有的回「要授權」，和平台一樣。
     def _connected(self, space_id: int, kind: str, item_id: int) -> bool:

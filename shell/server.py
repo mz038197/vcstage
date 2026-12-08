@@ -25,8 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import db
-from .mitac import (AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, NotFoundError,
-                    auth_state, connect_links)
+from .mitac import (AUTH_KINDS, AuthError, ForbiddenError, MitacClient, MitacError, NetworkError,
+                    NotFoundError, auth_state, connect_links)
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
@@ -296,6 +296,21 @@ def oauth_links():
         for (item, _), check in zip(checks, results):
             item["state"] = auth_state(item["connected"], check)
     return {"platform_url": c.base, **links}
+
+
+class RevokeBody(BaseModel):
+    kind: str   # "mcp" | "api"
+    id: int
+
+
+@app.post("/api/oauth_revoke")
+def oauth_revoke(body: RevokeBody):
+    """撤銷這個帳號對一項 MCP 工具或 API 工具的授權。之後要用這個工具，得重新授權。"""
+    c = require_client()
+    if body.kind not in AUTH_KINDS:
+        raise HTTPException(400, f"不認得的工具種類：{body.kind}。")
+    call(c.revoke, body.kind, body.id)
+    return {"ok": True}
 
 
 def check_one(run_check, space: int, item_id: int) -> dict:

@@ -2,6 +2,8 @@
 // Login, pick Space/App, authorize MCP Servers and API tools, test.
 
 const SET = {spaces: null, apps: null, appsFor: null, auth: null, loginMsg: "", selMsg: "",
+             revoke: null,   // {key: "mcp:3", busy}: the tool whose 撤銷授權 was clicked once; null = none
+             revokeMsg: "",
              testState: "idle", testText: "", testErr: "",
              form: null};   // {base, email} typed in a failed login; STATUS stays what the server says
 
@@ -63,15 +65,26 @@ const AUTH_STATE = {
 };
 const authStateOf = l => l.state || (l.connected ? "unknown" : "none");
 
-// One group of authorization links: the MCP Servers or the API tools.
-function authGroup(title, items){
+// 撤銷授權, for every tool with an authorization (all states but 未授權).
+// The first click turns the button into 確定撤銷？; the second click revokes.
+function revokeButton(kind, l){
+  if (authStateOf(l) === "none") return "";
+  const key = `${kind}:${l.id}`, r = SET.revoke && SET.revoke.key === key ? SET.revoke : null;
+  if (!r) return `<button class="authrevoke" onclick="askRevoke('${key}')">撤銷授權</button>`;
+  return r.busy ? `<button class="authrevoke sure" disabled>撤銷中…</button>`
+    : `<button class="authrevoke sure" onclick="doRevoke('${kind}', ${Number(l.id)})">確定撤銷？</button>
+       <button class="authrevoke" onclick="askRevoke(null)">取消</button>`;
+}
+
+// One group of authorization links: the MCP Servers (kind "mcp") or the API tools (kind "api").
+function authGroup(title, kind, items){
   if (!items.length) return "";
   return `<div class="authgrp"><div class="authh">${title}</div><ul class="authlist">${items.map(l => {
     const key = authStateOf(l), st = AUTH_STATE[key];
     const badge = !st.label ? "" : key === "ok" ? `<span class="authok">${st.label}</span>`
                 : `<span class="authbadge ${key}">${st.label}</span>`;
     const link = st.link ? `<a class="authgo" href="${esc(l.url)}" target="_blank" rel="noopener">${st.link}</a>` : "";
-    return `<li><span class="authname">${esc(l.name)}</span>${badge}${link}
+    return `<li><span class="authname">${esc(l.name)}</span>${badge}${link}${revokeButton(kind, l)}
       ${st.say ? `<span class="authsay">${st.say}</span>` : ""}</li>`;
   }).join("")}</ul></div>`;
 }
@@ -89,7 +102,8 @@ function authStep(){
     body = !all.length
       ? `<p>這個 Space 沒有要你授權的 MCP 工具或 API 工具。</p>
          <p class="meta">你的 agent 要用 MCP 改這個專案。如果老師說要授權，但這裡是空的，請問老師。</p>`
-      : `${authGroup("MCP 工具", a.mcp)}${authGroup("API 工具", a.api)}`;
+      : `${authGroup("MCP 工具", "mcp", a.mcp)}${authGroup("API 工具", "api", a.api)}`;
+    if (SET.revokeMsg) body += `<div class="msgline err">${esc(SET.revokeMsg)}</div>`;
   }
   const tool = locked ? "" : a ? `<button class="save ghost small" onclick="loadAuth(this)">重新檢查</button>`
                                : `<button class="save ghost small" disabled>檢查中…</button>`;
@@ -206,10 +220,28 @@ async function doSelect(){
 // "重新檢查" calls this again after the student authorized in the platform.
 async function loadAuth(btn){
   if (btn){ btn.disabled = true; btn.textContent = "檢查中…"; }
+  SET.revoke = null; SET.revokeMsg = "";
   const r = await getJSON("/api/oauth_links");
   if (r.status === 401) return handleAuthFail(r);
   SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};
   renderSettings();
+}
+
+// The first click on 撤銷授權 only asks. key null = 取消.
+function askRevoke(key){
+  SET.revoke = key ? {key, busy: false} : null; SET.revokeMsg = "";
+  renderSettings();
+}
+
+// Revoke one authorization on the platform, then check every tool again.
+async function doRevoke(kind, id){
+  SET.revoke = {key: `${kind}:${id}`, busy: true}; renderSettings();
+  const r = await postJSON("/api/oauth_revoke", {kind, id});
+  SET.revoke = null;
+  if (r.status === 401) return handleAuthFail(r);
+  SET.revokeMsg = r.ok ? "" : (r.data.error || "撤銷授權失敗。");
+  if (r.ok){ SET.auth = null; renderSettings(); await loadAuth(); }
+  else renderSettings();
 }
 
 async function doTest(){
