@@ -65,18 +65,20 @@ const AUTH_STATE = {
 };
 const authStateOf = l => l.state || (l.connected ? "unknown" : "none");
 
-// 撤銷授權, for every tool with an authorization (all states but 未授權).
+// 撤銷授權, for every tool with an authorization record (connected). The state is not enough:
+// a tool that needs no authorization can check as 正常 with no record, and there is nothing to revoke.
 // The first click turns the button into 確定撤銷？; the second click revokes.
 function revokeButton(kind, l){
-  if (authStateOf(l) === "none") return "";
+  if (!l.connected) return "";
   const key = `${kind}:${l.id}`, r = SET.revoke && SET.revoke.key === key ? SET.revoke : null;
-  if (!r) return `<button class="authrevoke" onclick="askRevoke('${key}')">撤銷授權</button>`;
+  const busy = SET.revoke && SET.revoke.busy;   // one revoke at a time
+  if (!r) return `<button class="authrevoke" onclick="askRevoke('${key}')" ${busy ? "disabled" : ""}>撤銷授權</button>`;
   return r.busy ? `<button class="authrevoke sure" disabled>撤銷中…</button>`
     : `<button class="authrevoke sure" onclick="doRevoke('${kind}', ${Number(l.id)})">確定撤銷？</button>
        <button class="authrevoke" onclick="askRevoke(null)">取消</button>`;
 }
 
-// One group of authorization links: the MCP Servers (kind "mcp") or the API tools (kind "api").
+// One group of authorization links: the MCP 工具 (kind "mcp") or the API tools (kind "api").
 function authGroup(title, kind, items){
   if (!items.length) return "";
   return `<div class="authgrp"><div class="authh">${title}</div><ul class="authlist">${items.map(l => {
@@ -229,6 +231,7 @@ async function loadAuth(btn){
 
 // The first click on 撤銷授權 only asks. key null = 取消.
 function askRevoke(key){
+  if (SET.revoke && SET.revoke.busy) return;
   SET.revoke = key ? {key, busy: false} : null; SET.revokeMsg = "";
   renderSettings();
 }

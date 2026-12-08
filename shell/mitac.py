@@ -33,16 +33,11 @@ from typing import Iterator
 
 import requests
 
-# 要授權的兩種工具：(connectable 回應裡的組名, 授權連結)。平台把 API 工具叫做 "w1"。
+# 要授權的兩種工具：(connectable 回應裡的組名, 授權連結, 撤銷授權的路徑)。平台把 API 工具叫做 "w1"。
+# 撤銷是軟刪除，而且冪等：沒有授權也回 204。
 AUTH_KINDS = {
-    "mcp": ("mcp", "/api/v1/identity/mcp/oauth/connect?mcp_id="),
-    "api": ("w1", "/api/v1/identity/oauth/connect?server_id="),
-}
-
-# 撤銷授權的路徑。平台做軟刪除，而且冪等：沒有授權也回 204。
-REVOKE_PATHS = {
-    "mcp": "/api/v1/identity/mcp/oauth/connections/",
-    "api": "/api/v1/identity/oauth/connections/",
+    "mcp": ("mcp", "/api/v1/identity/mcp/oauth/connect?mcp_id=", "/api/v1/identity/mcp/oauth/connections/"),
+    "api": ("w1", "/api/v1/identity/oauth/connect?server_id=", "/api/v1/identity/oauth/connections/"),
 }
 
 
@@ -70,7 +65,7 @@ def connect_links(base: str, connectable: dict) -> dict:
     """把 connectable 的回應變成畫面用的兩組連結：{"mcp": [...], "api": [...]}。
     每一項是 {"id", "name", "url", "connected"}。沒有 server_id 的項目略過。"""
     out = {}
-    for kind, (group, connect_url) in AUTH_KINDS.items():
+    for kind, (group, connect_url, _) in AUTH_KINDS.items():
         out[kind] = [{"id": s["server_id"], "name": s.get("server_name") or f"#{s['server_id']}",
                       "url": f"{base}{connect_url}{s['server_id']}",
                       "connected": bool(s.get("connected"))}
@@ -267,7 +262,7 @@ class MitacClient:
 
     # --- Ch.8 / Ch.9：撤銷自己的一項授權。kind 是 "mcp" 或 "api"。
     def revoke(self, kind: str, item_id: int) -> None:
-        self._request("DELETE", f"{REVOKE_PATHS[kind]}{item_id}")
+        self._request("DELETE", f"{AUTH_KINDS[kind][2]}{item_id}")
 
     # --- Ch.15：只能讀寫自己的 Session，不用 Admin。
     def _sessions_path(self, space_id: int, app_id: int) -> str:

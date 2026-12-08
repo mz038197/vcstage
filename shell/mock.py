@@ -49,8 +49,8 @@ class MockClient:
                 "mcp": [{"server_id": 3, "server_name": "vans-mcp（模擬）", "connected": True},
                         {"server_id": 4, "server_name": "stage-files（模擬）", "connected": False}]}
         for group, items in data.items():
-            for s in items:
-                s["connected"] = s["connected"] and (group, s["server_id"]) not in self.revoked
+            for item in items:
+                item["connected"] = item["connected"] and (group, item["server_id"]) not in self.revoked
         return data
 
     def revoke(self, kind: str, item_id: int) -> None:
