@@ -12,7 +12,7 @@ const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, activi
                   // It is only on the screen: it is not saved, and it goes away when the reply ends.
                   // stopped: the student clicked 停止. "（已停止）" is only on the screen (docs/adr/0005).
 let SENDING = false;
-let STOP = null;          // while SENDING: {abort: AbortController, request: the POST /api/chat/stop or null}
+let CURRENT_REPLY = null;  // while SENDING: {id, abort: AbortController, request: the POST /api/chat/stop or null, reply}
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
 let CURRENT = null;       // the open Session id; null = no Session yet: the next message makes one
 let SETTINGS_OPEN = false;
@@ -123,32 +123,39 @@ function syncChatLog(){
   el.scrollTop = el.scrollHeight;
 }
 
+// The id of one reply. /api/chat and its 停止 send the same id, so a 停止 stops only this reply,
+// also when it comes before the backend starts the reply. Not crypto.randomUUID(): with --host 0.0.0.0
+// the page can be on plain http, and there randomUUID does not exist.
+function newReplyId(){
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
 async function sendChat(){
   const input = document.getElementById("dmsg"), btn = document.getElementById("dsend");
   const text = input.value.trim();
   if (!text || busy()) return;
   input.value = "";
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
-  const stop = {abort: new AbortController(), request: null, reply};
-  SENDING = true; STOP = stop; syncSessions();   // the send button is now "■ 停止"
+  const current = {id: newReplyId(), abort: new AbortController(), request: null, reply};
+  SENDING = true; CURRENT_REPLY = current; syncSessions();   // the send button is now "■ 停止"
   CHAT.push({role: "user", text});
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
-  await streamChat({message: text}, ev => {
+  await streamChat({message: text, reply_id: current.id}, ev => {
     if (reply.stopped) return;
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
     if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool};
     if (ev.error){ reply.error = ev.error; reply.code = ev.code; }
     syncChatLog();
-  }, stop.abort.signal);
+  }, current.abort.signal);
   clearInterval(ticker);
   reply.pending = false; reply.activity = null;
   if (!reply.text && !reply.error && !reply.stopped) reply.error = "agent 沒有回覆文字。";
   syncChatLog();
-  // After 停止, wait for the backend to close the reply. Then a quick next message cannot be stopped by mistake.
-  if (stop.request) await stop.request;
-  SENDING = false; STOP = null; btn.disabled = false;
+  // After 停止, wait until the backend has the stop. Then the next message starts after it.
+  if (current.request) await current.request;
+  SENDING = false; CURRENT_REPLY = null; btn.disabled = false;
   if (PENDING_LOAD !== null){            // a login or an App change came during the reply
     const openNewest = PENDING_LOAD; PENDING_LOAD = null;
     await loadSessions(openNewest);
@@ -163,11 +170,11 @@ async function sendChat(){
 
 // 停止 (docs/adr/0005): stop the screen at once, then tell the backend to close the connection.
 function stopChat(){
-  if (!STOP || STOP.request) return;
-  STOP.abort.abort();   // first the browser's own fetch: the screen stops at once
-  STOP.reply.stopped = true;
+  if (!CURRENT_REPLY || CURRENT_REPLY.request) return;
+  CURRENT_REPLY.abort.abort();   // first the browser's own fetch: the screen stops at once
+  CURRENT_REPLY.reply.stopped = true;
   syncChatLog();
-  STOP.request = postJSON("/api/chat/stop");
+  CURRENT_REPLY.request = postJSON("/api/chat/stop", {reply_id: CURRENT_REPLY.id});
   syncSessions();
 }
 
@@ -189,7 +196,7 @@ function syncSessions(){
   pick.value = CURRENT || "";
   pick.disabled = busy() || !isConfigured();
   const send = document.getElementById("dsend");   // while the agent replies, it is the 停止 button
-  send.disabled = LOADING || (SENDING && !!STOP && !!STOP.request);
+  send.disabled = LOADING || (SENDING && !!CURRENT_REPLY && !!CURRENT_REPLY.request);
   send.textContent = SENDING ? "■ 停止" : "送出";
   send.classList.toggle("stop", SENDING);
   document.getElementById("newchat").disabled = busy() || !CURRENT;

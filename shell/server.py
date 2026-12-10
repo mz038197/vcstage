@@ -51,10 +51,14 @@ class State:
 
     client = None
     chat_session: str | None = None
-    reply = None   # the reply stream of the current Remote Agent chat. 停止 closes it. Not the settings test.
+    # 停止 (docs/adr/0005). The browser gives each reply in the Session a reply_id, and 停止 sends the same id.
+    # Not the settings test: it has no reply_id.
+    reply: tuple[str, object] | None = None   # (reply_id, reply stream) of the reply that runs now
+    stopped_reply: str | None = None   # a 停止 that came before its reply stream started
 
 
 STATE = State()
+REPLY_LOCK = threading.Lock()   # for STATE.reply and STATE.stopped_reply
 
 
 def env(name: str) -> str:
@@ -331,14 +335,22 @@ def sse(obj: dict) -> str:
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
 
-def stream_reply(client, space: int, app_id: int, session_id: str, text: str, throwaway: bool = False):
+def stream_reply(client, space: int, app_id: int, session_id: str, text: str, throwaway: bool = False,
+                 reply_id: str | None = None):
     """throwaway: the Session of the settings test. Delete it after the reply,
-    so it does not sit at the top of the 對話清單."""
+    so it does not sit at the top of the 對話清單.
+    reply_id: the id of this reply for 停止. A 停止 that came before this point closes the stream
+    before its first read, so the connection to the platform never opens."""
     stream = None
     try:
-        stream = client.run_sse(space, app_id, session_id, text)
-        if not throwaway:
-            STATE.reply = stream
+        stream = client.run_sse(space, app_id, session_id, text)   # it opens no connection yet
+        if reply_id is not None and not throwaway:
+            with REPLY_LOCK:
+                stopped = STATE.stopped_reply == reply_id
+                STATE.stopped_reply = None   # an older id cannot stop a later reply
+                STATE.reply = None if stopped else (reply_id, stream)
+            if stopped:
+                stream.close()
         for item in stream:
             yield sse(item)
         if not stream.closed:   # after 停止: no error and no done (docs/adr/0005)
@@ -352,8 +364,9 @@ def stream_reply(client, space: int, app_id: int, session_id: str, text: str, th
         yield sse({"error": str(e), "code": "agent"})
     finally:
         if stream is not None:
-            if STATE.reply is stream:
-                STATE.reply = None
+            with REPLY_LOCK:
+                if STATE.reply is not None and STATE.reply[1] is stream:
+                    STATE.reply = None
             stream.close()   # 瀏覽器斷線時，也關掉和平台的連線
         if throwaway:
             try:
@@ -370,6 +383,11 @@ def error_stream(e: HTTPException) -> StreamingResponse:
 class ChatBody(BaseModel):
     message: str
     test: bool = False  # Agent 設定第 4 步：用一個新的 Session，不影響右邊的對話
+    reply_id: str | None = None   # the browser's id of this reply; 停止 sends the same id
+
+
+class StopBody(BaseModel):
+    reply_id: str
 
 
 # --- 對話清單（docs/adr/0002）：對話記錄只存在平台上，這裡只記住目前用哪一個 Session。
@@ -427,16 +445,22 @@ def chat(body: ChatBody):
             session_id = STATE.chat_session
     except HTTPException as e:
         return error_stream(e)
-    return StreamingResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test),
+    return StreamingResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test,
+                                          reply_id=body.reply_id),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/chat/stop")
-def chat_stop():
-    """停止 (docs/adr/0005): close the connection of the current reply. The platform may still finish it.
-    With no current reply, do nothing."""
-    stream = STATE.reply
+def chat_stop(body: StopBody):
+    """停止 (docs/adr/0005): close the connection of the reply with this reply_id. The platform may still finish it.
+    If that reply stream did not start yet (for example, the first message still makes the Session),
+    remember the id. Then the reply ends when it starts. Only the newest such id is kept."""
+    with REPLY_LOCK:
+        if STATE.reply is not None and STATE.reply[0] == body.reply_id:
+            stream = STATE.reply[1]
+        else:
+            stream, STATE.stopped_reply = None, body.reply_id
     if stream is not None:
         stream.close()
     return {"ok": True}

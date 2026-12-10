@@ -347,7 +347,8 @@ class MitacClient:
 
     # --- Ch.14
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> ReplyStream:
-        """The agent's reply as a ReplyStream. See reply_items for the event rules."""
+        """agent 的回覆，是一個 ReplyStream。事件的規則見 reply_items。
+        第一次讀它的時候，才開和平台的連線。"""
         payload = {
             "user_id": self.user_id,  # 伺服器會以登入者覆寫
             "session_id": session_id,
@@ -358,7 +359,7 @@ class MitacClient:
 
         def close() -> None:
             for resp in responses:
-                shutdown_socket(resp)   # first: on Windows resp.close() alone waits for the read
+                shutdown_socket(resp)   # 先做這一步：在 Windows，只有 resp.close() 會等讀取結束
                 resp.close()
 
         def items() -> Iterator[dict]:
@@ -373,7 +374,7 @@ class MitacClient:
             except requests.RequestException as e:
                 raise NetworkError(f"連不到伺服器 {self.base}：{e.__class__.__name__}") from e
             responses.append(resp)
-            if stream.closed:   # close() came while the request was on its way
+            if stream.closed:   # 送出請求的時候，close() 來了
                 resp.close()
                 return
             with resp:
@@ -389,19 +390,24 @@ class MitacClient:
 
 
 def shutdown_socket(resp) -> None:
-    """End a read that already waits on this response, also from another thread.
+    """結束一個已經在等這個回應的讀取，從別的 thread 呼叫也可以。
 
-    On Windows, resp.close() from another thread waits until that read ends, and shutdown()
-    does not wake the read either. Closing the OS socket does. On Linux, shutdown() wakes it (VC-106).
-    So do both. detach() first, so that Python does not close the same socket number again later.
-    Do nothing if the response has no open socket, for example a fake response in a test."""
+    在 Windows，從別的 thread 呼叫 resp.close() 會等那個讀取結束，shutdown() 也叫不醒它。
+    關掉作業系統的 socket 才叫得醒它。在 Linux，shutdown() 就叫得醒它（VC-106）。所以兩個都做。
+    先 detach()，之後 Python 才不會再關一次同一個 socket 編號。
+    回應沒有開著的 socket（例如測試裡的假回應）就什麼都不做。
+
+    HTTPS 的 sock 是 ssl.SSLSocket。它沒有自己的 detach()，用的是 socket.socket.detach()：
+    只把物件標成已關閉，交出編號，不做 TLS 的關閉握手，所以不會卡住。
+    SSLSocket.shutdown() 也先放掉 TLS 物件，所以正在等的讀取醒來時，只會丟 OSError 或 ValueError，
+    ReplyStream 把 close() 之後的錯誤當成正常結束。"""
     sock = getattr(getattr(getattr(resp, "raw", None), "connection", None), "sock", None)
     if sock is None or sock.fileno() == -1:
         return
     try:
         sock.shutdown(socket.SHUT_RDWR)
     except OSError:
-        pass   # the other side already closed it
+        pass   # 對方已經關了
     try:
         socket.close(sock.detach())
     except OSError:
@@ -415,13 +421,13 @@ def reply_items(lines: Iterator[str]) -> Iterator[dict]:
     規則（VC-103）：
     - event: display：text → delta；thought → thinking；functionCall → tool；functionResponse → thinking。
     - event: thinking：每個 part 都只給 agent 動態，text 不會變成 delta。
-    - event: hide：什麼都不給。
+    - event: hide 和不認得的 event：什麼都不給。
     - streaming 時 partial 事件一段一段送文字和 thought，最後的完整事件會重複它們。
       同一個 author 送過 partial 之後，跳過它完整事件的 text 和 thought，但照樣處理 functionCall 和 functionResponse。
     - 和上一個一樣的 agent 動態不再送。
     - 事件裡有 error 就丟 MitacError。
     """
-    sent_partial: set[str] = set()   # authors that sent partial events
+    sent_partial: set[str] = set()   # 送過 partial 事件的 author
     last_activity: dict | None = None
     display_mode = "display"
     for line in lines:
@@ -439,8 +445,8 @@ def reply_items(lines: Iterator[str]) -> Iterator[dict]:
             continue
         if "error" in event:
             raise MitacError(f"Agent 回報錯誤：{event['error']}（{event.get('error_type')}）")
-        if display_mode == "hide":
-            continue
+        if display_mode not in ("display", "thinking"):
+            continue   # hide，或平台以後加的模式
         is_partial = bool(event.get("partial"))
         author = event.get("author") or ""
         for part in (event.get("content") or {}).get("parts") or []:
@@ -459,15 +465,31 @@ def reply_items(lines: Iterator[str]) -> Iterator[dict]:
 
 
 def _part_item(part: dict, display_mode: str, skip_text: bool) -> dict | None:
-    """One part of a platform event as one reply item, or None."""
+    """平台事件的一個 part 變成回覆的一個項目，或 None。"""
     if part.get("functionCall"):
-        return {"activity": "tool", "tool": part["functionCall"].get("name") or ""}
+        return tool_item(part["functionCall"].get("name") or "")
     if part.get("functionResponse"):
-        return {"activity": "thinking"}
+        return thinking_item()
     if skip_text:
         return None   # 完整事件重複 partial 送過的 text 和 thought
     if part.get("thought"):
-        return {"activity": "thinking"}
+        return thinking_item()
     if part.get("text"):
-        return {"activity": "thinking"} if display_mode == "thinking" else {"delta": part["text"]}
+        return thinking_item() if display_mode == "thinking" else delta_item(part["text"])
     return None
+
+
+# 回覆項目的形狀只寫在這裡。mitac.py 和 mock.py 都用這三個。
+def delta_item(text: str) -> dict:
+    """回覆的一段文字。"""
+    return {"delta": text}
+
+
+def thinking_item() -> dict:
+    """agent 動態：思考中。"""
+    return {"activity": "thinking"}
+
+
+def tool_item(name: str) -> dict:
+    """agent 動態：使用工具，name 是工具名稱。"""
+    return {"activity": "tool", "tool": name}
