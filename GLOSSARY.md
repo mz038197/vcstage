@@ -13,6 +13,10 @@ _Avoid_: 對話檔, session file, chat
 The messages of one Session as the student sees them: only the student's text and the agent's text.
 _Avoid_: log, transcript, events
 
+**agent 動態** (agent activity):
+One short line that tells what the Remote Agent does now while it replies, such as 思考中 or 使用工具. It is never the agent's full thinking text, and it is not part of the 對話記錄.
+_Avoid_: 思考過程, thinking, log
+
 **對話清單** (Session list):
 All Sessions of the student in the selected App, newest first.
 _Avoid_: history list, 歷史紀錄
