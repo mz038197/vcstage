@@ -7,8 +7,12 @@
 //   - the re-login card: after a restart only the password is gone, so the student
 //     types it here instead of going through the settings again.
 
-const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, error, code}
+const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, activity, stopped, error, code}
+                  // activity: the newest agent 動態 of a pending reply ({activity, tool}), or null.
+                  // It is only on the screen: it is not saved, and it goes away when the reply ends.
+                  // stopped: the student clicked 停止. "（已停止）" is only on the screen (docs/adr/0005).
 let SENDING = false;
+let CURRENT_REPLY = null;  // while SENDING: {id, abort: AbortController, request: the POST /api/chat/stop or null, reply}
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
 let CURRENT = null;       // the open Session id; null = no Session yet: the next message makes one
 let SETTINGS_OPEN = false;
@@ -93,6 +97,12 @@ function errorHint(code){
   return "";
 }
 
+// The agent 動態 line of a pending reply. Before any text, "思考中…" also counts the seconds.
+function activityText(m){
+  if (m.activity && m.activity.activity === "tool") return `使用工具：${esc(m.activity.tool || "")}`;
+  return m.text ? "思考中&hellip;" : `思考中&hellip; ${Math.round((Date.now() - m.started) / 1000)}s`;
+}
+
 function renderChatLog(){
   if (!CHAT.length)
     return `<div class="empty">在這裡和你在 Agent Builder 做的 agent 對話。它改了 <code>stage/</code> 裡的檔案，中間的舞台會自動更新。</div>`;
@@ -100,8 +110,10 @@ function renderChatLog(){
     if (m.role === "user") return `<div class="bubble">${esc(m.text)}</div>`;
     if (m.error) return `<div class="card error">${m.text ? `<div class="r">${esc(m.text)}</div><hr style="border:none;border-top:1px solid var(--line2);margin:8px 0">` : ""}
       <div class="r">${esc(m.error)}</div>${errorHint(m.code)}</div>`;
-    if (m.pending && !m.text) return `<div class="card"><div class="meta">等待回覆&hellip; ${Math.round((Date.now() - m.started) / 1000)}s</div></div>`;
-    return `<div class="card"><div class="r">${esc(m.text)}${m.pending ? '<span class="caret"></span>' : ""}</div></div>`;
+    if (m.pending && !m.text) return `<div class="card"><div class="meta activity">${activityText(m)}</div></div>`;
+    if (m.stopped) return `<div class="card">${m.text ? `<div class="r">${esc(m.text)}</div>` : ""}<div class="meta stopped">（已停止）</div></div>`;
+    const line = m.pending && m.activity ? `<div class="meta activity">${activityText(m)}</div>` : "";
+    return `<div class="card"><div class="r">${esc(m.text)}${m.pending && !m.activity ? '<span class="caret"></span>' : ""}</div>${line}</div>`;
   }).join("");
 }
 
@@ -111,27 +123,39 @@ function syncChatLog(){
   el.scrollTop = el.scrollHeight;
 }
 
+// The id of one reply. /api/chat and its 停止 send the same id, so a 停止 stops only this reply,
+// also when it comes before the backend starts the reply. Not crypto.randomUUID(): with --host 0.0.0.0
+// the page can be on plain http, and there randomUUID does not exist.
+function newReplyId(){
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
 async function sendChat(){
   const input = document.getElementById("dmsg"), btn = document.getElementById("dsend");
   const text = input.value.trim();
   if (!text || busy()) return;
   input.value = "";
-  SENDING = true; btn.disabled = true; syncSessions();
-  CHAT.push({role: "user", text});
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
+  const current = {id: newReplyId(), abort: new AbortController(), request: null, reply};
+  SENDING = true; CURRENT_REPLY = current; syncSessions();   // the send button is now "■ 停止"
+  CHAT.push({role: "user", text});
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
-  await streamChat({message: text}, ev => {
-    if (ev.delta) reply.text += ev.delta;
+  await streamChat({message: text, reply_id: current.id}, ev => {
+    if (reply.stopped) return;
+    if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
+    if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool};
     if (ev.error){ reply.error = ev.error; reply.code = ev.code; }
     syncChatLog();
-  });
+  }, current.abort.signal);
   clearInterval(ticker);
-  reply.pending = false;
-  if (!reply.text && !reply.error) reply.error = "agent 沒有回覆文字。";
+  reply.pending = false; reply.activity = null;
+  if (!reply.text && !reply.error && !reply.stopped) reply.error = "agent 沒有回覆文字。";
   syncChatLog();
-  SENDING = false; btn.disabled = false;
+  // After 停止, wait until the backend has the stop. Then the next message starts after it.
+  if (current.request) await current.request;
+  SENDING = false; CURRENT_REPLY = null; btn.disabled = false;
   if (PENDING_LOAD !== null){            // a login or an App change came during the reply
     const openNewest = PENDING_LOAD; PENDING_LOAD = null;
     await loadSessions(openNewest);
@@ -142,6 +166,16 @@ async function sendChat(){
   if (reply.code === "auth") await loadStatus();   // shows the re-login card
   else if (!reply.error && connState() !== "ok") checkPlatform(true);   // the agent answered: the chip can say 已連線
   else if (reply.code === "network") checkPlatform(true);   // the chip shows if the platform is gone
+}
+
+// 停止 (docs/adr/0005): stop the screen at once, then tell the backend to close the connection.
+function stopChat(){
+  if (!CURRENT_REPLY || CURRENT_REPLY.request) return;
+  CURRENT_REPLY.abort.abort();   // first the browser's own fetch: the screen stops at once
+  CURRENT_REPLY.reply.stopped = true;
+  syncChatLog();
+  CURRENT_REPLY.request = postJSON("/api/chat/stop", {reply_id: CURRENT_REPLY.id});
+  syncSessions();
 }
 
 // ---------- 對話清單
@@ -161,7 +195,10 @@ function syncSessions(){
   pick.innerHTML = opts.join("");
   pick.value = CURRENT || "";
   pick.disabled = busy() || !isConfigured();
-  document.getElementById("dsend").disabled = busy();
+  const send = document.getElementById("dsend");   // while the agent replies, it is the 停止 button
+  send.disabled = LOADING || (SENDING && !!CURRENT_REPLY && !!CURRENT_REPLY.request);
+  send.textContent = SENDING ? "■ 停止" : "送出";
+  send.classList.toggle("stop", SENDING);
   document.getElementById("newchat").disabled = busy() || !CURRENT;
   const del = document.getElementById("delchat");
   del.disabled = busy() || !CURRENT;
@@ -259,10 +296,11 @@ function setDockClosed(v){
 }
 
 function wireDock(){
-  document.getElementById("dsend").onclick = sendChat;
-  // Enter sends; an Enter that only confirms an IME word (注音、倉頡) does not
+  document.getElementById("dsend").onclick = () => SENDING ? stopChat() : sendChat();
+  // Enter sends; an Enter that only confirms an IME word (注音、倉頡) does not.
+  // While the agent replies, Enter does nothing: the student can type the next message, but not send it.
   document.getElementById("dmsg").onkeydown = ev => {
-    if (ev.key === "Enter" && !ev.isComposing) sendChat();
+    if (ev.key === "Enter" && !ev.isComposing && !SENDING) sendChat();
   };
   document.getElementById("newchat").onclick = newChat;
   document.getElementById("delchat").onclick = deleteChat;

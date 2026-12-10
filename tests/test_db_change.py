@@ -75,9 +75,9 @@ def test_a_mock_reply_adds_a_note(stage, monkeypatch):
     client = mock.MockClient("http://mock.local")
     client.login("a@b.c", "x")
     session = client.create_session(1, 11, "測試")
-    monkeypatch.setattr(mock.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(mock, "STEP_SECONDS", 0)
 
-    "".join(client.run_sse(1, 11, session, "幫我加一筆"))
+    list(client.run_sse(1, 11, session, "幫我加一筆"))
 
     rows = db.run("SELECT text FROM notes", stage=stage)["rows"]
     assert len(rows) == 1

@@ -28,8 +28,9 @@ token 只放在記憶體，不寫檔。
 from __future__ import annotations
 
 import json
+import socket
 import uuid
-from typing import Iterator
+from typing import Callable, Iterator
 
 import requests
 
@@ -59,6 +60,38 @@ class NotFoundError(MitacError):
 
 class NetworkError(MitacError):
     """連不到伺服器。"""
+
+
+class ReplyStream:
+    """agent 的一次回覆，一項一項讀。每一項的形狀就是送給瀏覽器的一則 SSE 訊息，
+    例如 {"delta": "<文字>"}。錯誤照樣是例外（MitacError）。
+
+    close() 可以從別的 thread 呼叫，讀到一半也會馬上結束，而且不算錯誤。
+    Python 不能從別的 thread 關掉正在跑的 generator，所以 close() 呼叫 on_close，
+    例如關掉和平台的 HTTP 回應。
+    """
+
+    def __init__(self, items: Iterator[dict], on_close: Callable[[], None] = lambda: None):
+        self._items, self._on_close, self.closed = items, on_close, False
+
+    def __iter__(self) -> "ReplyStream":
+        return self
+
+    def __next__(self) -> dict:
+        if self.closed:
+            raise StopIteration
+        try:
+            return next(self._items)
+        except StopIteration:
+            raise
+        except Exception:
+            if self.closed:   # 讀取失敗是因為 close() 關掉了回應
+                raise StopIteration from None
+            raise
+
+    def close(self) -> None:
+        self.closed = True
+        self._on_close()
 
 
 def connect_links(base: str, connectable: dict) -> dict:
@@ -313,62 +346,150 @@ class MitacClient:
             "POST", f"/api/v1/spaces/{space_id}/api_servers/{server_id}/tools/{tool_id}/test", json={"args": {}}))
 
     # --- Ch.14
-    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> Iterator[str]:
-        """一段一段產生 agent 回覆的文字。
-
-        規則（同 mitac_minimal_chat.py）：
-        - 只看 event: display 的事件（thinking / hide 跳過）。
-        - streaming 時只送 partial 增量；已送過增量，就跳過最後的完整事件。
-        - 跳過 thought part。
-        - 事件裡有 error 就丟 MitacError。
-        """
+    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> ReplyStream:
+        """agent 的回覆，是一個 ReplyStream。事件的規則見 reply_items。
+        第一次讀它的時候，才開和平台的連線。"""
         payload = {
             "user_id": self.user_id,  # 伺服器會以登入者覆寫
             "session_id": session_id,
             "new_message": {"role": "user", "parts": [{"text": text}]},
             "streaming": True,
         }
-        try:
-            resp = requests.post(
-                f"{self.base}/api/v1/spaces/{space_id}/apps/{app_id}/run_sse",
-                headers=self.headers,
-                json=payload,
-                stream=True,
-                timeout=(30, 300),
-            )
-        except requests.RequestException as e:
-            raise NetworkError(f"連不到伺服器 {self.base}：{e.__class__.__name__}") from e
-        with resp:
-            self._check(resp)
-            resp.encoding = "utf-8"
-            sent_partial = False
-            display_mode = "display"
+        responses: list[requests.Response] = []
+
+        def close() -> None:
+            for resp in responses:
+                shutdown_socket(resp)   # 先做這一步：在 Windows，只有 resp.close() 會等讀取結束
+                resp.close()
+
+        def items() -> Iterator[dict]:
             try:
-                for line in resp.iter_lines(decode_unicode=True):
-                    if not line:
-                        display_mode = "display"  # 空行 = 一個事件結束
-                        continue
-                    if line.startswith("event: "):
-                        display_mode = line[len("event: "):].strip()
-                        continue
-                    if not line.startswith("data: "):
-                        continue
-                    try:
-                        event = json.loads(line[len("data: "):])
-                    except json.JSONDecodeError:
-                        continue
-                    if "error" in event:
-                        raise MitacError(f"Agent 回報錯誤：{event['error']}（{event.get('error_type')}）")
-                    if display_mode != "display":
-                        continue
-                    is_partial = bool(event.get("partial"))
-                    if not is_partial and sent_partial:
-                        continue  # 完整事件會重複整段文字
-                    for part in (event.get("content") or {}).get("parts") or []:
-                        if part.get("thought"):
-                            continue
-                        if part.get("text"):
-                            yield part["text"]
-                            sent_partial = sent_partial or is_partial
+                resp = requests.post(
+                    f"{self.base}/api/v1/spaces/{space_id}/apps/{app_id}/run_sse",
+                    headers=self.headers,
+                    json=payload,
+                    stream=True,
+                    timeout=(30, 300),
+                )
             except requests.RequestException as e:
-                raise NetworkError(f"串流中斷：{e.__class__.__name__}") from e
+                raise NetworkError(f"連不到伺服器 {self.base}：{e.__class__.__name__}") from e
+            responses.append(resp)
+            if stream.closed:   # 送出請求的時候，close() 來了
+                resp.close()
+                return
+            with resp:
+                self._check(resp)
+                resp.encoding = "utf-8"
+                try:
+                    yield from reply_items(resp.iter_lines(decode_unicode=True))
+                except requests.RequestException as e:
+                    raise NetworkError(f"串流中斷：{e.__class__.__name__}") from e
+
+        stream = ReplyStream(items(), close)
+        return stream
+
+
+def shutdown_socket(resp) -> None:
+    """結束一個已經在等這個回應的讀取，從別的 thread 呼叫也可以。
+
+    在 Windows，從別的 thread 呼叫 resp.close() 會等那個讀取結束，shutdown() 也叫不醒它。
+    關掉作業系統的 socket 才叫得醒它。在 Linux，shutdown() 就叫得醒它（VC-106）。所以兩個都做。
+    先 detach()，之後 Python 才不會再關一次同一個 socket 編號。
+    回應沒有開著的 socket（例如測試裡的假回應）就什麼都不做。
+
+    HTTPS 的 sock 是 ssl.SSLSocket。它沒有自己的 detach()，用的是 socket.socket.detach()：
+    只把物件標成已關閉，交出編號，不做 TLS 的關閉握手，所以不會卡住。
+    SSLSocket.shutdown() 也先放掉 TLS 物件，所以正在等的讀取醒來時，只會丟 OSError 或 ValueError，
+    ReplyStream 把 close() 之後的錯誤當成正常結束。"""
+    sock = getattr(getattr(getattr(resp, "raw", None), "connection", None), "sock", None)
+    if sock is None or sock.fileno() == -1:
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass   # 對方已經關了
+    try:
+        socket.close(sock.detach())
+    except OSError:
+        pass
+
+
+def reply_items(lines: Iterator[str]) -> Iterator[dict]:
+    """把 run_sse 的 SSE 行變成回覆的項目：{"delta": "<文字>"}，或 agent 動態
+    {"activity": "thinking"} / {"activity": "tool", "tool": "<functionCall.name>"}。
+
+    規則（VC-103）：
+    - event: display：text → delta；thought → thinking；functionCall → tool；functionResponse → thinking。
+    - event: thinking：每個 part 都只給 agent 動態，text 不會變成 delta。
+    - event: hide 和不認得的 event：什麼都不給。
+    - streaming 時 partial 事件一段一段送文字和 thought，最後的完整事件會重複它們。
+      同一個 author 送過 partial 之後，跳過它完整事件的 text 和 thought，但照樣處理 functionCall 和 functionResponse。
+    - 和上一個一樣的 agent 動態不再送。
+    - 事件裡有 error 就丟 MitacError。
+    """
+    sent_partial: set[str] = set()   # 送過 partial 事件的 author
+    last_activity: dict | None = None
+    display_mode = "display"
+    for line in lines:
+        if not line:
+            display_mode = "display"  # 空行 = 一個事件結束
+            continue
+        if line.startswith("event: "):
+            display_mode = line[len("event: "):].strip()
+            continue
+        if not line.startswith("data: "):
+            continue
+        try:
+            event = json.loads(line[len("data: "):])
+        except json.JSONDecodeError:
+            continue
+        if "error" in event:
+            raise MitacError(f"Agent 回報錯誤：{event['error']}（{event.get('error_type')}）")
+        if display_mode not in ("display", "thinking"):
+            continue   # hide，或平台以後加的模式
+        is_partial = bool(event.get("partial"))
+        author = event.get("author") or ""
+        for part in (event.get("content") or {}).get("parts") or []:
+            item = _part_item(part, display_mode, skip_text=not is_partial and author in sent_partial)
+            if item is None:
+                continue
+            if is_partial:
+                sent_partial.add(author)
+            if "activity" in item:
+                if item == last_activity:
+                    continue
+                last_activity = item
+            else:
+                last_activity = None   # 文字之後，下一個 agent 動態要再顯示
+            yield item
+
+
+def _part_item(part: dict, display_mode: str, skip_text: bool) -> dict | None:
+    """平台事件的一個 part 變成回覆的一個項目，或 None。"""
+    if part.get("functionCall"):
+        return tool_item(part["functionCall"].get("name") or "")
+    if part.get("functionResponse"):
+        return thinking_item()
+    if skip_text:
+        return None   # 完整事件重複 partial 送過的 text 和 thought
+    if part.get("thought"):
+        return thinking_item()
+    if part.get("text"):
+        return thinking_item() if display_mode == "thinking" else delta_item(part["text"])
+    return None
+
+
+# 回覆項目的形狀只寫在這裡。mitac.py 和 mock.py 都用這三個。
+def delta_item(text: str) -> dict:
+    """回覆的一段文字。"""
+    return {"delta": text}
+
+
+def thinking_item() -> dict:
+    """agent 動態：思考中。"""
+    return {"activity": "thinking"}
+
+
+def tool_item(name: str) -> dict:
+    """agent 動態：使用工具，name 是工具名稱。"""
+    return {"activity": "tool", "tool": name}
