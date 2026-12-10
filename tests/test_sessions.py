@@ -3,7 +3,7 @@
 The event shapes below are copied from a real Session (App 74, 2026-12-07), with shorter texts.
 """
 
-from shell.mitac import AFTER_STOP_NOTE, chat_history, session_list
+from shell.mitac import AFTER_STOP_NOTE, AFTER_STOP_PREFIX, chat_history, session_list
 
 
 def user(text):
@@ -51,7 +51,7 @@ def test_an_empty_session_has_no_messages():
     assert chat_history([]) == []
 
 
-def test_the_note_after_a_stop_is_not_shown():
+def test_the_note_in_the_old_two_part_format_is_not_shown():
     note_turn = {"author": "user",
                  "content": {"role": "user", "parts": [{"text": AFTER_STOP_NOTE}, {"text": "暗號是什麼"}]}}
     assert chat_history([note_turn, agent({"text": "暗號是 42。"}), END]) == [
@@ -61,7 +61,7 @@ def test_the_note_after_a_stop_is_not_shown():
 
 
 def test_the_note_in_front_of_the_student_text_is_not_shown():
-    events = [user(AFTER_STOP_NOTE + "\n\n" + "繼續"), agent({"text": "好的。"}), END]
+    events = [user(AFTER_STOP_PREFIX + "繼續"), agent({"text": "好的。"}), END]
     assert chat_history(events)[0] == {"role": "user", "text": "繼續"}
 
 

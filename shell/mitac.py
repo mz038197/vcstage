@@ -45,21 +45,22 @@ AUTH_KINDS = {
 AFTER_STOP_NOTE = ("（系統提示：使用者按了停止，中斷了上面所有還沒有回答完的問題，包括上一則訊息。"
                    "這些問題現在都不需要回答，也不要補寫。只回答下面這則訊息。"
                    "如果這則訊息要你接著回答之前的問題，就照它做。）")
+AFTER_STOP_PREFIX = AFTER_STOP_NOTE + "\n\n"   # 提示和空行，放在學生文字的前面
 
 
 def message_parts(text: str, after_stop: bool = False) -> list[dict]:
     """送給 Remote Agent 的 new_message.parts：只有一個 part。
     after_stop 時，提示、空行、學生文字在同一個 part（平台的 agent 不讀第二個 part，見 docs/adr/0005）。"""
-    return [{"text": AFTER_STOP_NOTE + "\n\n" + text if after_stop else text}]
+    return [{"text": AFTER_STOP_PREFIX + text if after_stop else text}]
 
 
 def without_note(text: str) -> str:
-    """拿掉提示：整個 part 就是提示，或提示和空行在學生文字的最前面（提示和文字在同一個 part）。"""
+    """拿掉提示。現在的格式：提示和空行在學生文字的最前面，在同一個 part。
+    舊的格式：整個 part 就是提示，學生文字在第二個 part。spec 要求也濾掉舊的格式，
+    因為真伺服器測試（VC-111）留下的 Session 裡有這種 part。"""
     if text == AFTER_STOP_NOTE:
         return ""
-    if text.startswith(AFTER_STOP_NOTE + "\n\n"):
-        return text[len(AFTER_STOP_NOTE) + 2:]
-    return text
+    return text.removeprefix(AFTER_STOP_PREFIX)
 
 
 class MitacError(Exception):
