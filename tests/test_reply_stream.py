@@ -57,9 +57,11 @@ def platform(monkeypatch):
         lines: list = []
         responses: list = []
         requests: list = []
+        bodies: list = []   # the JSON body of each run_sse request
 
     def fake_post(url, **kw):
         Platform.requests.append(url)
+        Platform.bodies.append(kw.get("json"))
         Platform.responses.append(FakeResponse(Platform.lines))
         return Platform.responses[-1]
 
@@ -76,12 +78,15 @@ def platform(monkeypatch):
     server.STATE.reply, server.STATE.stopped_reply = None, None
 
 
-def chat(message="你好", test=False, reply_id="r1"):
+def chat(message="你好", test=False, reply_id="r1", after_stop=None):
     """Send one chat message. Return the SSE messages that the browser gets.
-    reply_id: the id that the browser gives each reply in the Session. The settings test has none."""
+    reply_id: the id that the browser gives each reply in the Session. The settings test has none.
+    after_stop: the flag that the browser sends after 停止. None sends no flag."""
     body = {"message": message, "test": test}
     if not test:
         body["reply_id"] = reply_id
+    if after_stop is not None:
+        body["after_stop"] = after_stop
     response = TestClient(server.app).post("/api/chat", json=body)
     return [json.loads(line[len("data: "):]) for line in response.text.splitlines() if line.startswith("data: ")]
 
@@ -124,6 +129,48 @@ def test_the_settings_test_works_as_before(platform):
     assert chat("測試一下", test=True) == [{"delta": "測試"}, {"done": True}]
     assert any(r.startswith("DELETE ") and r.endswith("/sessions/test-session") for r in platform.requests)
     assert server.STATE.chat_session == "s1"   # the right-hand chat keeps its Session
+
+
+# --- the note after 停止 (VC-109): after_stop puts the note before the student's text
+
+
+def sent_parts(platform):
+    """The new_message.parts of the last message that the platform got."""
+    return platform.bodies[-1]["new_message"]["parts"]
+
+
+def test_after_a_stop_the_platform_gets_the_note_and_then_the_student_text(platform):
+    platform.lines = event([{"text": "好"}])
+
+    chat("暗號是什麼", after_stop=True)
+
+    assert sent_parts(platform) == [{"text": mitac.AFTER_STOP_NOTE}, {"text": "暗號是什麼"}]
+
+
+@pytest.mark.parametrize("after_stop", [None, False])
+def test_a_normal_message_goes_with_no_note(platform, after_stop):
+    platform.lines = event([{"text": "好"}])
+
+    chat("你好", after_stop=after_stop)
+
+    assert sent_parts(platform) == [{"text": "你好"}]
+
+
+def test_the_settings_test_sends_no_note(platform):
+    platform.lines = event([{"text": "測試"}])
+
+    chat("測試一下", test=True, after_stop=True)
+
+    assert sent_parts(platform) == [{"text": "測試一下"}]
+
+
+def test_the_first_message_of_a_new_session_sends_no_note(platform):
+    platform.lines = event([{"text": "好"}])
+    server.STATE.chat_session = None   # the first message makes a new Session
+
+    chat("你好", after_stop=True)
+
+    assert sent_parts(platform) == [{"text": "你好"}]
 
 
 # --- agent 動態: {"activity": "thinking"} and {"activity": "tool", "tool": <name>} beside delta
@@ -237,6 +284,20 @@ def test_a_mock_reply_thinks_uses_a_tool_and_then_replies(mock_platform, monkeyp
                                       {"activity": "thinking"}]
     assert all("delta" in m for m in messages[first_delta:-1])
     assert messages[-1] == {"done": True}
+
+
+def test_the_mock_saves_the_note_after_a_stop_and_its_chat_history_does_not_show_it(mock_platform, monkeypatch):
+    from shell import mock
+    monkeypatch.setattr(mock, "STEP_SECONDS", 0)
+    chat("第一則")
+
+    chat("暗號是什麼", reply_id="r2", after_stop=True)
+
+    session = server.STATE.chat_session
+    saved = mock_platform.sessions[session]["events"][-2]["content"]["parts"]
+    assert saved == [{"text": mitac.AFTER_STOP_NOTE}, {"text": "暗號是什麼"}]
+    assert [m for m in mock_platform.session_history(1, 11, session) if m["role"] == "user"] == [
+        {"role": "user", "text": "第一則"}, {"role": "user", "text": "暗號是什麼"}]
 
 
 def test_a_closed_mock_reply_ends_at_once_and_is_not_saved(mock_platform):
