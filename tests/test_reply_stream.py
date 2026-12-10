@@ -118,6 +118,65 @@ def test_the_settings_test_works_as_before(platform):
     assert server.STATE.chat_session == "s1"   # the right-hand chat keeps its Session
 
 
+# --- agent 動態: {"activity": "thinking"} and {"activity": "tool", "tool": <name>} beside delta
+
+
+def test_thought_parts_give_thinking_and_no_thought_text(platform):
+    platform.lines = (event([{"text": "我想想看", "thought": True}], partial=True)
+                      + event([{"text": "答案"}], partial=True)
+                      + event([{"text": "我想想看", "thought": True}, {"text": "答案"}]))
+
+    assert chat() == [{"activity": "thinking"}, {"delta": "答案"}, {"done": True}]
+
+
+def test_a_function_call_in_the_complete_event_after_partial_events_gives_the_tool(platform):
+    platform.lines = (event([{"text": "我查一下"}], partial=True)
+                      + event([{"text": "我查一下"}, {"functionCall": {"name": "web_search", "args": {"q": "天氣"}}}]))
+
+    assert chat() == [{"delta": "我查一下"}, {"activity": "tool", "tool": "web_search"}, {"done": True}]
+
+
+def test_a_function_response_gives_thinking_and_the_text_after_it_comes_as_delta(platform):
+    platform.lines = (event([{"functionCall": {"name": "web_search", "args": {}}}])
+                      + event([{"functionResponse": {"name": "web_search", "response": {"result": "晴天"}}}],
+                              author="root_agent")
+                      + event([{"text": "今天是晴天。"}], partial=True)
+                      + event([{"text": "今天是晴天。"}]))
+
+    assert chat() == [{"activity": "tool", "tool": "web_search"}, {"activity": "thinking"},
+                      {"delta": "今天是晴天。"}, {"done": True}]
+
+
+def test_the_activity_shows_again_after_text(platform):
+    platform.lines = (event([{"text": "想", "thought": True}], partial=True)
+                      + event([{"text": "第一段"}], partial=True)
+                      + event([{"text": "再想", "thought": True}], partial=True)
+                      + event([{"text": "還在想", "thought": True}], partial=True)
+                      + event([{"text": "第二段"}], partial=True))
+
+    assert chat() == [{"activity": "thinking"}, {"delta": "第一段"}, {"activity": "thinking"},
+                      {"delta": "第二段"}, {"done": True}]
+
+
+def test_text_from_a_thinking_mode_event_gives_only_activity(platform):
+    platform.lines = (event([{"text": "子 agent 的內部文字"}], partial=True, mode="thinking", author="sub_agent")
+                      + event([{"text": "子 agent 的內部文字"},
+                               {"functionCall": {"name": "lookup", "args": {}}}], mode="thinking", author="sub_agent")
+                      + event([{"text": "最後的回覆"}]))
+
+    assert chat() == [{"activity": "thinking"}, {"activity": "tool", "tool": "lookup"},
+                      {"delta": "最後的回覆"}, {"done": True}]
+
+
+def test_a_hide_mode_event_gives_nothing(platform):
+    platform.lines = (event([{"text": "藏起來", "thought": True}], partial=True, mode="hide", author="sub_agent")
+                      + event([{"text": "藏起來"}, {"functionCall": {"name": "secret", "args": {}}}],
+                              mode="hide", author="sub_agent")
+                      + event([{"text": "回覆"}]))
+
+    assert chat() == [{"delta": "回覆"}, {"done": True}]
+
+
 # --- mock mode (MITAC_MOCK=1): the mock client gives the same kind of reply stream
 
 
@@ -149,6 +208,19 @@ def test_a_mock_reply_gives_the_canned_reply_and_done(mock_platform, monkeypatch
     assert messages[-1] == {"done": True}
 
 
+def test_a_mock_reply_thinks_uses_a_tool_and_then_replies(mock_platform, monkeypatch):
+    from shell import mock
+    monkeypatch.setattr(mock, "STEP_SECONDS", 0)
+
+    messages = chat("幫我加一筆")
+
+    first_delta = next(i for i, m in enumerate(messages) if "delta" in m)
+    assert messages[:first_delta] == [{"activity": "thinking"}, {"activity": "tool", "tool": mock.MOCK_TOOL},
+                                      {"activity": "thinking"}]
+    assert all("delta" in m for m in messages[first_delta:-1])
+    assert messages[-1] == {"done": True}
+
+
 def test_a_closed_mock_reply_ends_at_once_and_is_not_saved(mock_platform):
     import threading
     import time
@@ -160,7 +232,7 @@ def test_a_closed_mock_reply_ends_at_once_and_is_not_saved(mock_platform):
     threading.Timer(0.1, stream.close).start()
     rest = list(stream)
 
-    assert "delta" in first
+    assert first == {"activity": "thinking"}
     assert time.monotonic() - started < 1
     assert len(rest) < 5
     assert mock_platform.session_history(1, 11, session) == []

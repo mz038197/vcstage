@@ -16,6 +16,8 @@ from shell import db
 from shell.mitac import AUTH_KINDS, ReplyStream, chat_history, session_list
 
 STEP_SECONDS = 0.05   # 模擬回覆每一段之間的等待
+THINK_STEPS = 20      # 每個 agent 動態停留幾段（20 x 0.05 = 1 秒）
+MOCK_TOOL = "run_db"  # 模擬 agent 用的假工具名稱
 
 CANNED_REPLY = (
     "你好！我是你在 Agent Builder 上做的 agent（現在是模擬模式）。"
@@ -88,9 +90,18 @@ class MockClient:
         return ReplyStream(self._reply(session_id, text, stopped), stopped.set)
 
     def _reply(self, session_id: str, text: str, stopped: threading.Event) -> Iterator[dict]:
+        # agent 動態：先思考，再用一個假工具，再思考，然後才回覆文字
+        yield {"activity": "thinking"}
+        if stopped.wait(STEP_SECONDS * THINK_STEPS):
+            return
+        yield {"activity": "tool", "tool": MOCK_TOOL}
+        add_note(text)  # 模擬 agent 用 uv run db 新增一筆 note
+        if stopped.wait(STEP_SECONDS * THINK_STEPS):
+            return
+        yield {"activity": "thinking"}
+        if stopped.wait(STEP_SECONDS * THINK_STEPS):
+            return
         for i in range(0, len(CANNED_REPLY), 3):
-            if i == 30:
-                add_note(text)  # 模擬 agent 用 uv run db 新增一筆 note
             if stopped.wait(STEP_SECONDS):
                 return   # 停止的回覆不存進 Session
             yield {"delta": CANNED_REPLY[i:i + 3]}
