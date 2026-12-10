@@ -41,6 +41,24 @@ AUTH_KINDS = {
     "api": ("w1", "/api/v1/identity/oauth/connect?server_id=", "/api/v1/identity/oauth/connections/"),
 }
 
+# 停止之後，下一則訊息前面的提示（docs/adr/0005）。學生看不到它：chat_history 會濾掉。
+AFTER_STOP_NOTE = ("（系統提示：使用者停止了上面還沒有回答的問題，現在不需要那些答案。只回答下面這則訊息。"
+                   "如果這則訊息要你接著回答之前的問題，就照它做。）")
+
+
+def message_parts(text: str, after_stop: bool = False) -> list[dict]:
+    """送給 Remote Agent 的 new_message.parts。after_stop 時，提示是第一個 part。"""
+    return ([{"text": AFTER_STOP_NOTE}] if after_stop else []) + [{"text": text}]
+
+
+def without_note(text: str) -> str:
+    """拿掉提示：整個 part 就是提示，或提示和空行在學生文字的最前面（提示和文字在同一個 part）。"""
+    if text == AFTER_STOP_NOTE:
+        return ""
+    if text.startswith(AFTER_STOP_NOTE + "\n\n"):
+        return text[len(AFTER_STOP_NOTE) + 2:]
+    return text
+
 
 class MitacError(Exception):
     """平台回了錯誤。message 是給學生看的中文說明。"""
@@ -118,17 +136,19 @@ def chat_history(events: list[dict]) -> list[dict]:
 
     只留學生的文字和 agent 的文字（docs/adr/0002）。略過 thought、functionCall、
     functionResponse 和空的事件。functionResponse 的 role 也是 "user"，所以用 author 分。
-    同一次回覆裡 agent 的幾段文字併成一則。
+    同一次回覆裡 agent 的幾段文字併成一則。學生的文字裡，停止後的提示（AFTER_STOP_NOTE）不顯示。
     """
     out: list[dict] = []
     for ev in events:
+        role = "user" if ev.get("author") == "user" else "agent"
         parts = ((ev.get("content") or {}).get("parts")) or []
-        text = "\n\n".join(p["text"].strip() for p in parts
-                           if isinstance(p, dict) and isinstance(p.get("text"), str)
-                           and not p.get("thought") and p["text"].strip())
+        texts = [p["text"] for p in parts
+                 if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")]
+        if role == "user":
+            texts = [without_note(t) for t in texts]
+        text = "\n\n".join(t.strip() for t in texts if t.strip())
         if not text:
             continue
-        role = "user" if ev.get("author") == "user" else "agent"
         if role == "agent" and out and out[-1]["role"] == "agent":
             out[-1]["text"] += "\n\n" + text
         else:
@@ -346,13 +366,14 @@ class MitacClient:
             "POST", f"/api/v1/spaces/{space_id}/api_servers/{server_id}/tools/{tool_id}/test", json={"args": {}}))
 
     # --- Ch.14
-    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> ReplyStream:
+    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str,
+                after_stop: bool = False) -> ReplyStream:
         """agent 的回覆，是一個 ReplyStream。事件的規則見 reply_items。
-        第一次讀它的時候，才開和平台的連線。"""
+        第一次讀它的時候，才開和平台的連線。after_stop：在文字前面放停止後的提示。"""
         payload = {
             "user_id": self.user_id,  # 伺服器會以登入者覆寫
             "session_id": session_id,
-            "new_message": {"role": "user", "parts": [{"text": text}]},
+            "new_message": {"role": "user", "parts": message_parts(text, after_stop)},
             "streaming": True,
         }
         responses: list[requests.Response] = []

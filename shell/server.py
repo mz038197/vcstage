@@ -336,14 +336,15 @@ def sse(obj: dict) -> str:
 
 
 def stream_reply(client, space: int, app_id: int, session_id: str, text: str, throwaway: bool = False,
-                 reply_id: str | None = None):
+                 reply_id: str | None = None, after_stop: bool = False):
     """throwaway: the Session of the settings test. Delete it after the reply,
     so it does not sit at the top of the 對話清單.
     reply_id: the id of this reply for 停止. A 停止 that came before this point closes the stream
-    before its first read, so the connection to the platform never opens."""
+    before its first read, so the connection to the platform never opens.
+    after_stop: put the note after 停止 before the text (VC-109)."""
     stream = None
     try:
-        stream = client.run_sse(space, app_id, session_id, text)   # it opens no connection yet
+        stream = client.run_sse(space, app_id, session_id, text, after_stop=after_stop)   # no connection yet
         if reply_id is not None and not throwaway:
             with REPLY_LOCK:
                 stopped = STATE.stopped_reply == reply_id
@@ -384,6 +385,7 @@ class ChatBody(BaseModel):
     message: str
     test: bool = False  # Agent 設定第 4 步：用一個新的 Session，不影響右邊的對話
     reply_id: str | None = None   # the browser's id of this reply; 停止 sends the same id
+    after_stop: bool = False   # the last turn was stopped: the Remote Agent gets the note (VC-109)
 
 
 class StopBody(BaseModel):
@@ -436,17 +438,19 @@ def chat(body: ChatBody):
     try:
         c = require_client()
         space, app_id = require_ids()
+        after_stop = body.after_stop and not body.test   # no note for the settings test
         if body.test:
             session_id = call(c.create_session, space, app_id, "設定測試")
         else:
             if not STATE.chat_session:
+                after_stop = False   # no note for the first message of a new Session
                 name = " ".join(body.message.split())[:SESSION_NAME_LEN] or "舞台對話"
                 STATE.chat_session = call(c.create_session, space, app_id, name)
             session_id = STATE.chat_session
     except HTTPException as e:
         return error_stream(e)
     return StreamingResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test,
-                                          reply_id=body.reply_id),
+                                          reply_id=body.reply_id, after_stop=after_stop),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
