@@ -21,3 +21,4 @@ So we design for the worst case: the platform finishes the run in the background
   - A message sent right after 停止 works with no error. The send button was ready 77 ms after the click. The agent remembers the chat: it gave the 暗號 from the stopped turn.
   - The agent sees each stopped turn as a question with no answer. So its next reply also answers the stopped questions. In the test, the reply to "what is the 暗號" first wrote the two articles of the two stopped turns, then gave the 暗號.
 - So the worst case of this ADR did not occur: the platform did not save the reply. The 對話記錄 shows less than the student saw, not more. The decision stays the same. We did not check if the platform finishes the run in the background, because the API shows no run status.
+- After 停止, the next message to the agent has one short note, so the agent does not answer the stopped questions (VC-108). The 對話記錄 does not show this note.
