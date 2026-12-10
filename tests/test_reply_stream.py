@@ -131,7 +131,7 @@ def test_the_settings_test_works_as_before(platform):
     assert server.STATE.chat_session == "s1"   # the right-hand chat keeps its Session
 
 
-# --- the note after 停止 (VC-109): after_stop puts the note before the student's text
+# --- the note after 停止 (VC-109): after_stop puts the note and a blank line before the student's text, in one part
 
 
 def sent_parts(platform):
@@ -139,12 +139,12 @@ def sent_parts(platform):
     return platform.bodies[-1]["new_message"]["parts"]
 
 
-def test_after_a_stop_the_platform_gets_the_note_and_then_the_student_text(platform):
+def test_after_a_stop_the_platform_gets_one_part_with_the_note_a_blank_line_and_the_student_text(platform):
     platform.lines = event([{"text": "好"}])
 
     chat("暗號是什麼", after_stop=True)
 
-    assert sent_parts(platform) == [{"text": mitac.AFTER_STOP_NOTE}, {"text": "暗號是什麼"}]
+    assert sent_parts(platform) == [{"text": mitac.AFTER_STOP_NOTE + "\n\n暗號是什麼"}]
 
 
 @pytest.mark.parametrize("after_stop", [None, False])
@@ -295,7 +295,7 @@ def test_the_mock_saves_the_note_after_a_stop_and_its_chat_history_does_not_show
 
     session = server.STATE.chat_session
     saved = mock_platform.sessions[session]["events"][-2]["content"]["parts"]
-    assert saved == [{"text": mitac.AFTER_STOP_NOTE}, {"text": "暗號是什麼"}]
+    assert saved == [{"text": mitac.AFTER_STOP_NOTE + "\n\n暗號是什麼"}]
     assert [m for m in mock_platform.session_history(1, 11, session) if m["role"] == "user"] == [
         {"role": "user", "text": "第一則"}, {"role": "user", "text": "暗號是什麼"}]
 

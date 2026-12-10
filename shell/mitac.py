@@ -47,8 +47,9 @@ AFTER_STOP_NOTE = ("（系統提示：使用者停止了上面還沒有回答的
 
 
 def message_parts(text: str, after_stop: bool = False) -> list[dict]:
-    """送給 Remote Agent 的 new_message.parts。after_stop 時，提示是第一個 part。"""
-    return ([{"text": AFTER_STOP_NOTE}] if after_stop else []) + [{"text": text}]
+    """送給 Remote Agent 的 new_message.parts：只有一個 part。
+    after_stop 時，提示、空行、學生文字在同一個 part（平台的 agent 不讀第二個 part，見 docs/adr/0005）。"""
+    return [{"text": AFTER_STOP_NOTE + "\n\n" + text if after_stop else text}]
 
 
 def without_note(text: str) -> str:
