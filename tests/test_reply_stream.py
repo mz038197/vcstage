@@ -6,6 +6,7 @@ camelCase, content.parts, partial, thought: true, and the event: line with the d
 """
 
 import json
+import socket
 import threading
 import time
 
@@ -72,11 +73,16 @@ def platform(monkeypatch):
     monkeypatch.setattr(mitac.requests, "request", fake_request)
     yield Platform
     server.STATE.client, server.STATE.chat_session = None, None
+    server.STATE.reply, server.STATE.stopped_reply = None, None
 
 
-def chat(message="你好", test=False):
-    """Send one chat message. Return the SSE messages that the browser gets."""
-    response = TestClient(server.app).post("/api/chat", json={"message": message, "test": test})
+def chat(message="你好", test=False, reply_id="r1"):
+    """Send one chat message. Return the SSE messages that the browser gets.
+    reply_id: the id that the browser gives each reply in the Session. The settings test has none."""
+    body = {"message": message, "test": test}
+    if not test:
+        body["reply_id"] = reply_id
+    response = TestClient(server.app).post("/api/chat", json=body)
     return [json.loads(line[len("data: "):]) for line in response.text.splitlines() if line.startswith("data: ")]
 
 
@@ -179,6 +185,15 @@ def test_a_hide_mode_event_gives_nothing(platform):
     assert chat() == [{"delta": "回覆"}, {"done": True}]
 
 
+def test_an_event_with_an_unknown_mode_gives_nothing(platform):
+    platform.lines = (event([{"text": "新模式的文字"}], partial=True, mode="debug", author="sub_agent")
+                      + event([{"text": "新模式", "thought": True}, {"functionCall": {"name": "x", "args": {}}}],
+                              mode="debug", author="sub_agent")
+                      + event([{"text": "回覆"}]))
+
+    assert chat() == [{"delta": "回覆"}, {"done": True}]
+
+
 # --- mock mode (MITAC_MOCK=1): the mock client gives the same kind of reply stream
 
 
@@ -198,6 +213,7 @@ def mock_platform(tmp_path, monkeypatch):
     server.STATE.client, server.STATE.chat_session = client, None
     yield client
     server.STATE.client, server.STATE.chat_session = None, None
+    server.STATE.reply, server.STATE.stopped_reply = None, None
 
 
 def test_a_mock_reply_gives_the_canned_reply_and_done(mock_platform, monkeypatch):
@@ -224,8 +240,6 @@ def test_a_mock_reply_thinks_uses_a_tool_and_then_replies(mock_platform, monkeyp
 
 
 def test_a_closed_mock_reply_ends_at_once_and_is_not_saved(mock_platform):
-    import threading
-    import time
     session = mock_platform.create_session(1, 11, "測試")
     stream = mock_platform.run_sse(1, 11, session, "你好")
     first = next(stream)
@@ -240,7 +254,7 @@ def test_a_closed_mock_reply_ends_at_once_and_is_not_saved(mock_platform):
     assert mock_platform.session_history(1, 11, session) == []
 
 
-# --- 停止: POST /api/chat/stop closes the reply stream of the current Remote Agent chat (ADR 0005)
+# --- 停止: POST /api/chat/stop with a reply_id closes the reply stream of that reply in the Session (ADR 0005)
 
 
 class BlockingResponse(FakeResponse):
@@ -261,16 +275,16 @@ class BlockingResponse(FakeResponse):
         self.closed_event.set()
 
 
-def chat_in_thread(message="你好", test=False):
+def chat_in_thread(message="你好", test=False, reply_id="r1"):
     """Start one chat message in a second thread. Return the thread and the list that gets the SSE messages."""
     messages = []
-    thread = threading.Thread(target=lambda: messages.extend(chat(message, test)), daemon=True)
+    thread = threading.Thread(target=lambda: messages.extend(chat(message, test, reply_id)), daemon=True)
     thread.start()
     return thread, messages
 
 
-def stop():
-    return TestClient(server.app).post("/api/chat/stop")
+def stop(reply_id="r1"):
+    return TestClient(server.app).post("/api/chat/stop", json={"reply_id": reply_id})
 
 
 def test_a_stop_ends_the_chat_stream_at_once_with_no_error_and_closes_the_platform_response(platform, monkeypatch):
@@ -290,6 +304,40 @@ def test_a_stop_ends_the_chat_stream_at_once_with_no_error_and_closes_the_platfo
 
 def test_a_stop_with_no_current_reply_answers_ok(platform):
     assert stop().status_code == 200
+
+
+def test_a_stop_while_the_session_is_made_ends_the_reply_before_the_platform_connection_opens(
+        platform, monkeypatch):
+    platform.lines = event([{"text": "不該出現"}])
+    server.STATE.chat_session = None   # the first message makes a new Session
+    making, release = threading.Event(), threading.Event()
+
+    def slow_request(method, url, **kw):   # create_session waits until the stop came
+        platform.requests.append(f"{method} {url}")
+        making.set()
+        release.wait(5)
+        resp = FakeResponse([])
+        resp.json = lambda: {"id": "new-session"}
+        return resp
+
+    monkeypatch.setattr(mitac.requests, "request", slow_request)
+    thread, messages = chat_in_thread(reply_id="r1")
+    assert making.wait(5)
+
+    assert stop("r1").status_code == 200
+    release.set()
+    thread.join(5)
+
+    assert messages == []   # no text, no error and no done
+    assert not any(r.endswith("/run_sse") for r in platform.requests)
+
+
+def test_a_stop_for_an_earlier_reply_does_not_stop_the_next_reply(platform):
+    platform.lines = event([{"text": "好"}])
+    assert chat(reply_id="r1") == [{"delta": "好"}, {"done": True}]
+
+    assert stop("r1").status_code == 200   # it came after r1 ended
+    assert chat(reply_id="r2") == [{"delta": "好"}, {"done": True}]
 
 
 def test_a_stop_does_not_touch_a_running_settings_test(platform, monkeypatch):
@@ -325,7 +373,6 @@ def test_a_stop_in_the_middle_of_a_mock_reply_ends_it_at_once_with_no_error(mock
 def test_a_stop_ends_a_read_that_waits_on_a_real_socket():
     """The real requests library on a local socket: the platform sends one event, then waits.
     close() from another thread must end the read that already waits (Windows too)."""
-    import socket
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
