@@ -51,6 +51,7 @@ class State:
 
     client = None
     chat_session: str | None = None
+    reply = None   # the reply stream of the current Remote Agent chat. 停止 closes it. Not the settings test.
 
 
 STATE = State()
@@ -336,9 +337,12 @@ def stream_reply(client, space: int, app_id: int, session_id: str, text: str, th
     stream = None
     try:
         stream = client.run_sse(space, app_id, session_id, text)
+        if not throwaway:
+            STATE.reply = stream
         for item in stream:
             yield sse(item)
-        yield sse({"done": True})
+        if not stream.closed:   # after 停止: no error and no done (docs/adr/0005)
+            yield sse({"done": True})
     except AuthError as e:
         STATE.client, STATE.chat_session = None, None
         yield sse({"error": str(e), "code": "auth"})
@@ -348,6 +352,8 @@ def stream_reply(client, space: int, app_id: int, session_id: str, text: str, th
         yield sse({"error": str(e), "code": "agent"})
     finally:
         if stream is not None:
+            if STATE.reply is stream:
+                STATE.reply = None
             stream.close()   # 瀏覽器斷線時，也關掉和平台的連線
         if throwaway:
             try:
@@ -424,6 +430,16 @@ def chat(body: ChatBody):
     return StreamingResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test),
                              media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@app.post("/api/chat/stop")
+def chat_stop():
+    """停止 (docs/adr/0005): close the connection of the current reply. The platform may still finish it.
+    With no current reply, do nothing."""
+    stream = STATE.reply
+    if stream is not None:
+        stream.close()
+    return {"ok": True}
 
 
 # --- database: the stage's db.js calls this. All database rules are in shell/db.py (docs/adr/0004).

@@ -57,12 +57,14 @@ async function checkPlatform(force){
 }
 
 // POST a JSON body and read the "data: {...}" SSE reply. Calls onEvent(obj) for each event.
-async function streamChat(body, onEvent){
+// signal (optional): an AbortSignal. An abort (停止) is a normal end: no error event.
+async function streamChat(body, onEvent, signal){
   let res;
   try {
     res = await fetch("/api/chat", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify(body)});
+      body: JSON.stringify(body), signal});
   } catch(e){
+    if (e.name === "AbortError") return;
     onEvent({error: "連不到本機程式，請確認終端機裡的程式還在執行。", code: "network"});
     return;
   }
@@ -76,7 +78,11 @@ async function streamChat(body, onEvent){
   while (true){
     let step;
     try { step = await pieces.read(); }   // only the read can fail as a network error
-    catch(e){ onEvent({error: "串流中斷：" + e, code: "network"}); return; }
+    catch(e){
+      if (e.name !== "AbortError") onEvent({error: "串流中斷：" + e, code: "network"});
+      return;
+    }
+    if (signal && signal.aborted) return;   // 停止: drop the pieces that already came
     if (step.done) break;
     const events = (pending + step.value).replace(/\r\n/g, "\n").split("\n\n");
     pending = events.pop();

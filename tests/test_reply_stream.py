@@ -6,6 +6,8 @@ camelCase, content.parts, partial, thought: true, and the event: line with the d
 """
 
 import json
+import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -236,3 +238,121 @@ def test_a_closed_mock_reply_ends_at_once_and_is_not_saved(mock_platform):
     assert time.monotonic() - started < 1
     assert len(rest) < 5
     assert mock_platform.session_history(1, 11, session) == []
+
+
+# --- 停止: POST /api/chat/stop closes the reply stream of the current Remote Agent chat (ADR 0005)
+
+
+class BlockingResponse(FakeResponse):
+    """A run_sse response that gives its lines, then waits until it is closed, as a slow agent does."""
+
+    def __init__(self, lines):
+        super().__init__(lines)
+        self.waiting, self.closed_event = threading.Event(), threading.Event()
+
+    def iter_lines(self, decode_unicode=False):
+        yield from self.lines
+        self.waiting.set()
+        self.closed_event.wait(10)
+        raise mitac.requests.ConnectionError("the connection was closed")
+
+    def close(self):
+        super().close()
+        self.closed_event.set()
+
+
+def chat_in_thread(message="你好", test=False):
+    """Start one chat message in a second thread. Return the thread and the list that gets the SSE messages."""
+    messages = []
+    thread = threading.Thread(target=lambda: messages.extend(chat(message, test)), daemon=True)
+    thread.start()
+    return thread, messages
+
+
+def stop():
+    return TestClient(server.app).post("/api/chat/stop")
+
+
+def test_a_stop_ends_the_chat_stream_at_once_with_no_error_and_closes_the_platform_response(platform, monkeypatch):
+    response = BlockingResponse(event([{"text": "一半"}], partial=True))
+    monkeypatch.setattr(mitac.requests, "post", lambda url, **kw: response)
+    thread, messages = chat_in_thread()
+    assert response.waiting.wait(5)
+
+    started = time.monotonic()
+    assert stop().status_code == 200
+    thread.join(5)
+
+    assert time.monotonic() - started < 1
+    assert messages == [{"delta": "一半"}]   # no error and no done
+    assert response.closed
+
+
+def test_a_stop_with_no_current_reply_answers_ok(platform):
+    assert stop().status_code == 200
+
+
+def test_a_stop_does_not_touch_a_running_settings_test(platform, monkeypatch):
+    response = BlockingResponse(event([{"text": "測試"}], partial=True))
+    monkeypatch.setattr(mitac.requests, "post", lambda url, **kw: response)
+    thread, messages = chat_in_thread("測試一下", test=True)
+    assert response.waiting.wait(5)
+
+    assert stop().status_code == 200
+    thread.join(0.3)
+
+    assert thread.is_alive() and not response.closed
+    response.close()   # end the settings test
+    thread.join(5)
+
+
+def test_a_stop_in_the_middle_of_a_mock_reply_ends_it_at_once_with_no_error(mock_platform):
+    thread, messages = chat_in_thread("你好")
+    deadline = time.monotonic() + 5
+    while not messages and server.STATE.reply is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.1)
+
+    started = time.monotonic()
+    assert stop().status_code == 200
+    thread.join(5)
+
+    assert time.monotonic() - started < 1
+    assert not thread.is_alive()
+    assert all("error" not in m and "done" not in m for m in messages)
+
+
+def test_a_stop_ends_a_read_that_waits_on_a_real_socket():
+    """The real requests library on a local socket: the platform sends one event, then waits.
+    close() from another thread must end the read that already waits (Windows too)."""
+    import socket
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    peers = []
+
+    def platform_server():
+        conn, _ = listener.accept()
+        peers.append(conn)
+        conn.recv(65536)
+        body = "".join(line + "\n" for line in event([{"text": "一半"}], partial=True)).encode()
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+                     + f"{len(body):x}\r\n".encode() + body + b"\r\n")   # then wait, and never end
+
+    threading.Thread(target=platform_server, daemon=True).start()
+    client = mitac.MitacClient(f"http://127.0.0.1:{listener.getsockname()[1]}")
+    client.token, client.user_id = "token", "7"
+    stream = client.run_sse(2, 74, "s1", "你好")
+    try:
+        assert next(stream) == {"delta": "一半"}
+        threading.Timer(0.2, stream.close).start()
+        started = time.monotonic()
+        rest = list(stream)
+
+        assert time.monotonic() - started < 1
+        assert rest == []
+    finally:
+        stream.close()
+        for conn in peers:
+            conn.close()
+        listener.close()

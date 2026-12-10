@@ -7,10 +7,12 @@
 //   - the re-login card: after a restart only the password is gone, so the student
 //     types it here instead of going through the settings again.
 
-const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, activity, error, code}
+const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, activity, stopped, error, code}
                   // activity: the newest agent 動態 of a pending reply ({activity, tool}), or null.
                   // It is only on the screen: it is not saved, and it goes away when the reply ends.
+                  // stopped: the student clicked 停止. "（已停止）" is only on the screen (docs/adr/0005).
 let SENDING = false;
+let STOP = null;          // while SENDING: {abort: AbortController, request: the POST /api/chat/stop or null}
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
 let CURRENT = null;       // the open Session id; null = no Session yet: the next message makes one
 let SETTINGS_OPEN = false;
@@ -109,6 +111,7 @@ function renderChatLog(){
     if (m.error) return `<div class="card error">${m.text ? `<div class="r">${esc(m.text)}</div><hr style="border:none;border-top:1px solid var(--line2);margin:8px 0">` : ""}
       <div class="r">${esc(m.error)}</div>${errorHint(m.code)}</div>`;
     if (m.pending && !m.text) return `<div class="card"><div class="meta activity">${activityText(m)}</div></div>`;
+    if (m.stopped) return `<div class="card">${m.text ? `<div class="r">${esc(m.text)}</div>` : ""}<div class="meta stopped">（已停止）</div></div>`;
     const line = m.pending && m.activity ? `<div class="meta activity">${activityText(m)}</div>` : "";
     return `<div class="card"><div class="r">${esc(m.text)}${m.pending && !m.activity ? '<span class="caret"></span>' : ""}</div>${line}</div>`;
   }).join("");
@@ -125,23 +128,27 @@ async function sendChat(){
   const text = input.value.trim();
   if (!text || busy()) return;
   input.value = "";
-  SENDING = true; btn.disabled = true; syncSessions();
-  CHAT.push({role: "user", text});
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
+  const stop = {abort: new AbortController(), request: null, reply};
+  SENDING = true; STOP = stop; syncSessions();   // the send button is now "■ 停止"
+  CHAT.push({role: "user", text});
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
   await streamChat({message: text}, ev => {
+    if (reply.stopped) return;
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
     if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool};
     if (ev.error){ reply.error = ev.error; reply.code = ev.code; }
     syncChatLog();
-  });
+  }, stop.abort.signal);
   clearInterval(ticker);
   reply.pending = false; reply.activity = null;
-  if (!reply.text && !reply.error) reply.error = "agent 沒有回覆文字。";
+  if (!reply.text && !reply.error && !reply.stopped) reply.error = "agent 沒有回覆文字。";
   syncChatLog();
-  SENDING = false; btn.disabled = false;
+  // After 停止, wait for the backend to close the reply. Then a quick next message cannot be stopped by mistake.
+  if (stop.request) await stop.request;
+  SENDING = false; STOP = null; btn.disabled = false;
   if (PENDING_LOAD !== null){            // a login or an App change came during the reply
     const openNewest = PENDING_LOAD; PENDING_LOAD = null;
     await loadSessions(openNewest);
@@ -152,6 +159,16 @@ async function sendChat(){
   if (reply.code === "auth") await loadStatus();   // shows the re-login card
   else if (!reply.error && connState() !== "ok") checkPlatform(true);   // the agent answered: the chip can say 已連線
   else if (reply.code === "network") checkPlatform(true);   // the chip shows if the platform is gone
+}
+
+// 停止 (docs/adr/0005): stop the screen at once, then tell the backend to close the connection.
+function stopChat(){
+  if (!STOP || STOP.request) return;
+  STOP.abort.abort();   // first the browser's own fetch: the screen stops at once
+  STOP.reply.stopped = true;
+  syncChatLog();
+  STOP.request = postJSON("/api/chat/stop");
+  syncSessions();
 }
 
 // ---------- 對話清單
@@ -171,7 +188,10 @@ function syncSessions(){
   pick.innerHTML = opts.join("");
   pick.value = CURRENT || "";
   pick.disabled = busy() || !isConfigured();
-  document.getElementById("dsend").disabled = busy();
+  const send = document.getElementById("dsend");   // while the agent replies, it is the 停止 button
+  send.disabled = LOADING || (SENDING && !!STOP && !!STOP.request);
+  send.textContent = SENDING ? "■ 停止" : "送出";
+  send.classList.toggle("stop", SENDING);
   document.getElementById("newchat").disabled = busy() || !CURRENT;
   const del = document.getElementById("delchat");
   del.disabled = busy() || !CURRENT;
@@ -269,10 +289,11 @@ function setDockClosed(v){
 }
 
 function wireDock(){
-  document.getElementById("dsend").onclick = sendChat;
-  // Enter sends; an Enter that only confirms an IME word (注音、倉頡) does not
+  document.getElementById("dsend").onclick = () => SENDING ? stopChat() : sendChat();
+  // Enter sends; an Enter that only confirms an IME word (注音、倉頡) does not.
+  // While the agent replies, Enter does nothing: the student can type the next message, but not send it.
   document.getElementById("dmsg").onkeydown = ev => {
-    if (ev.key === "Enter" && !ev.isComposing) sendChat();
+    if (ev.key === "Enter" && !ev.isComposing && !SENDING) sendChat();
   };
   document.getElementById("newchat").onclick = newChat;
   document.getElementById("delchat").onclick = deleteChat;

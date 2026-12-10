@@ -28,6 +28,7 @@ token 只放在記憶體，不寫檔。
 from __future__ import annotations
 
 import json
+import socket
 import uuid
 from typing import Callable, Iterator
 
@@ -357,6 +358,7 @@ class MitacClient:
 
         def close() -> None:
             for resp in responses:
+                shutdown_socket(resp)   # first: on Windows resp.close() alone waits for the read
                 resp.close()
 
         def items() -> Iterator[dict]:
@@ -384,6 +386,26 @@ class MitacClient:
 
         stream = ReplyStream(items(), close)
         return stream
+
+
+def shutdown_socket(resp) -> None:
+    """End a read that already waits on this response, also from another thread.
+
+    On Windows, resp.close() from another thread waits until that read ends, and shutdown()
+    does not wake the read either. Closing the OS socket does. On Linux, shutdown() wakes it (VC-106).
+    So do both. detach() first, so that Python does not close the same socket number again later.
+    Do nothing if the response has no open socket, for example a fake response in a test."""
+    sock = getattr(getattr(getattr(resp, "raw", None), "connection", None), "sock", None)
+    if sock is None or sock.fileno() == -1:
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass   # the other side already closed it
+    try:
+        socket.close(sock.detach())
+    except OSError:
+        pass
 
 
 def reply_items(lines: Iterator[str]) -> Iterator[dict]:
