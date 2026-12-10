@@ -7,7 +7,9 @@
 //   - the re-login card: after a restart only the password is gone, so the student
 //     types it here instead of going through the settings again.
 
-const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, error, code}
+const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, activity, error, code}
+                  // activity: the newest agent 動態 of a pending reply ({activity, tool}), or null.
+                  // It is only on the screen: it is not saved, and it goes away when the reply ends.
 let SENDING = false;
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
 let CURRENT = null;       // the open Session id; null = no Session yet: the next message makes one
@@ -93,6 +95,12 @@ function errorHint(code){
   return "";
 }
 
+// The agent 動態 line of a pending reply. Before any text, "思考中…" also counts the seconds.
+function activityText(m){
+  if (m.activity && m.activity.activity === "tool") return `使用工具：${esc(m.activity.tool || "")}`;
+  return m.text ? "思考中&hellip;" : `思考中&hellip; ${Math.round((Date.now() - m.started) / 1000)}s`;
+}
+
 function renderChatLog(){
   if (!CHAT.length)
     return `<div class="empty">在這裡和你在 Agent Builder 做的 agent 對話。它改了 <code>stage/</code> 裡的檔案，中間的舞台會自動更新。</div>`;
@@ -100,8 +108,9 @@ function renderChatLog(){
     if (m.role === "user") return `<div class="bubble">${esc(m.text)}</div>`;
     if (m.error) return `<div class="card error">${m.text ? `<div class="r">${esc(m.text)}</div><hr style="border:none;border-top:1px solid var(--line2);margin:8px 0">` : ""}
       <div class="r">${esc(m.error)}</div>${errorHint(m.code)}</div>`;
-    if (m.pending && !m.text) return `<div class="card"><div class="meta">等待回覆&hellip; ${Math.round((Date.now() - m.started) / 1000)}s</div></div>`;
-    return `<div class="card"><div class="r">${esc(m.text)}${m.pending ? '<span class="caret"></span>' : ""}</div></div>`;
+    if (m.pending && !m.text) return `<div class="card"><div class="meta activity">${activityText(m)}</div></div>`;
+    const line = m.pending && m.activity ? `<div class="meta activity">${activityText(m)}</div>` : "";
+    return `<div class="card"><div class="r">${esc(m.text)}${m.pending && !m.activity ? '<span class="caret"></span>' : ""}</div>${line}</div>`;
   }).join("");
 }
 
@@ -123,12 +132,13 @@ async function sendChat(){
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
   await streamChat({message: text}, ev => {
-    if (ev.delta) reply.text += ev.delta;
+    if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
+    if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool};
     if (ev.error){ reply.error = ev.error; reply.code = ev.code; }
     syncChatLog();
   });
   clearInterval(ticker);
-  reply.pending = false;
+  reply.pending = false; reply.activity = null;
   if (!reply.text && !reply.error) reply.error = "agent 沒有回覆文字。";
   syncChatLog();
   SENDING = false; btn.disabled = false;

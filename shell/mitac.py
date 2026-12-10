@@ -387,15 +387,20 @@ class MitacClient:
 
 
 def reply_items(lines: Iterator[str]) -> Iterator[dict]:
-    """把 run_sse 的 SSE 行變成回覆的項目：{"delta": "<文字>"}。
+    """把 run_sse 的 SSE 行變成回覆的項目：{"delta": "<文字>"}，或 agent 動態
+    {"activity": "thinking"} / {"activity": "tool", "tool": "<functionCall.name>"}。
 
-    規則（同 mitac_minimal_chat.py）：
-    - 只看 event: display 的事件（thinking / hide 跳過）。
-    - streaming 時只送 partial 增量；已送過增量，就跳過最後的完整事件。
-    - 跳過 thought part。
+    規則（VC-103）：
+    - event: display：text → delta；thought → thinking；functionCall → tool；functionResponse → thinking。
+    - event: thinking：每個 part 都只給 agent 動態，text 不會變成 delta。
+    - event: hide：什麼都不給。
+    - streaming 時 partial 事件一段一段送文字和 thought，最後的完整事件會重複它們。
+      同一個 author 送過 partial 之後，跳過它完整事件的 text 和 thought，但照樣處理 functionCall 和 functionResponse。
+    - 和上一個一樣的 agent 動態不再送。
     - 事件裡有 error 就丟 MitacError。
     """
-    sent_partial = False
+    sent_partial: set[str] = set()   # authors that sent partial events
+    last_activity: dict | None = None
     display_mode = "display"
     for line in lines:
         if not line:
@@ -412,14 +417,35 @@ def reply_items(lines: Iterator[str]) -> Iterator[dict]:
             continue
         if "error" in event:
             raise MitacError(f"Agent 回報錯誤：{event['error']}（{event.get('error_type')}）")
-        if display_mode != "display":
+        if display_mode == "hide":
             continue
         is_partial = bool(event.get("partial"))
-        if not is_partial and sent_partial:
-            continue  # 完整事件會重複整段文字
+        author = event.get("author") or ""
         for part in (event.get("content") or {}).get("parts") or []:
-            if part.get("thought"):
+            item = _part_item(part, display_mode, skip_text=not is_partial and author in sent_partial)
+            if item is None:
                 continue
-            if part.get("text"):
-                yield {"delta": part["text"]}
-                sent_partial = sent_partial or is_partial
+            if is_partial:
+                sent_partial.add(author)
+            if "activity" in item:
+                if item == last_activity:
+                    continue
+                last_activity = item
+            else:
+                last_activity = None   # 文字之後，下一個 agent 動態要再顯示
+            yield item
+
+
+def _part_item(part: dict, display_mode: str, skip_text: bool) -> dict | None:
+    """One part of a platform event as one reply item, or None."""
+    if part.get("functionCall"):
+        return {"activity": "tool", "tool": part["functionCall"].get("name") or ""}
+    if part.get("functionResponse"):
+        return {"activity": "thinking"}
+    if skip_text:
+        return None   # 完整事件重複 partial 送過的 text 和 thought
+    if part.get("thought"):
+        return {"activity": "thinking"}
+    if part.get("text"):
+        return {"activity": "thinking"} if display_mode == "thinking" else {"delta": part["text"]}
+    return None
