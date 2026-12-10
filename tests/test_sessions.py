@@ -66,7 +66,7 @@ def test_the_note_in_front_of_the_student_text_is_not_shown():
 
 
 def test_a_student_text_that_quotes_part_of_the_note_stays_as_it_is():
-    quote = "（系統提示：使用者停止了上面還沒有回答的問題\n\n這是什麼意思？"
+    quote = "（系統提示：使用者按了停止，中斷了上面所有還沒有回答完的問題\n\n這是什麼意思？"
     assert chat_history([user(quote), END]) == [{"role": "user", "text": quote}]
 
 
