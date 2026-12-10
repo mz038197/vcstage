@@ -17,6 +17,10 @@ _Avoid_: log, transcript, events
 One short line that tells what the Remote Agent does now while it replies, such as 思考中 or 使用工具. It is never the agent's full thinking text, and it is not part of the 對話記錄.
 _Avoid_: 思考過程, thinking, log
 
+**停止** (stop):
+The student ends a reply on the screen before the reply is done. The student's message stays in the Session, and the agent does not see the reply as an answer.
+_Avoid_: 取消, cancel, 中斷
+
 **對話清單** (Session list):
 All Sessions of the student in the selected App, newest first.
 _Avoid_: history list, 歷史紀錄

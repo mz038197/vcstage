@@ -3,7 +3,7 @@
 The event shapes below are copied from a real Session (App 74, 2026-12-07), with shorter texts.
 """
 
-from shell.mitac import chat_history, session_list
+from shell.mitac import AFTER_STOP_NOTE, AFTER_STOP_PREFIX, chat_history, session_list
 
 
 def user(text):
@@ -49,6 +49,25 @@ def test_agent_texts_of_one_reply_become_one_message():
 
 def test_an_empty_session_has_no_messages():
     assert chat_history([]) == []
+
+
+def test_the_note_in_the_old_two_part_format_is_not_shown():
+    note_turn = {"author": "user",
+                 "content": {"role": "user", "parts": [{"text": AFTER_STOP_NOTE}, {"text": "暗號是什麼"}]}}
+    assert chat_history([note_turn, agent({"text": "暗號是 42。"}), END]) == [
+        {"role": "user", "text": "暗號是什麼"},
+        {"role": "agent", "text": "暗號是 42。"},
+    ]
+
+
+def test_the_note_in_front_of_the_student_text_is_not_shown():
+    events = [user(AFTER_STOP_PREFIX + "繼續"), agent({"text": "好的。"}), END]
+    assert chat_history(events)[0] == {"role": "user", "text": "繼續"}
+
+
+def test_a_student_text_that_quotes_part_of_the_note_stays_as_it_is():
+    quote = "（系統提示：使用者按了停止，中斷了上面所有還沒有回答完的問題\n\n這是什麼意思？"
+    assert chat_history([user(quote), END]) == [{"role": "user", "text": quote}]
 
 
 def test_the_session_list_is_newest_first_with_short_fields():

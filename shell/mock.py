@@ -13,7 +13,8 @@ from datetime import datetime
 from typing import Iterator
 
 from shell import db
-from shell.mitac import AUTH_KINDS, ReplyStream, chat_history, delta_item, session_list, thinking_item, tool_item
+from shell.mitac import (AUTH_KINDS, ReplyStream, chat_history, delta_item, message_parts, session_list,
+                         thinking_item, tool_item)
 
 STEP_SECONDS = 0.05   # 模擬回覆每一段之間的等待
 THINK_STEPS = 20      # 每個 agent 動態停留幾段（20 x 0.05 = 1 秒）
@@ -85,11 +86,12 @@ class MockClient:
     def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
         self.sessions.pop(session_id, None)
 
-    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> ReplyStream:
+    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str,
+                after_stop: bool = False) -> ReplyStream:
         stopped = threading.Event()   # close() sets it, so a wait ends at once
-        return ReplyStream(self._reply(session_id, text, stopped), stopped.set)
+        return ReplyStream(self._reply(session_id, text, stopped, after_stop), stopped.set)
 
-    def _reply(self, session_id: str, text: str, stopped: threading.Event) -> Iterator[dict]:
+    def _reply(self, session_id: str, text: str, stopped: threading.Event, after_stop: bool) -> Iterator[dict]:
         # agent 動態：先思考，再用一個假工具，再思考，然後才回覆文字
         yield thinking_item()
         if stopped.wait(STEP_SECONDS * THINK_STEPS):
@@ -107,7 +109,8 @@ class MockClient:
             yield delta_item(CANNED_REPLY[i:i + 3])
         s = self.sessions.get(session_id)
         if s is not None:
-            s["events"] += [{"author": "user", "content": {"role": "user", "parts": [{"text": text}]}},
+            parts = message_parts(text, after_stop)   # 和平台一樣：存送出的 parts，含停止後的提示
+            s["events"] += [{"author": "user", "content": {"role": "user", "parts": parts}},
                             {"author": "mock_agent", "content": {"role": "model", "parts": [{"text": CANNED_REPLY}]}}]
             s["lastUpdateTime"] = time.time()
 

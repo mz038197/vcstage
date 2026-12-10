@@ -130,6 +130,14 @@ function newReplyId(){
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
+// after_stop (docs/adr/0005): the last turn was stopped, so the agent answers only the new message.
+// Stopped: the last agent reply has stopped, or the last message is a student message with no reply
+// (a stopped turn after a reopened Session or F5). A failed reply has an agent entry with error: not stopped.
+function lastTurnStopped(){
+  const last = CHAT[CHAT.length - 1];
+  return !!last && (last.role === "user" || !!last.stopped);
+}
+
 async function sendChat(){
   const input = document.getElementById("dmsg"), btn = document.getElementById("dsend");
   const text = input.value.trim();
@@ -137,12 +145,13 @@ async function sendChat(){
   input.value = "";
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
   const current = {id: newReplyId(), abort: new AbortController(), request: null, reply};
+  const afterStop = lastTurnStopped();
   SENDING = true; CURRENT_REPLY = current; syncSessions();   // the send button is now "■ 停止"
   CHAT.push({role: "user", text});
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
-  await streamChat({message: text, reply_id: current.id}, ev => {
+  await streamChat({message: text, reply_id: current.id, after_stop: afterStop}, ev => {
     if (reply.stopped) return;
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
     if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool};
