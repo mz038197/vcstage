@@ -333,9 +333,11 @@ def sse(obj: dict) -> str:
 def stream_reply(client, space: int, app_id: int, session_id: str, text: str, throwaway: bool = False):
     """throwaway: the Session of the settings test. Delete it after the reply,
     so it does not sit at the top of the 對話清單."""
+    stream = None
     try:
-        for delta in client.run_sse(space, app_id, session_id, text):
-            yield sse({"delta": delta})
+        stream = client.run_sse(space, app_id, session_id, text)
+        for item in stream:
+            yield sse(item)
         yield sse({"done": True})
     except AuthError as e:
         STATE.client, STATE.chat_session = None, None
@@ -345,6 +347,8 @@ def stream_reply(client, space: int, app_id: int, session_id: str, text: str, th
     except MitacError as e:
         yield sse({"error": str(e), "code": "agent"})
     finally:
+        if stream is not None:
+            stream.close()   # 瀏覽器斷線時，也關掉和平台的連線
         if throwaway:
             try:
                 client.delete_session(space, app_id, session_id)

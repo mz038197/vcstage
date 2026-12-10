@@ -6,13 +6,16 @@ MockClient 的方法和 mitac.MitacClient 一樣。
 
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from datetime import datetime
 from typing import Iterator
 
 from shell import db
-from shell.mitac import AUTH_KINDS, chat_history, session_list
+from shell.mitac import AUTH_KINDS, ReplyStream, chat_history, session_list
+
+STEP_SECONDS = 0.05   # 模擬回覆每一段之間的等待
 
 CANNED_REPLY = (
     "你好！我是你在 Agent Builder 上做的 agent（現在是模擬模式）。"
@@ -80,12 +83,17 @@ class MockClient:
     def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
         self.sessions.pop(session_id, None)
 
-    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> Iterator[str]:
+    def run_sse(self, space_id: int, app_id: int, session_id: str, text: str) -> ReplyStream:
+        stopped = threading.Event()   # close() sets it, so a wait ends at once
+        return ReplyStream(self._reply(session_id, text, stopped), stopped.set)
+
+    def _reply(self, session_id: str, text: str, stopped: threading.Event) -> Iterator[dict]:
         for i in range(0, len(CANNED_REPLY), 3):
             if i == 30:
                 add_note(text)  # 模擬 agent 用 uv run db 新增一筆 note
-            time.sleep(0.05)
-            yield CANNED_REPLY[i:i + 3]
+            if stopped.wait(STEP_SECONDS):
+                return   # 停止的回覆不存進 Session
+            yield {"delta": CANNED_REPLY[i:i + 3]}
         s = self.sessions.get(session_id)
         if s is not None:
             s["events"] += [{"author": "user", "content": {"role": "user", "parts": [{"text": text}]}},
