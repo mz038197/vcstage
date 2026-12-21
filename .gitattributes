@@ -2,4 +2,5 @@ AGENTS.md export-ignore
 docs/ export-ignore
 CLAUDE.md export-ignore
 GLOSSARY.md export-ignore
+tests/test_coding_agent_name.py export-ignore
 *.db binary
