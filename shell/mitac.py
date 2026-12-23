@@ -299,6 +299,7 @@ class MitacClient:
         self.base = base_url.rstrip("/")
         self.token: str | None = None
         self.user_id: str | None = None
+        self.unhealthy: set[tuple[int, int]] = set()   # (Space, agent)：最近一次健康檢查說不能聊天的
         self.other_sessions: set[str] = set()   # 清單裡別人的 Session：不顯示、不打開，也不刪除
         self.email: str | None = None   # 登入的 Email：從平台的錯誤文字裡拿掉它
 
@@ -465,8 +466,10 @@ class MitacClient:
             self._request("GET", f"/api/v1/spaces/{space_id}/agents/{agent_id}/health", step)
         except MitacError as e:
             if e.status == 400:
+                self.unhealthy.add((space_id, agent_id))
                 return False
             raise
+        self.unhealthy.discard((space_id, agent_id))
         return True
 
     def get_app(self, space_id: int, app_id: int, step: str = READ_BACK) -> dict:

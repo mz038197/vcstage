@@ -1,7 +1,6 @@
 // The window of one agent (VC-503). On the left: who it is, how it is, and which pages use it. On the right: what is in it.
 // plan.agent comes from shell/agent_details.py. Each button of it has the address of its own window, which opens in this
 // frame. Something that is not in the Space has no right side (agent.type is null).
-const AGENT_LIGHTS = {ok: ["good lit", "正常"], failed: ["red", "失敗"], not_ready: ["gray", "還沒好"]};
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
 WINDOWS.agent = {
@@ -12,6 +11,7 @@ WINDOWS.agent = {
 
   open(){
     const a = PLAN.agent, close = button("關閉", askClose);
+    tell("checked");   // the list in VCStage shows the same light
     show(a.name, [agentTexts(a), agentPages(a), ...(a.mine.length ? [el("div", {class: "mine"}, ...a.mine.map(one => agentButton(one)))] : [])], [close], {
       layout: (head, parts, foot) => {
         const left = el("div", {class: "scroll left"}, ...head, ...parts);

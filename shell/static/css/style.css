@@ -96,30 +96,12 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .note a{color:var(--accent);font-weight:600;text-underline-offset:2px}
 /* step 2: one row for each App; a chosen App shows the fields of its agent */
 .pick{display:flex;align-items:center;gap:8px;cursor:pointer;overflow-wrap:anywhere}
-/* step 2: the agents of this project */
-.sethead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;
+/* step 2: the title is a button that folds the list, and ＋ 建立 agent is next to it */
+.sethead{display:flex;align-items:center;justify-content:space-between;gap:10px;
          margin:14px 0 8px;padding-top:12px;border-top:1px solid var(--line)}
-.sethead h3{font-size:14px;font-weight:650;margin:0}
-.card .made{list-style:none;padding:0;margin:8px 0 0;border:1px solid var(--line);border-radius:8px}
-.made li{padding:9px 12px;border-top:1px solid var(--line)}
-.made li:first-child{border-top:none}
-.made .who{font-size:14px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
-.made button.who{font-family:inherit;line-height:inherit;text-align:left;background:none;border:0;padding:0;cursor:pointer}   /* it opens the window of the agent */
-.made button.who:hover{text-decoration:underline;text-underline-offset:3px}
-.made p{margin:2px 0 0;overflow-wrap:anywhere}
-.made .does{color:var(--ink)}
-.made .small{font-size:12px}
-.made .row{margin-top:7px;gap:8px}
-.badge{font-size:12px;font-weight:600;border-radius:99px;padding:1px 9px;white-space:nowrap;
-       color:var(--ink);background:var(--warn-soft);box-shadow:inset 0 0 0 1px var(--warn)}
-/* step 2: Space 裡其他的 */
-.no{font-size:12.5px;font-weight:400;color:var(--ink2)}
-.find{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:8px 12px;color:var(--ink);
-      font-size:13.5px;font-family:inherit}
-/* step 2: the two lists. Each title is a button that folds its list. agent-lists.js sets the height */
-.foldhead{display:flex;align-items:center;gap:8px;margin-top:10px}
-.foldhead .save{flex-shrink:0}
+.sethead .save{flex-shrink:0}
 .save[aria-disabled=true]{opacity:.4;cursor:default}
+.no{font-size:12.5px;font-weight:400;color:var(--ink2)}
 .fold{flex:1;min-width:0;margin:0;font-size:inherit}
 .fold button{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:left;font:inherit;color:var(--ink);cursor:pointer;
              background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:8px 10px}
@@ -127,29 +109,34 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .fold svg{width:14px;height:14px;flex-shrink:0;margin-top:4px;fill:none;stroke:var(--ink2);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .fold [aria-expanded=true] svg{transform:rotate(90deg)}
 .fold .line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;flex:1}
-.fold .name{font-size:13.5px;font-weight:600}
-.fold .badge{white-space:normal;overflow-wrap:anywhere}
-.foldbody{padding-top:8px}
-#space-search .find{margin-bottom:8px}
-#space-rows .about{margin-bottom:8px}
-#space-rows .about .row{margin-top:8px}
+.fold .name{font-size:14px;font-weight:650}
+.foldbody[hidden]{display:none}
+.find{width:100%;background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:8px 12px;color:var(--ink);
+      font-size:13.5px;font-family:inherit}
 .find:focus{outline:2px solid var(--accent);border-color:var(--accent)}
+#agents-search .find{margin-bottom:8px}
+/* one row for each agent: the height and the light of a row of step 3, the pages, and one button. agent-list.js */
 .box{border:1px solid var(--line);border-radius:8px}
-.card .box .made{border:0;margin:0}
-.box.scrolls{overflow-y:auto;border-color:var(--line2);scroll-padding:12px 0}
-.box.scrolls,.box.scrolls:hover{scrollbar-color:var(--ink2) var(--line)}   /* it always shows */
 .settingspane,.box{overflow-anchor:none}   /* keepPlace() does this */
+#agent-box{max-height:min(290px,40vh);overflow-y:auto;scroll-padding:4px}
+.box.scrolls{border-color:var(--line2)}
+.box.scrolls,.box.scrolls:hover{scrollbar-color:var(--ink2) var(--line)}   /* it always shows */
 .box.scrolls:focus-visible,.fold button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.made li.needed{outline:2px solid var(--accent);outline-offset:-2px;border-radius:8px}
-.badge.bad{background:var(--bad-soft);box-shadow:inset 0 0 0 1px var(--bad)}
-.badge.quiet{background:var(--line);box-shadow:none}
-.badge.need{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
-.made li[hidden],.box[hidden],.foldbody[hidden]{display:none}
+.card .agents{list-style:none;padding:0;margin:0}
+.agents li{display:grid;grid-template-columns:20px minmax(0,1fr) auto 58px;align-items:center;gap:8px;height:38px;padding:0 10px;
+           border-top:1px solid var(--line)}
+.agents li:first-child{border-top:none}
+.agents .who{justify-self:start;max-width:100%;font:inherit;font-size:13.5px;font-weight:600;color:var(--ink);background:none;border:0;
+  border-radius:3px;padding:2px 0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;
+  text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
+.agents .who:hover{color:var(--accent);text-decoration-color:var(--accent)}
+.agents .do{width:58px;padding:3px 0;text-align:center;white-space:nowrap}
+.agents .no{white-space:nowrap;font-variant-numeric:tabular-nums}
+.agents .light.off i{display:none}   /* nobody knows the state. The text says so */
 .say-this{margin-top:6px;padding:8px 11px;border:1px solid var(--line2);border-radius:7px;background:var(--bg);
           color:var(--ink);overflow-wrap:anywhere;user-select:all}
 .card .nobody{padding:12px;border:1px dashed var(--line2);border-radius:8px}
-/* the pages of each agent, and the lines under the list */
-.made .sub{font-size:12px;font-weight:600;margin:0 0 4px}
+/* the lines under the list */
 .morepages{border:0;background:none;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer}
 .asks{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;padding:7px 12px;
       border:1px solid var(--line);border-radius:8px;background:var(--bg)}
@@ -167,7 +154,7 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .choose .pick{padding:8px 12px;align-items:flex-start}
 .choose .pick small{display:block;color:var(--ink2);font-size:12px}
 .choose .row{justify-content:flex-end;margin-top:14px}
-.card.locked :is(.nologin,.box){pointer-events:auto}   /* 先登入, 複製給 Coding Agent and the list: to look at it */
+.card.locked :is(.nologin,.box){pointer-events:auto}   /* the list: to look at it */
 .save.ghost.talk{color:var(--accent);border-color:var(--accent)}
 /* the 確認視窗 lies on all of VCStage. Its page draws the dark background */
 #agent-window{position:fixed;inset:0;width:100%;height:100%;border:0;background:transparent;z-index:40}

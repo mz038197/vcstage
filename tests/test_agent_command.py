@@ -489,7 +489,7 @@ def test_list_also_makes_the_list_of_the_student_new(student, platform, teacher)
 
     def names(check=""):
         answer = this_computer().get("/api/project-agents" + check).json()
-        return [one["name"] for one in answer["space"]["agents"]]
+        return [one["name"] for one in answer["agents"] if one["in_space"]]
     assert names("/check") == ["quiz_teacher"]
     platform.agents[89] = {**teacher, "id": 89, "name": "new_one"}
     assert "new_one" not in names("/check")   # VCStage keeps the answers for 60 seconds

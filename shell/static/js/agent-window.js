@@ -132,6 +132,8 @@ window.addEventListener("message", event => {
     }
   }
   if (event.data === "agent-window:done") agentsChanged();
+  // The window looked at the health of its agent. VCStage knows the result, so the row, its button and the title follow.
+  if (event.data === "agent-window:checked" && SETTINGS_OPEN) loadProjectAgents();
   if (event.data === "agent-window:close") closeAgentWindow();
   if (event.data === "agent-window:chat"){ closeAgentWindow(); chatWithMadeAgent(); }
 });

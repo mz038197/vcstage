@@ -2,7 +2,9 @@
 // The text is the aria-label of the light, so a screen reader reads the same words.
 
 // id: the light keeps it in a new render, so the keyboard stays on the light of the same tool (keepFocus).
-const light = (id, look, say) => `<span class="light ${look}" id="light-${id}" role="img" tabindex="0" aria-label="${esc(say)}"><i></i></span>`;
+// isStop: Tab goes to the light. In the list of step 2 it goes only to the name, and the name shows the text too.
+const light = (id, look, say, isStop = true) =>
+  `<span class="light ${look}" id="light-${id}" role="img"${isStop ? ` tabindex="0"` : ""} aria-label="${esc(say)}"><i></i></span>`;
 
 // Each animation counts from the same moment. So all lights breathe together, and a new render does not start them again.
 function breatheTogether(){
@@ -12,10 +14,11 @@ function breatheTogether(){
 // at: what the mouse or the keyboard is on. The text opens at the left, over the stage, so it covers no row and no button.
 // A name that is too long for its row is in the text too.
 function showTip(at){
-  const tip = document.getElementById("tip"), row = at?.closest?.(".authlist li");
-  const lamp = row?.querySelector(".light"), name = row?.querySelector(".authname");
+  const tip = document.getElementById("tip"), row = at?.closest?.(".authlist li, .agents li");
+  const lamp = row?.querySelector(".light"), name = row?.querySelector(".authname, .who");
   const isCut = !!name && name.scrollWidth > name.clientWidth;
-  tip.hidden = !row || !(lamp.contains(at) || (isCut && at === name));
+  const onName = !!name && (name.matches(".who") ? name.contains(at) : isCut && at === name);
+  tip.hidden = !row || !(lamp.contains(at) || onName);
   if (tip.hidden) return false;
   tip.textContent = lamp.getAttribute("aria-label") + (isCut ? `\n${name.textContent}` : "");
   const box = lamp.getBoundingClientRect();
@@ -26,10 +29,10 @@ function showTip(at){
 const hideTip = () => { document.getElementById("tip").hidden = true; };
 
 function wireLights(){
-  // The light with the keyboard, when the student can see it: a scroll can move it out of the 連線設定.
+  // The light or the name with the keyboard, when the student can see it: a scroll can move it out of the 連線設定.
   const withKeyboard = () => {
     const at = document.activeElement;
-    if (!at?.matches(".light:focus-visible")) return null;
+    if (!at?.matches(".light:focus-visible, .agents .who:focus-visible")) return null;
     const box = at.getBoundingClientRect();
     return at.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) ? at : null;
   };

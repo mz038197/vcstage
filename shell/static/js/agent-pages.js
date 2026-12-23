@@ -1,5 +1,5 @@
-// Which pages use each agent (docs/design/make-agent.md, sections 10.1 to 10.3): the lines in the rows of
-// project-agents.js, the lines under that list, and the window of 改問別人. The backend reads the pages.
+// The pages that do not say which agent they ask (docs/design/make-agent.md, sections 10.1 to 10.3): the lines under the list
+// of step 2, and the window of 改問別人. The backend reads the pages.
 // The titles and the names come from files of other people: esc() them.
 
 const PAGES_SHOWN = 3;
@@ -15,20 +15,8 @@ function pageTitles(pages, key){
 
 function togglePages(key){
   PAGES_OPEN[key] = !PAGES_OPEN[key];
-  delete HEIGHTS.made;
   renderProjectAgents();
   [...document.querySelectorAll("#project-agents .morepages")].find(button => button.dataset.pages === key)?.focus();
-}
-
-// The lines in the row of one agent.
-function pagesOfAgent(a){
-  const line = (start, pages, kind) =>
-    pages.length ? [`${start(pages.length)}：${pageTitles(pages, `${kind}:${a.file || ""}:${a.name}`)}`] : [];
-  return [...line(n => `用在 ${n} 頁`, a.pages, "sure"),
-          ...line(n => `用在 ${n} 頁（沒有寫名字）`, a.unnamed_pages, "unnamed"),
-          ...line(n => `可能用在 ${n} 頁`, a.maybe_pages, "maybe"),
-          ...a.unloaded_files.map(file => `${esc(file)} 寫了它的名字，但是沒有網頁載入它。`)]
-    .map(html => `<p class="small">${html}</p>`).join("");
 }
 
 // The lines under the list. ready: the student is logged in.

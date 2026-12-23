@@ -1,4 +1,4 @@
-"""The window of one agent on the screen (VC-504), and the names of step 2 that open it. agent_page.js has the tests. They run
+"""The window of one agent on the screen (VC-504). agent_page.js has the tests. They run
 the scripts of shell/static in Node, as test_auth_page.py does for step 3. The light is CSS, so its rules are read here.
 """
 

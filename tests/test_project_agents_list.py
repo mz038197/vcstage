@@ -70,7 +70,7 @@ def listed(check=False):
 
 
 def only(check=False):
-    [agent] = listed(check)["agents"]
+    [agent] = [row for row in listed(check)["agents"] if not row["in_space"]]
     return agent
 
 
@@ -78,7 +78,7 @@ def only(check=False):
 
 
 def test_a_new_project_has_an_empty_list(project):
-    assert listed() == listed(check=True) == {"agents": [], "note": None, "details": None, "space": None, "error": None,
+    assert listed() == listed(check=True) == {"agents": [], "note": None, "details": None, "limits": [], "error": None,
                                              "pages": {"unnamed": None, "unclear": None, "unreadable": []}, "needed": None, "request": None,
                                              "no_answer": False,
                                              "window": {"url": None, "problem": "「建立 agent」的視窗沒有啟動。", "made": None}}
@@ -154,7 +154,7 @@ def test_a_record_that_git_took_away_is_still_known_on_this_computer(project):
 def test_a_connected_agent_can_only_be_used(project):
     project.list({"name": "出題老師", "purpose": "出選擇題", "app_id": 81, "app_name": "quiz_teacher"},
                  {"name": "空的", "purpose": "", "app_id": None, "app_name": ""})
-    empty, teacher = listed()["agents"]   # a problem comes first
+    empty, teacher = listed()["agents"]
     assert (teacher["file"], teacher["state"], teacher["can_chat"]) == (None, "ready", True)
     assert (empty["state"], empty["can_chat"]) == ("not_chosen", False)
 
@@ -244,7 +244,7 @@ def test_no_answer_never_means_that_an_agent_is_gone(project):
     project.make()
     project.platform.failures["GET", "/apps"] = (500, {})
     answer = listed(check=True)
-    assert (answer["agents"], "連不到平台" in answer["note"]) == (listed()["agents"], True)
+    assert (answer["agents"], answer["note"]) == (listed()["agents"], "現在讀不到。")
 
     project.platform.failures = {("GET", "/agents/104"): (500, {})}
     agent = only(check=True)
@@ -308,6 +308,6 @@ def test_an_old_login_ends(project):
 def test_the_page_can_get_each_script_that_it_names():
     client = this_computer()
     names = re.findall(r'<script src="([^"]+)"', client.get("/").text)
-    assert {"/static/js/space-agents.js", "/static/js/project-agents.js", "/static/js/agent-pages.js"} <= set(names)
+    assert {"/static/js/agent-list.js", "/static/js/project-agents.js", "/static/js/agent-pages.js"} <= set(names)
     for name in names:
         assert client.get(name).status_code == 200, name

@@ -1,5 +1,5 @@
-"""Space 裡其他的: the agents of the Space that this project does not use (docs/design/make-agent.md, sections 3.2,
-11.2, 11.2.2 and 11.7)."""
+"""The agents of the Space that this project does not have: their rows in the list of step 2, how often VCStage asks the
+platform, and 和它聊 (docs/adr/0013). test_one_agent_list.py tests the order and the lights."""
 
 import json
 
@@ -34,12 +34,9 @@ def check(query=""):
     return answer.json()
 
 
-def block(query=""):
-    return check(query)["space"]
-
-
 def rows(query=""):
-    return block(query)["agents"]
+    """Only the agents that the project has no name for."""
+    return [row for row in check(query)["agents"] if row["in_space"]]
 
 
 def only():
@@ -75,11 +72,13 @@ def partner():
 
 
 def test_each_agent_has_its_name_its_number_and_its_purpose(space):
+    space.make()
     add(space, 88)
-    assert block() == {"notes": [], "failed": False, "details": None, "agents": [{
-        "agent_id": 88, "app_id": 1088, "name": "quiz_teacher", "purpose": "出選擇題", "notes": [], "can_chat": True,
-        "must_prepare": False, "use_text": "請讓我的網頁用 Space 裡的「quiz_teacher」（編號 88）。先問我要放在哪一頁。",
-        "linked": None, "agent_state": "ok"}]}
+    other, mine = check()["agents"]
+    shown = {"file": None, "agent_id": 88, "app_id": 1088, "name": "quiz_teacher", "purpose": "出選擇題", "state": "ready",
+             "agent_state": "ok", "can_chat": True, "listed": False, "in_space": True, "pages": []}
+    assert {key: other[key] for key in shown} == shown
+    assert other.keys() == mine.keys() and mine["in_space"] is False
 
 
 def test_an_agent_that_vcstage_made_for_another_project_shows_its_chinese_name(space):
@@ -100,7 +99,7 @@ def test_a_long_text_of_somebody_else_is_one_short_line(space):
     assert row["purpose"].startswith("第一行 第二行 長") and len(row["purpose"]) == 200
 
 
-def test_the_agents_of_this_project_are_only_in_the_list_above(space):
+def test_an_agent_of_this_project_has_only_one_row(space):
     space.make()   # agent 104
     add(space, 87, "connected")
     add(space, 88, "old_list")
@@ -114,80 +113,47 @@ def test_the_agents_of_this_project_are_only_in_the_list_above(space):
     agent_files.put_work(space.place, {"kind": "make", "file": "half", "space_id": 2, "agent_id": None,
                                        "platform_name": "half_k3f9a2c7", "sent": {}})
     assert [row["agent_id"] for row in rows()] == [89]
+    assert [row["name"] for row in check()["agents"]] == ["half", "接上的", "舊名單的", "other", "點心師傅"]
 
 
-def test_a_connected_agent_that_no_page_uses_is_in_the_list_below(space):
-    space.make()
-    add(space, 87)
+def test_a_connected_agent_keeps_its_name_also_when_no_page_uses_it(space):
     add(space, 88, tools=MY_TOOLS)
     connect(space, 88)
-    entries = json.loads(server.AGENTS_FILE.read_text(encoding="utf-8"))
-    names = lambda query="": [row["name"] for row in check(query)["agents"]]  # noqa: E731
-    assert names() == ["點心師傅", "接上的88"] and [row["agent_id"] for row in rows()] == [87]
-
+    entries = server.AGENTS_FILE.read_bytes()
+    before = check()["agents"]
     (space.root / "stage" / "shop.html").unlink()
-    first, second = rows()
-    assert (first["agent_id"], first["name"], first["linked"], first["can_chat"]) == (88, "接上的88", "接上的88", True)
-    assert first["notes"] == ["接上過，名字是「接上的88」", MISSING]
-    assert "「接上的88」（編號 88）" in first["use_text"]
-    assert (second["agent_id"], second["linked"]) == (87, None)
-    assert names() == ["點心師傅"]   # made here, so it stays
-    files = this_computer().get("/api/project-agents").json()   # the same places, without the platform
-    assert [row["name"] for row in files["agents"]] == ["點心師傅"]
-    assert [row["agent_id"] for row in files["space"]["agents"]] == [88, 87]
-    assert json.loads(server.AGENTS_FILE.read_text(encoding="utf-8")) == entries
-
-    page(space, "接上的88")   # the page uses it again
-    assert "接上的88" in names()
-
-
-@pytest.mark.parametrize("change", [
-    lambda platform: platform.failures.update({("GET", "/agents"): (500, {})}),
-    lambda platform: platform.agents.clear(),
-    lambda platform: platform.agents[88].update(name="somebody_else"),
-    lambda platform: platform.apps[1088].update(parent_agent_id=5),
-], ids=["not read", "gone", "another name", "not ready"])
-def test_a_connected_agent_with_a_problem_stays_in_the_list_above(space, change):
-    add(space, 88)
-    connect(space, 88)
-    (space.root / "stage" / "shop.html").unlink()
-    change(space.platform)
-    answer = check()
-    assert [row["name"] for row in answer["agents"]] == ["接上的88"]
-    assert 88 not in [row["agent_id"] for row in answer["space"]["agents"]]
+    [row] = check()["agents"]
+    assert [row["name"]] == [one["name"] for one in before] == ["接上的88"]
+    assert (row["in_space"], row["pages"], row["notes"]) == (False, [], [MISSING])
+    assert server.AGENTS_FILE.read_bytes() == entries
 
 
 def test_without_an_answer_before_the_files_say_nothing_about_the_space(space):
     add(space, 88)
-    assert this_computer().get("/api/project-agents").json()["space"] is None
+    assert this_computer().get("/api/project-agents").json()["agents"] == []
     assert space.platform.reads == []
 
 
-def test_a_template_and_a_part_of_another_agent_come_last_with_a_mark(space):
+def test_a_template_and_a_part_of_another_agent_have_a_row_like_the_others(space):
     add(space, 81, "sample", template=True)
     add(space, 82, "part")
-    add(space, 83, "tool_part")
-    add(space, 84, "not_ready", app=False)
-    add(space, 85, "team", type="sequential", sub_agent=[{"id": 82}], tools={"agents": [83]})
-    assert [(row["name"], row["notes"], row["can_chat"]) for row in rows()] == [
-        ("team", [], True), ("not_ready", ["還沒準備好。按「和它聊」時，會先問你。"], False),
-        ("part", ["是別的 agent 的一部分"], True), ("tool_part", ["是別的 agent 的一部分"], True),
-        ("sample", ["範本"], True)]
+    add(space, 85, "team", type="sequential", sub_agent=[{"id": 82}])
+    assert [(row["name"], row["agent_state"]) for row in rows()] == [("sample", "ok"), ("part", "ok"), ("team", "ok")]
 
 
 def test_an_agent_that_cannot_chat_yet_must_be_prepared_first(space):
     add(space, 88, app=False)
-    assert (only()["can_chat"], only()["must_prepare"]) == (False, True) and "編號 88" in only()["use_text"]
+    assert (only()["can_chat"], only()["state"], only()["agent_state"]) == (False, "not_ready", "not_ready")
 
 
 def test_a_list_that_is_not_complete_says_so(space):
     add(space, 88)
     space.platform.agents_total = 5
-    assert block()["notes"] == ["還有沒讀到的。"]
+    assert check()["limits"] == ["還有沒讀到的。"]
 
 
-def test_a_project_without_a_space_has_no_block(project):  # noqa: F811
-    assert check()["space"] is None
+def test_a_project_without_a_space_has_no_agents_of_a_space(project):  # noqa: F811
+    assert (check()["agents"], project.platform.reads) == ([], [])
 
 
 def test_an_old_project_can_chat_with_the_agents_of_its_space(space, monkeypatch):
@@ -195,7 +161,7 @@ def test_an_old_project_can_chat_with_the_agents_of_its_space(space, monkeypatch
     monkeypatch.setenv("MITAC_SPACE_ID", "2")
     monkeypatch.setenv("MITAC_APP_ID", "81")
     add(space, 88)
-    assert only()["can_chat"] is True and block()["notes"] == []
+    assert only()["can_chat"] is True and check()["limits"] == []
 
 
 # --- how often VCStage asks the platform
@@ -210,21 +176,21 @@ def crowd(space):
     return space
 
 
-def test_60_agents_need_8_calls(crowd):
+def test_60_agents_need_6_calls(crowd):
     assert len(rows()) == 56
-    details = [f"{AGENTS}/{number}" for number in (200, 201, 202, 203, 210, 220)]
+    details = [f"{AGENTS}/{number}" for number in (200, 201, 202, 203)]
     assert sorted(crowd.platform.reads) == sorted([AGENTS, APPS, *details])
 
 
 def test_the_answers_stay_for_60_seconds_and_nobody_asks_in_the_background(crowd, monkeypatch):
     check()
     check("?opened=1")
-    assert len(crowd.platform.reads) == 8
+    assert len(crowd.platform.reads) == 6
     monkeypatch.setattr(space_agents, "KEEP_SECONDS", -1)   # the 60 seconds are over
     check()   # the screen is still open
-    assert len(crowd.platform.reads) == 8
+    assert len(crowd.platform.reads) == 6
     check("?opened=1")
-    assert len(crowd.platform.reads) == 16
+    assert len(crowd.platform.reads) == 12
 
 
 def test_read_again_asks_again(crowd):
@@ -243,10 +209,10 @@ def test_a_new_work_of_vcstage_asks_again(crowd, monkeypatch):
     work = Work()
     monkeypatch.setattr(server.STATE, "agents", work)
     check(), check()
-    assert len(crowd.platform.reads) == 8
+    assert len(crowd.platform.reads) == 6
     work.last = {"ok": True, "file": "snack", "name": "點心師傅", "app_id": 90}
     check()
-    assert len(crowd.platform.reads) == 16
+    assert len(crowd.platform.reads) == 12
 
 
 def test_another_space_and_another_login_drop_the_answers(crowd, monkeypatch):
@@ -271,13 +237,6 @@ def test_a_logout_forgets_the_agents(crowd, monkeypatch):
     assert crowd.platform.reads.count(AGENTS) == 2
 
 
-def test_more_than_20_groups_get_no_mark_and_no_calls(space):
-    for number in range(300, 321):
-        add(space, number, f"team_{number}", type="sequential", sub_agent=[300])
-    assert all(row["notes"] == [] for row in rows())
-    assert sorted(space.platform.reads) == [AGENTS, APPS]
-
-
 def test_an_app_list_that_never_says_the_agent_needs_one_more_call(space):
     add(space, 88)
     add(space, 89, "not_ready", app=False)
@@ -294,15 +253,12 @@ def test_an_app_list_that_never_says_the_agent_needs_one_more_call(space):
 # --- the platform does not answer
 
 
-def test_without_an_answer_the_list_above_stays_and_nothing_is_gone(space):
+def test_without_an_answer_the_agents_of_the_project_stay_and_nothing_is_gone(space):
     space.make()
     space.platform.lose_answer = ("GET", "/agents")
     answer = check()
     assert [(row["name"], row["state"]) for row in answer["agents"]] == [("點心師傅", "latest")]
-    assert answer["note"] is None
-    assert (answer["space"]["agents"], answer["space"]["failed"]) == ([], True)
-    assert answer["space"]["notes"] == ["現在讀不到。"]
-    assert answer["space"]["details"]["status"] is None
+    assert (answer["note"], answer["no_answer"], answer["details"]["status"]) == ("現在讀不到。", True, None)
 
     space.platform.lose_answer = None
     add(space, 88)
@@ -314,19 +270,17 @@ def test_no_answer_at_all_is_not_gone(space):
     connect(space, 88)
     space.platform.lose_answer = ("GET", "")
     answer = check()
-    assert answer["agents"][0]["state"] == "unknown"
-    assert answer["space"]["failed"] is True
+    assert (answer["agents"][0]["state"], answer["no_answer"]) == ("unknown", True)
 
 
 def test_the_last_list_stays_with_its_time(space):
     add(space, 88)
     check()
     space.platform.failures["GET", "/agents"] = (500, {"detail": "down"})
-    again = block("?again=1")
+    again = check("?again=1")
     assert [row["agent_id"] for row in again["agents"]] == [88]
-    assert again["failed"] is True and again["details"]["platform_says"] == "down"
-    [note] = again["notes"]
-    assert note.startswith("現在讀不到。這是 ") and note.endswith(" 讀到的。")
+    assert again["no_answer"] is True and again["details"]["platform_says"] == "down"
+    assert again["note"].startswith("現在讀不到。這是 ") and again["note"].endswith(" 讀到的。")
 
 
 def test_an_agent_that_is_not_in_the_list_is_not_gone(space):
@@ -343,8 +297,8 @@ def test_an_account_that_cannot_list_agents_sees_who_can_chat(space):
     space.platform.apps[1088].update(name="pirate_shop_k3f9a2c7", description="海盜店長：聊天")
     space.platform.apps[1099] = {"id": 1099, "name": "empty"}
     space.platform.failures["GET", "/agents"] = (403, {})
-    answer = block()
-    assert (answer["failed"], answer["notes"]) == (False, ["你的帳號只看得到可以聊天的 agent。"])
+    answer = check()
+    assert (answer["no_answer"], answer["limits"]) == (False, ["你的帳號只看得到可以聊天的 agent。"])
     [row] = answer["agents"]
     assert (row["name"], row["purpose"], row["agent_id"], row["app_id"], row["can_chat"]) == \
         ("海盜店長", "聊天", 88, 1088, True)
@@ -354,7 +308,8 @@ def test_a_closed_space_does_not_show_an_old_list(space):
     add(space, 88)
     check()
     space.platform.failures = {("GET", "/agents"): (403, {}), ("GET", "/apps"): (403, {})}
-    assert (block("?again=1")["agents"], block()["failed"]) == ([], True)
+    answer = check("?again=1")
+    assert (answer["agents"], answer["no_answer"]) == ([], False) and "這個 Space 不在了" in answer["note"]
 
 
 def test_a_wrong_list_does_not_say_app(space):
@@ -362,7 +317,7 @@ def test_a_wrong_list_does_not_say_app(space):
     with pytest.raises(mitac.BadAnswerError) as error:
         space.platform.client().list_apps(2)
     assert str(error.value) == "平台回傳的清單格式不對。"
-    assert block()["failed"] is True
+    assert check()["no_answer"] is True
 
 
 def test_an_old_login_ends(space):
@@ -484,7 +439,7 @@ def test_the_chat_with_an_agent_of_the_space_says_it_too(space):
     assert this_computer().get("/api/chat/partner/tools").json() == {"note": MISSING}
 
 
-def test_an_agent_that_vcstage_made_for_another_project_says_so_in_the_list_above(space):
+def test_an_agent_that_vcstage_made_for_another_project_says_so(space):
     add(space, 88, "pirate_shop_k3f9a2c7", description="海盜店長：聊天")
     add(space, 89)
     connect(space, 88, 89)

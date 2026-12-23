@@ -119,11 +119,15 @@ class Row:
     unloaded_files: tuple[str, ...] = ()   # they write its name, and no page loads them
     answered: bool = False     # the platform answered, also about this agent. Without it there is no Agent 狀態
     on_platform: dict | None = None   # the whole agent, when this account could read it
+    in_space: bool = False     # it is only an agent of the Space: the project has no name and no file for it
     rename: dict | None = None             # {text, say}: pages still write another name of it (page_agents.to_change)
 
     @property
-    def used(self) -> bool:
-        return bool(self.pages or self.unnamed_pages or self.maybe_pages or self.unloaded_files)
+    def place(self) -> int | None:
+        """The number of its agent in this Space, or None when it has none there. The list has this order (agents_order)."""
+        if self.states & {"gone", "other_space"} or self.agent_deleted or self.file is not None and "other_agent" in self.states:
+            return None
+        return self.agent_id if self.agent_id is not None else (self.work or {}).get("agent_id")   # it is only half made
 
     def allows(self, code: str, do: str) -> bool:
         """Not each row of the state has the button."""
@@ -142,7 +146,7 @@ class Row:
                 "label": label, "text": text or self.text, "notes": self.notes, "details": self.details,
                 "can_chat": self.reachable and self.app_id is not None and not self.states & CANNOT_CHAT,
                 "other_project": self.other_project, "platform_name": self.platform_name,
-                "listed": self.listed, "used": self.used, "pages": as_json(self.pages),
+                "listed": self.listed, "in_space": self.in_space, "place": self.place, "pages": as_json(self.pages),
                 "unnamed_pages": as_json(self.unnamed_pages), "maybe_pages": as_json(self.maybe_pages),
                 "unloaded_files": list(self.unloaded_files), "rename": self.rename,
                 "buttons": [] if CANNOT_CHANGE in self.notes else buttons,
@@ -190,6 +194,7 @@ def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dic
     known = entry or sent or (vars(settings) if settings else None) or (work or {}).get("sent") or {}
     row = Row(str(known.get("name") or file), str(known.get("purpose") or ""), file, record=good, settings=settings,
               listed=entry is not None, other_names=tuple((entry or {}).get("other_names", [])))
+    row.work = work
     row.agent_deleted = bool(work) and work.get("agent_deleted") is True
     if entry or good:
         numbers = entry or agent_files.list_entry(good)
@@ -197,7 +202,7 @@ def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dic
         row.reachable = bool(entry or agents and good["space_id"] == agents["space_id"])
     if good:
         row.platform_name = good["platform_name"]
-        row.copy, row.work = agent_files.copy_of(place, file, good), work
+        row.copy = agent_files.copy_of(place, file, good)
         first_tools = agent_first_tools.state(good)
         if first_tools == agent_first_tools.WAITING:
             row.states.add("tools_waiting")

@@ -83,7 +83,7 @@ def start(folder, monkeypatch):  # noqa: F811
 
 
 def in_space():
-    return listed(check=True)["space"]["agents"]
+    return [one for one in listed(check=True)["agents"] if one["in_space"]]
 
 
 def found(name):
@@ -117,7 +117,7 @@ def test_the_list_and_the_search_of_the_coding_agent(start):
     assert (row("出題老師")["state"], [page["title"] for page in row("出題老師")["pages"]]) == ("not_connected", ["測驗"])
     names = [(one["name"], one["can_chat"]) for one in in_space()]
     assert names.count((OLD, True)) == 2 and ("quiz_teacher", True) in names and ("story_writer", False) in names
-    assert any("範本" in str(one["notes"]) for one in in_space() if one["name"] == "homework_template")
+    assert {one["agent_state"] for one in listed(check=True)["agents"]} == {"ok", "failed", "not_ready"}   # three lights
 
     code, answer = run(project.root, "list", "點心")
     assert (code, [one["name"] for one in answer["agents"]]) == (0, [OLD, OLD])
@@ -147,7 +147,7 @@ def test_the_whole_way_of_one_agent_with_the_windows(start):
 def test_connect_an_agent_and_prepare_one(start):
     project = start()
     plan = project.plan("connect", name="出題老師", want="choose")
-    assert {one["name"] for one in plan["others"]} >= {"quiz_teacher", "story_writer"}
+    assert {one["name"] for one in plan["agents"]} >= {"quiz_teacher", "story_writer"}
     assert project.answer(plan, "use", agent_id=found("quiz_teacher")["agent_id"])["ok"]
     assert (row("出題老師")["state"], row("出題老師")["can_chat"]) == ("ready", True)
     answer = this_computer().post("/api/agent/ask", json={"question": "推薦", "agent": "出題老師"})
@@ -204,9 +204,8 @@ def test_no_right_makes_changes_and_deletes_nothing(start):
 
 def test_no_list_shows_only_the_agents_that_can_chat(start):
     start("no_list")
-    space = listed(check=True)["space"]
-    assert space["agents"] and all(one["can_chat"] for one in space["agents"])
-    assert space["notes"], space
+    assert in_space() and all(one["can_chat"] for one in in_space())
+    assert listed(check=True)["limits"]
 
 
 def test_many_has_60_agents_in_the_space(start):

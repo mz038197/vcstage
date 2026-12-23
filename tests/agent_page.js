@@ -1,4 +1,4 @@
-// The window of one agent, and the names in the lists that open it, for tests/test_agent_page.py:
+// The window of one agent, for tests/test_agent_page.py:
 // node agent_page.js <shell/static> <test>
 // The browser and the server are fakes. The plan of an agent has the same fields as in shell/agent_details.py.
 const assert = require("node:assert/strict");
@@ -86,25 +86,18 @@ const address = () => Object.fromEntries(new URLSearchParams(page.location.hash.
 const REPAIR = { label: "平台上找不到", text: "它可能被刪掉了。", buttons: [{ text: "重新建立", ask: { do: "send", file: "snack" } }] };
 const MINE = [{ text: "修改個性", ask: { do: "edit", file: "snack" } }, { text: "刪除", ask: { do: "delete", file: "snack" } }];
 
-// ---------- the lists: the names are text in HTML
-function lists(){
-  const nothing = () => "";
+// ---------- agent-window.js: VCStage closes the window
+function vcstage(){
   page = {
-    console, setTimeout, sessionStorage: { getItem: () => null }, addEventListener() {},
-    document: { addEventListener() {}, getElementById: () => null, activeElement: null }, busy: () => false, pagesOfAgent: nothing,
+    console, setTimeout, sessionStorage: { getItem: () => null, removeItem() {} }, addEventListener() {},
+    document: { addEventListener() {}, getElementById: () => null, activeElement: null, body: { children: [] } },
   };
   page.window = page;
   vm.createContext(page);
-  for (const file of ["util.js", "agent-window.js", "project-agents.js", "space-agents.js"])
+  for (const file of ["util.js", "agent-window.js"])
     vm.runInContext(fs.readFileSync(path.join(STATIC, "js", file), "utf-8"), page, { filename: file });
-  vm.runInContext(`var SET = {window: {url: "http://127.0.0.1:9/"}, project: [], space: {agents: []}, projectOpen: {}},
-    PARTNER = {agents: [], partner: null}, opened = [];
-    STATUS = {logged_in: true}; openAgentWindow = (...given) => { opened.push(given); };`, page);
   return code => vm.runInContext(code, page);
 }
-const ROW = { file: null, name: "出題老師", purpose: "", agent_id: 88, app_id: 1088, state: "ready", label: "", text: "", notes: [], counted_as: [],
-              buttons: [], can_chat: true, used: true, details: null };
-const nameOf = html => html.match(/<button type="button" class="who" id="([^"]*)" onclick="([^"]*)">([^<]*)<\/button>/);
 
 const tests = {
   // ---------- the light and its words
@@ -265,40 +258,22 @@ const tests = {
     assert.equal(button("關閉").disabled, false);
   },
 
-  // ---------- the lists
-  async the_name_of_each_row_opens_its_window(){
-    const run = lists();
-    for (const [row, id, opens] of [
-      [{ ...ROW, file: "snack" }, "who-file:snack", ["agent", "snack", {}]],
-      [ROW, "who-name:出題老師", ["agent", null, { name: "出題老師" }]],
-      [{ ...ROW, state: "not_connected", agent_id: null, app_id: null, can_chat: false }, "who-name:出題老師", ["agent", null, { name: "出題老師" }]],
-    ]){
-      page.row = row;
-      const [, found, click, name] = nameOf(run("SET.project = [row]; projectRow(row, 0, true, {})"));
-      assert.deepEqual([found, name], [id, "出題老師"]);
-      run(`opened.length = 0; ${click}`);
-      assert.deepEqual(JSON.parse(run("JSON.stringify(opened)")), [opens]);
-    }
+  async the_window_tells_the_list_after_each_health_check(){
+    told.length = 0;
+    await show();
+    assert.ok(told.includes("agent-window:checked"));
+    told.length = 0;
+    answer = { ok: false, code: "not_logged_in", message: "請先登入。", details: null, retry: false, file: null };
+    await open("#do=agent&agent_id=88");
+    assert.ok(!told.includes("agent-window:checked"));
   },
 
-  async the_name_of_an_agent_of_the_space_opens_its_window(){
-    const run = lists();
-    for (const [agent_id, opens] of [[88, { agent_id: 88, name: "quiz_teacher" }], [null, { app_id: 1088, name: "quiz_teacher" }]]){
-      page.row = { agent_id, app_id: 1088, name: "quiz_teacher", purpose: "", notes: [], can_chat: true, use_text: "x" };
-      const [, id, click] = nameOf(run("SET.space.agents = [row]; spaceRow(row, 0)"));
-      assert.equal(id, `who-space:${agent_id}/1088`);
-      run(`opened.length = 0; ${click}`);
-      assert.deepEqual(JSON.parse(run("JSON.stringify(opened)")), [["agent", null, opens]]);
-    }
-  },
-
+  // ---------- the list has the focus again
   async after_the_window_closes_the_name_has_the_focus(){
-    const run = lists();
+    const run = vcstage();
     const name = { id: "who-file:snack", focus(){ page.document.activeElement = this; } };
     page.document.getElementById = id => id === name.id ? name : null;
-    page.document.body = { children: [] };
     page.frame = { remove() {} };
-    page.sessionStorage.removeItem = () => {};
     run(`WINDOW_OPENER = "who-file:snack"; AGENT_WINDOW = frame; var goToRow = () => {}; LOCAL_URL = "x"; closeAgentWindow();`);
     assert.equal(page.document.activeElement, name);
   },

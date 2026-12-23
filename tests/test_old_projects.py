@@ -93,7 +93,7 @@ def test_the_chat_stays_with_the_old_agent(old):
 
 
 def test_the_chat_with_an_agent_of_the_space_starts_at_once(old):
-    assert next(one for one in listed(check=True)["space"]["agents"] if one["agent_id"] == 88)["can_chat"]
+    assert next(one for one in listed(check=True)["agents"] if one["agent_id"] == 88)["can_chat"]
     assert talk().status_code == 200
     assert app_of_chat() == "1088" and app_of_page() == 81
 

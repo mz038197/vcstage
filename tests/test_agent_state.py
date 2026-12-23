@@ -85,8 +85,8 @@ def test_the_other_agents_of_the_space_have_a_light(project):  # noqa: F811
     project.list()
     add(project, 88)
     add(project, 85, app=False)
-    lights = {row["agent_id"]: row["agent_state"] for row in listed(check=True)["space"]["agents"] if row["agent_id"]}
-    assert lights == {88: GREEN, 85: GRAY}
+    lights = {row["agent_id"]: row["agent_state"] for row in listed(check=True)["agents"]}
+    assert (lights[88], lights[85]) == (GREEN, GRAY)
     project.platform.failures["GET", "/agents"] = (500, {})   # the rows of the last answer stay
-    old = listed(check=True)["space"]
-    assert old["failed"] and {row["agent_state"] for row in old["agents"]} == {None}
+    old = listed(check=True)
+    assert old["no_answer"] and {row["agent_state"] for row in old["agents"]} == {None}
