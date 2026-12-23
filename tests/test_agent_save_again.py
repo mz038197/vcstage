@@ -749,3 +749,98 @@ def test_after_two_changes_that_are_not_there_nothing_is_called_saved(teacher, p
     back(platform)
     refuses(platform)
     assert save(teacher, plan, **BOTH)["message"] == "你的帳號不能改這個 agent。什麼都沒有變。"
+
+
+# --- the fourth review: a wrong result, or a setting that is lost without a word
+
+
+def health_answers(platform, *statuses):  # noqa: F811
+    """The answers of the health checks. The last one stays."""
+    left = list(statuses)
+    platform.refuse = lambda _method, path, _body: ((left.pop(0) if len(left) > 1 else left[0]), {}) if path.endswith("/health") else None
+
+
+@pytest.mark.parametrize("answers", [(500, 500, 400), (500, 400)])   # 400 comes after the second PUT, or before it
+def test_a_first_save_with_no_health_goes_back_too_when_it_is_bad(teacher, platform, answers):  # noqa: F811
+    before = copy.deepcopy(platform.agents[88])
+    plan = first_save(teacher, platform)
+    health_answers(platform, *answers)
+    assert save(teacher, plan, **BOTH)["message"] == "沒有換：換了以後它不能聊天，所以放回原來的設定。"
+    assert platform.agents[88] == before and note(teacher) is None
+    back(platform)
+    assert save(teacher, plan, **BOTH)["notes"] == [] and filters(platform)[8] == ["club_posts"]   # the window can go on
+
+
+def test_a_first_save_with_no_health_that_can_chat_later_stays(teacher, platform):  # noqa: F811
+    plan = first_save(teacher, platform)
+    health_answers(platform, 500, 200, 400)
+    assert save(teacher, plan, **BOTH)["message"] == "這次沒有換：換了以後它不能聊天，所以放回上次存好的設定。"
+    assert filters(platform) == {3: SEND["_3"], 5: ["school_news"]}
+
+
+@pytest.mark.parametrize("is_refused", [False, True])
+def test_a_first_save_with_no_health_is_still_open_in_the_third_press(teacher, platform, is_refused):  # noqa: F811
+    """The second PUT is refused, or its end is unknown too."""
+    before = copy.deepcopy(platform.agents[88])
+    plan = first_save(teacher, platform)
+    sent = len(puts(platform))
+
+    def refuse(method, path, _body):
+        if path.endswith("/health"):
+            return 500, {}
+        if is_refused:
+            return (403, {}) if method == "PUT" else None
+        return (500, {}) if method == "GET" and len(puts(platform)) > sent and path.endswith("/agents/88") else None
+    platform.refuse = refuse
+    assert save(teacher, plan, **BOTH)["code"] == ("no_right" if is_refused else "not_sure")
+    health_answers(platform, 400)
+    assert save(teacher, plan, **BOTH)["message"] == "沒有換：換了以後它不能聊天，所以放回原來的設定。"
+    assert platform.agents[88] == before
+
+
+def test_a_first_save_with_no_health_that_cannot_go_back_is_in_the_note(teacher, platform):  # noqa: F811
+    plan = first_save(teacher, platform)
+    sent = len(puts(platform))
+    answers = [500, 500, 400]
+
+    def refuse(method, path, _body):
+        if path.endswith("/health"):
+            return answers.pop(0) if len(answers) > 1 else answers[0], {}
+        return (500, {}) if method == "PUT" and len(puts(platform)) > sent + 1 else None
+    platform.refuse = refuse
+    assert save(teacher, plan, **BOTH)["code"] == "stuck"
+    assert "原來的是：沒有勾 club_posts、send_email。" in note(teacher)
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_first_save_that_another_window_ended_is_not_called_unchanged(teacher, platform, status):  # noqa: F811
+    plan = first_save(teacher, platform)
+    assert save(teacher, look(teacher), _8=["club_posts"])["ok"]
+    for _ in range(2):
+        platform.failures["GET", "/agents/88"] = (status, {})
+        assert "這次改的沒有存進去，上次儲存的結果還不知道。" in save(teacher, plan, **SEND)["message"]
+        login_again(platform)
+    assert filters(platform)[3] == SEND["_3"]
+
+
+def test_an_mcp_that_had_no_tool_names_is_not_called_unticked(teacher, platform):  # noqa: F811
+    platform.agents[88]["tools"]["mcps"].append({"mcp_id": 8})
+    fails_while_putting_back(platform, 500, ("PUT",))
+    assert save(teacher, look(teacher), **SEND, _8=["club_posts"])["code"] == "stuck"
+    back(platform)
+    said = note(teacher)
+    assert "原來的是：沒有勾 send_email。" in said and "club_posts" not in said
+    assert "「社團公告板」原來沒有寫用哪些工具，這裡不能換回來。請到 Agent Builder 看一下。" in said
+    platform.agents[88]["tools"]["mcps"][0]["tool_filter"] = list(OLD_NAMES)
+    said = note(teacher)
+    assert "原來的是" not in said and "「社團公告板」原來沒有寫用哪些工具" in said
+    platform.agents[88]["tools"]["mcps"][2].pop("tool_filter")
+    assert note(teacher) is None
+
+
+def test_the_settings_of_an_mcp_that_went_away_are_in_the_note(teacher, platform):  # noqa: F811
+    """MCP 3 has 人工確認. MCP 5 has only its tools, so its tools are enough."""
+    first_save(teacher, platform, lambda agent: agent["tools"].update(mcps=[]))
+    said = note(teacher)
+    assert "現在沒有：web_search、old_tool、school_news。要用的話，請在這裡再選一次" in said
+    assert "現在沒有：MCP 3 的設定。要用的話，請到 Agent Builder 加回去。" in said and "MCP 5" not in said

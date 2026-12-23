@@ -46,6 +46,7 @@ END_UNKNOWN = "上次儲存的時候，VCStage 沒有看到結果。"
 NOT_BACK = "上次儲存的時候，{}。VCStage 沒有看到原來的設定放回去，現在的也和原來的不一樣。"
 OLD_ONES = "原來的是：{}。請在這裡換回來，再儲存。"
 CHOOSE_AGAIN = "這些原來有，現在沒有：{}。要用的話，請在這裡再選一次，再儲存。"
+NO_NAMES = "{}原來沒有寫用哪些工具，這裡不能換回來。請到 Agent Builder 看一下。"
 ADD_THERE = "這些原來有，現在沒有：{}。要用的話，請到 Agent Builder 加回去。"
 # The settings of an agent that can go away, as the student knows them. Each other one is OTHER.
 WORDS = {"name": "名字", "description": "用途", "instruction": "個性", "tools": "工具", "provider_id": "模型", "model_name": "模型",
@@ -89,6 +90,7 @@ class Sent:
     parts: dict[str, Part]
     has_earlier: bool       # is an earlier change of this window in before?
     not_back: str = ""      # why the old settings should go back, when VCStage did not see them there
+    unchecked: Sent | None = None   # the first earlier PUT of this window that is in before, when nobody said if the agent can chat with it
 
     def is_from_it(self, now: dict) -> bool:
         """Has the platform only values of before and wanted? Else somebody else changed the agent."""
@@ -102,6 +104,7 @@ class Known:
     agent: dict     # what the platform had then
     parts: dict[str, Part]
     has_earlier: bool   # is a change of this window in agent?
+    unchecked: Sent | None = None   # as in Sent
 
     def is_still(self, now: dict) -> bool:
         """Has the platform the same tools and model, also the ones that the window does not show?"""
@@ -137,18 +140,21 @@ def note_of_unknown_save(desk: Desk, space: int, now: dict) -> str | None:
     here = {name: text for name, text in gone.items() if name in in_window}
     there = {name: text for name, text in gone.items() if name not in here}
     old = [text for part in PARTS.values() for text in part.old(sent.before, now, groups)] if sent.not_back else []
-    if not gone and not old:
+    unsaid = agent_ticks.had_no_names(sent.before, now, groups) if sent.not_back else []
+    if not gone and not old and not unsaid:
         if sent.not_back and is_same_in_window(sent.before, now):
             del desk.unsettled[key_of(desk, space, now["id"])]
         return None
     again = [OLD_ONES.format("，".join(old))] if old else [CHOOSE_AGAIN.format(texts_of(here))] if here else []
     return "".join([NOT_BACK.format(sent.not_back) if sent.not_back else END_UNKNOWN, *again,
+                    *([NO_NAMES.format("、".join(unsaid))] if unsaid else []),
                     *([ADD_THERE.format(texts_of(there))] if there else [])])
 
 
 def save(desk: Desk, plan: Plan, given: dict) -> dict:
     """given["changes"]: {name of a Part: its change}, only for what the student changed.
-    plan.seen: space_id, app_id, agent (the whole one, as the window showed it) and healthy. save() adds known (Known)."""
+    plan.seen: space_id, app_id, agent (the whole one, as the window showed it) and healthy.
+    save() adds known (Known), and is_open: a PUT of this window has an end that the window does not know."""
     changes = given.get("changes")
     if not isinstance(changes, dict) or not changes or not changes.keys() <= PARTS.keys():
         raise Stop("wrong_choice")
@@ -179,9 +185,11 @@ class Saving:
     parts: dict[str, Part]      # the ones that the student changed
     open_put: Sent | None = None    # the PUT that VCStage works on now
     has_earlier: bool = False       # is an earlier change of this window on the platform?
+    unchecked: Sent | None = None   # as in Sent
 
     def __post_init__(self) -> None:
-        self.has_earlier = "known" in self.plan.seen and self.plan.seen["known"].has_earlier
+        if "known" in self.plan.seen:
+            self.has_earlier, self.unchecked = self.plan.seen["known"].has_earlier, self.plan.seen["known"].unchecked
 
     @property
     def unchanged(self) -> str:
@@ -208,6 +216,7 @@ class Saving:
         """The open PUT has no known good end (Sent). It takes the place of an older one. not_back: see Sent."""
         if self.open_put:
             self.desk.unsettled[self.key] = replace(self.open_put, not_back=not_back)
+            self.plan.seen["is_open"] = True   # also when another save takes its place in unsettled
 
     def forget(self) -> None:
         self.desk.unsettled.pop(self.key, None)
@@ -218,6 +227,7 @@ class Saving:
         """End the earlier PUT first. Then save what the student wants now, when that is something else."""
         if not sent.is_from_it(now):
             raise Stop("platform_moved")
+        self.unchecked = sent.unchecked
         self.parts = {**sent.parts, **self.parts}   # the student can also take back a part of the earlier change
         wanted = self.changed(sent.base, changes)
         is_stored = self.settle(sent, now, wanted)
@@ -231,7 +241,7 @@ class Saving:
         return self.save_from(self.plan.seen["known"], now, changes)
 
     def know(self, base: dict, now: dict, has_earlier: bool) -> None:
-        self.plan.seen["known"] = Known(base, now, self.parts, has_earlier)
+        self.plan.seen["known"] = Known(base, now, self.parts, has_earlier, self.unchecked)
 
     def save_from(self, known: Known, now: dict, changes: dict) -> dict:
         """A press after the earlier PUT of this window ended."""
@@ -253,8 +263,13 @@ class Saving:
 
     def end_well(self, sent: Sent) -> None:
         """The health check of the earlier PUT, before another one."""
-        if not self.could_chat() and sent.could_chat:
-            self.put_back(sent.before, CANNOT_CHAT)
+        healthy = self.health_before_put()
+        if healthy is False and sent.could_chat:
+            self.put_back_chat()
+        if healthy is None and sent.could_chat:
+            self.unchecked = sent.unchecked or sent
+        else:
+            self.unchecked = None
         self.tell_saved()
 
     # --- the settings
@@ -289,8 +304,8 @@ class Saving:
         except NotFoundError as error:
             raise Stop("no_such_agent", details=error.details)
         except (AuthError, ForbiddenError) as error:
-            sent = self.desk.unsettled.get(self.key)
-            raise self.refused(error, EARLIER_UNKNOWN if sent and sent.plan is self.plan else None)
+            raise self.refused(error, EARLIER_UNKNOWN if self.plan.seen.get("is_open") else None)
+        self.plan.seen["is_open"] = False   # what comes next looks at it. remember() sets it again
         if not is_llm(now):
             raise Stop("platform_moved")
         return now
@@ -307,14 +322,20 @@ class Saving:
     def send(self, base: dict, before: dict, wanted: dict) -> dict:
         """The PUT, and all that comes after it. base: see Sent. A Stop when the save did not work."""
         self.check(wanted)
-        could_chat, problem = self.could_chat(), None
+        healthy, problem = self.health_before_put(), None
+        could_chat = healthy is not False   # no answer counts as yes: then a bad health after the PUT puts the old settings back
+        if self.unchecked and not could_chat:   # it is the earlier PUT that is bad
+            self.open_put = self.unchecked
+            self.put_back_chat()
+        if healthy:
+            self.unchecked = None
         try:
             self.client.update_agent(self.space, self.number, UPDATE_AGENT, **self.fields(wanted))
         except AuthError as error:
             raise self.refused(error)
         except MitacError as error:   # maybe the platform did it. Look before the student reads anything
             problem = error
-        self.open_put = Sent(self.plan, base, before, wanted, could_chat, self.parts, self.has_earlier)
+        self.open_put = Sent(self.plan, base, before, wanted, could_chat, self.parts, self.has_earlier, unchecked=self.unchecked)
         try:
             after = self.client.get_agent(self.space, self.number)
         except AuthError as error:
@@ -360,10 +381,10 @@ class Saving:
                 raise
             return None
 
-    def could_chat(self) -> bool:
-        """Before a PUT. With no answer it counts as yes: then a bad health after the PUT puts the old settings back."""
+    def health_before_put(self) -> bool | None:
+        """As is_healthy()."""
         try:
-            return self.is_healthy() is not False
+            return self.is_healthy()
         except AuthError as error:
             self.remember()   # of an earlier PUT, whose health nobody knows now
             raise self.refused(error)
@@ -379,7 +400,7 @@ class Saving:
         except AuthError as error:
             healthy, ended = None, error
         if healthy is False and could_chat and not self.is_same(before, after):
-            self.put_back(before, CANNOT_CHAT)
+            self.put_back_chat()
         self.tell_saved()
         if ended:
             self.remember()
@@ -389,6 +410,14 @@ class Saving:
             notes = [*notes, HEALTH_UNKNOWN if healthy is None else STILL_UNHEALTHY]
         return {"ok": True, "file": self.plan.file, "name": self.plan.name, "space_id": self.space, "agent_id": self.number,
                 "app_id": self.plan.seen["app_id"], "in_space": True, "notes": notes}
+
+    def put_back_chat(self) -> None:
+        """The agent cannot chat with the open PUT. When nobody said if it could with an earlier one, that one goes back too."""
+        first = self.open_put.unchecked
+        if first:
+            self.open_put = replace(self.open_put, before=first.before, has_earlier=first.has_earlier, unchecked=None)
+        self.unchecked = None
+        self.put_back(self.open_put.before, CANNOT_CHAT)
 
     def put_back(self, before: dict, why: str, more: dict | None = None, lost: dict[str, str] | None = None) -> None:
         """Send the old settings, and look if they are there. It always ends the save: put_back, stuck or login_ended.
@@ -405,7 +434,7 @@ class Saving:
             now, unread = None, error
         left = self.lost(before, before, now) if now else {}
         if now and not left and self.is_same(before, now):
-            if self.open_put.base is not before:   # the window showed something older
+            if self.open_put.base is not before or "known" in self.plan.seen:   # the window showed something older
                 self.know(self.open_put.base, now, self.open_put.has_earlier)
             said = f"這次沒有換：{why}，所以放回上次存好的設定。" if self.open_put.has_earlier else f"沒有換：{why}，所以放回原來的設定。"
             raise Stop("put_back", said, with_names(None, lost))

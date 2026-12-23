@@ -172,7 +172,7 @@ def lost(before: dict, wanted: dict, after: dict, groups: list[dict]) -> dict[st
     for number, names in ticks.items():
         if number not in old:
             continue
-        if names is None or number in now:
+        if names is None or number in now or has_settings(wanted, number):
             if number not in now or not keeps_settings(wanted, after, number):
                 gone[f"mcp_id {number}"] = f"MCP {number} 的設定"
         if names and now.get(number, []) is not None:
@@ -183,6 +183,12 @@ def lost(before: dict, wanted: dict, after: dict, groups: list[dict]) -> dict[st
         if kind != "mcps" and items and not covers(items, here.get(kind)):
             gone[f"tools.{kind}"] = KINDS.get(kind, OTHER)
     return gone
+
+
+def has_settings(agent: dict, number: int) -> bool:
+    """Has an entry of this server more than its tools, for example 人工確認? A new tick does not bring that back."""
+    return any(value for entry in fields(agent)["tools"]["mcps"] if entry["mcp_id"] == number
+               for key, value in entry.items() if key not in ("mcp_id", "tool_filter"))
 
 
 def keeps_settings(wanted: dict, after: dict, number: int) -> bool:
@@ -244,10 +250,16 @@ def old(before: dict, now: dict, groups: list[dict]) -> list[str]:
 
     def only(one: dict, other: dict) -> list[str]:
         return sorted(in_words(number, name, groups, before, now) for number, names in one.items() for name in names or []
-                      if name not in (other.get(number) or []))
+                      if name not in (other.get(number) or []) and ticks.get(number, []) is not None)   # None: see had_no_names
     gone, new = only(ticks, there), only(there, ticks)
     new += [f"{title_of(number, groups)}的工具" for number, names in there.items() if names is None and number not in ticks]
     return [*([f"有勾 {'、'.join(gone)}"] if gone else []), *([f"沒有勾 {'、'.join(new)}"] if new else [])]
+
+
+def had_no_names(before: dict, now: dict, groups: list[dict]) -> list[str]:
+    """The MCPs whose tools the platform did not say before, and says now. The student cannot choose that in the window."""
+    there = ticks_of(now) or {}
+    return [title_of(number, groups).strip() for number, names in (ticks_of(before) or {}).items() if names is None and there.get(number) is not None]
 
 
 def different(wanted: dict, after: dict) -> list[str]:
