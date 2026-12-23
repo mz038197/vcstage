@@ -36,6 +36,12 @@ def test_an_mcp_server_that_does_not_answer_is_unreachable():
     assert check_from_mcp_health(200, body) == {"kind": "unreachable"}
 
 
+def test_an_mcp_server_that_refuses_the_token_needs_credentials():
+    """API docs v1.2.2, Ch.17. The student must link again, so this is not a broken server."""
+    body = mcp_health("unhealthy", "MCPAuthenticationError")
+    assert check_from_mcp_health(200, body) == {"kind": "credential_required"}
+
+
 def test_a_refused_health_check_cannot_check():
     assert check_from_mcp_health(403, {"detail": "Insufficient permissions"}) == {"kind": "cannot_check"}
 
@@ -58,6 +64,12 @@ def test_a_tool_test_with_an_upstream_error_is_an_upstream_error():
     body = {"success": False, "latency_ms": 2320,
             "body_preview": '{"error": "Tool list_slots execution failed. Status Code: 500, INTERNAL_ERROR"}'}
     assert check_from_tool_test(200, body) == {"kind": "upstream_error"}
+
+
+def test_a_tool_test_that_the_api_refuses_needs_credentials():
+    body = {"success": False, "latency_ms": 300,
+            "body_preview": '{"error": "Tool list_slots execution failed. Status Code: 401, UNAUTHORIZED"}'}
+    assert check_from_tool_test(200, body) == {"kind": "credential_required"}
 
 
 def test_a_refused_tool_test_cannot_check():
@@ -84,15 +96,15 @@ def test_an_api_with_no_safe_tool_has_no_test_tool():
 
 
 @pytest.mark.parametrize("connected, kind, state", [
-    (True, "healthy", "ok"),                    # 正常
+    (True, "healthy", "ok"),                    # 成功
     (False, "healthy", "ok"),                   # connectable read before the consent ended: trust the check
-    (False, "credential_required", "none"),     # 未授權
-    (True, "credential_required", "expired"),   # 授權失效: the record is there, the token is not usable
-    (True, "refresh_failed", "expired"),        # 授權失效 (today's vans-mcp)
-    (True, "upstream_error", "broken"),         # 工具故障 (today's 社團預約板 after re-authorization)
-    (True, "unreachable", "broken"),            # 工具故障
-    (True, "cannot_check", "unknown"),          # 已授權過: only the record is known
-    (False, "cannot_check", "none"),            # 未授權
+    (False, "credential_required", "none"),     # 還沒連結
+    (True, "credential_required", "expired"),   # 失敗: the record is there, the token is not usable
+    (True, "refresh_failed", "expired"),        # 失敗 (today's vans-mcp)
+    (True, "upstream_error", "broken"),         # 失敗, 請告訴老師 (today's 社團預約板 after re-authorization)
+    (True, "unreachable", "broken"),            # 失敗, 請告訴老師
+    (True, "cannot_check", "unknown"),          # 已連結: only the record is known
+    (False, "cannot_check", "none"),            # 還沒連結
 ])
 def test_the_state_of_one_tool(connected, kind, state):
     assert auth_state(connected, {"kind": kind}) == state

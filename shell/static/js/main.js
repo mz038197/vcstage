@@ -220,7 +220,7 @@ function wireChrome(){
 }
 
 async function boot(){
-  wireChrome(); wireDock(); watchStage();
+  wireChrome(); wireDock(); wireAuth(); watchStage();
   document.getElementById("stage").addEventListener("load", styleStageScrollbars);
   document.getElementById("stage").addEventListener("load", noteKeysOfStage);
   styleStageScrollbars();   // the first page may be loaded already

@@ -15,16 +15,18 @@ const SET = {spaces: null, auth: null, loginMsg: "",
              spaceOpen: false,   // the 詳細內容 of the block is open
              window: {url: null, problem: ""},   // the 確認視窗, or why there is none
              selMsg: "", selOk: false, selDetails: null, selOpen: false,   // the result under the Space
-             revoke: null,   // {key: "mcp:3", busy}: the tool whose 撤銷授權 was clicked once; null = none
-             revokeMsg: "",
+             revoke: null,   // {key: "mcp:3", busy}: the tool whose 撤銷 was clicked once; null = none
+             revokeMsg: "", authBusy: false,   // authBusy: step 3 checks the tools now
              testState: "idle", testText: "", testErr: "", testDetails: null, testOpen: false,
              form: null};   // {base, email} typed in a failed login; STATUS stays what the server says
+
+let AUTH_ASKED = 0;   // the number of the newest check in step 3
 
 function isConfigured(){
   return STATUS && STATUS.logged_in && STATUS.space_id && STATUS.app_id;
 }
 
-// tool: a small button at the right end of the title, e.g. 重新檢查 in step 3
+// tool: something small at the right end of the title, e.g. 檢查中… in step 3
 function stepCard(n, title, body, {locked = false, ok = false, tool = ""} = {}){
   return `<div class="card ${locked ? "locked" : ""} ${ok ? "ok" : ""}">
     <h2><span class="num">${n}</span>${title}${tool ? `<span class="cardtool">${tool}</span>` : ""}</h2>${body}</div>`;
@@ -83,26 +85,36 @@ function keepFocus(box, render){
   next?.focus({preventScroll: !!box.closest("#settings")});   // there keepPlace() scrolls
 }
 
-// The state of one tool, from the server's check (docs/adr/0003):
-// ok 正常 | none 未授權 | expired 授權失效 | broken 工具故障 | unknown 已授權過 (the check could not run)
+// The state of one tool, from the server's check (docs/adr/0003), and what the student sees:
+// ok | none: not linked, so no tag | expired: the link does not work | broken: the tool's server does not work
+// | unknown: linked, but the check could not run
 const AUTH_STATE = {
-  ok:      {label: "正常"},
-  none:    {label: "未授權", link: "授權"},
-  expired: {label: "授權失效", link: "重新授權", say: "平台還記得你授權過，但這個授權已經不能用了。請重新授權。"},
-  broken:  {label: "工具故障", say: "這個工具的伺服器出錯了，或連不到。請告訴老師。"},
-  unknown: {label: "已授權過", link: "重新授權", say: "無法確認授權還能不能用。如果 agent 用不了這個工具，請重新授權。"},
+  ok:      {tag: "成功", look: "ok", revoke: true},
+  none:    {},
+  expired: {tag: "失敗", look: "bad"},
+  broken:  {tag: "失敗", look: "bad", say: "請告訴老師。"},
+  unknown: {tag: "已連結", look: "unknown", revoke: true,
+            say: "無法確認能不能用。如果 agent 用不了這個工具，請按「撤銷」，再按「連結」。"},
 };
 const authStateOf = l => l.state || (l.connected ? "unknown" : "none");
 
-// 撤銷授權, for every tool with an authorization record (connected). The state is not enough:
-// a tool that needs no authorization can check as 正常 with no record, and there is nothing to revoke.
+// 連結 opens the page of the platform. 重新連結 revokes the old authorization first (linkAgain).
+function linkButton(kind, l){
+  const state = authStateOf(l), busy = SET.revoke && SET.revoke.busy;
+  if (state === "none") return `<a class="authgo" href="${esc(l.url)}" target="_blank" rel="noopener">連結</a>`;
+  if (state !== "expired") return "";
+  return `<button class="authgo" onclick="linkAgain('${kind}', ${Number(l.id)})" ${busy ? "disabled" : ""}>重新連結</button>`;
+}
+
+// 撤銷, for a tool with an authorization record (connected). The state is not enough:
+// a tool that needs no authorization can check as ok with no record, and there is nothing to revoke.
 // The first click turns the button into 確定撤銷？; the second click revokes.
 function revokeButton(kind, l){
-  if (!l.connected) return "";
+  if (!l.connected || !AUTH_STATE[authStateOf(l)].revoke) return "";
   const key = `${kind}:${l.id}`, r = SET.revoke && SET.revoke.key === key ? SET.revoke : null;
   const busy = SET.revoke && SET.revoke.busy;   // one revoke at a time
-  if (!r) return `<button class="authrevoke" onclick="askRevoke('${key}')" ${busy ? "disabled" : ""}>撤銷授權</button>`;
-  return r.busy ? `<button class="authrevoke sure" disabled>撤銷中…</button>`
+  if (!r) return `<button class="authrevoke" onclick="askRevoke('${key}')" ${busy ? "disabled" : ""}>撤銷</button>`;
+  return r.busy ? `<button class="authrevoke" disabled>撤銷中…</button>`
     : `<button class="authrevoke sure" onclick="doRevoke('${kind}', ${Number(l.id)})">確定撤銷？</button>
        <button class="authrevoke" onclick="askRevoke(null)">取消</button>`;
 }
@@ -111,11 +123,9 @@ function revokeButton(kind, l){
 function authGroup(title, kind, items){
   if (!items.length) return "";
   return `<div class="authgrp"><div class="authh">${title}</div><ul class="authlist">${items.map(l => {
-    const key = authStateOf(l), st = AUTH_STATE[key];
-    const badge = !st.label ? "" : key === "ok" ? `<span class="authok">${st.label}</span>`
-                : `<span class="authbadge ${key}">${st.label}</span>`;
-    const link = st.link ? `<a class="authgo" href="${esc(l.url)}" target="_blank" rel="noopener">${st.link}</a>` : "";
-    return `<li><span class="authname">${esc(l.name)}</span>${badge}${link}${revokeButton(kind, l)}
+    const st = AUTH_STATE[authStateOf(l)];
+    const tag = st.tag ? `<span class="authbadge ${st.look}">${st.tag}</span>` : "";
+    return `<li><span class="authname">${esc(l.name)}</span>${tag}${linkButton(kind, l)}${revokeButton(kind, l)}
       ${st.say ? `<span class="authsay">${st.say}</span>` : ""}</li>`;
   }).join("")}</ul></div>`;
 }
@@ -126,7 +136,8 @@ function authStep(){
   let body, ok = false;
   if (locked) body = `<p>先完成第 1、2 步。</p>`;
   else if (!a) body = `<p class="meta">檢查授權中&hellip;</p>`;
-  else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>`;
+  else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>
+    <p class="msgline meta">關掉連線設定再打開，就會再檢查一次。</p>`;
   else {
     const all = [...a.mcp, ...a.api];
     ok = all.length > 0 && all.every(l => authStateOf(l) === "ok");
@@ -136,8 +147,7 @@ function authStep(){
       : `${authGroup("MCP 工具", "mcp", a.mcp)}${authGroup("API 工具", "api", a.api)}`;
     if (SET.revokeMsg) body += `<div class="msgline err">${esc(SET.revokeMsg)}</div>`;
   }
-  const tool = locked ? "" : a ? `<button class="save ghost small" onclick="loadAuth(this)">重新檢查</button>`
-                               : `<button class="save ghost small" disabled>檢查中…</button>`;
+  const tool = !locked && a && SET.authBusy ? `<span class="meta">檢查中…</span>` : "";
   return stepCard(3, "授權 MCP 和 API 工具", body, {locked, ok, tool});
 }
 
@@ -192,7 +202,7 @@ async function refreshSettings(opened){
     SET.spaces = r.data.spaces;
   }
   renderSettings();
-  if (STATUS.space_id && !SET.auth) await loadAuth();
+  if (STATUS.space_id && (opened || !SET.auth)) await loadAuth();
 }
 
 function handleAuthFail(r){
@@ -243,33 +253,67 @@ async function doLogout(){
 }
 
 // The MCP 工具 and API tools of this Space, and whether each authorization still works.
-// The server checks each one on the platform, so this takes a few seconds.
-// "重新檢查" calls this again after the student authorized in the platform.
-async function loadAuth(btn){
-  if (btn){ btn.disabled = true; btn.textContent = "檢查中…"; }
-  SET.revoke = null; SET.revokeMsg = "";
+// The server checks each one on the platform, so this takes a few seconds. The old list stays until the answer is here.
+async function loadAuth(){
+  const mine = ++AUTH_ASKED;
+  SET.revoke = null; SET.revokeMsg = ""; SET.authBusy = true;
+  renderSettings();
   const r = await getJSON("/api/oauth_links");
+  if (mine !== AUTH_ASKED) return;   // a newer check or a revoke started: this answer can be from before it
+  SET.authBusy = false;
   if (r.status === 401) return handleAuthFail(r);
   SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};
   renderSettings();
 }
 
-// The first click on 撤銷授權 only asks. key null = 取消.
+// The student links a tool in another tab or window. When they come back to VCStage, step 3 checks again.
+function wireAuth(){
+  let away = false;
+  const leave = () => { away = true; };
+  const comeBack = () => {
+    if (!away) return;
+    away = false;
+    const busy = SET.revoke && SET.revoke.busy;   // the end of a revoke checks too
+    if (SETTINGS_OPEN && STATUS && STATUS.logged_in && STATUS.space_id && !busy) loadAuth();
+  };
+  // A click in the stage takes the focus from this page too, but the student is still here.
+  window.addEventListener("blur", () => { if (document.activeElement?.tagName !== "IFRAME") leave(); });
+  window.addEventListener("focus", comeBack);
+  document.addEventListener("visibilitychange", () => document.hidden ? leave() : comeBack());
+}
+
+// The first click on 撤銷 only asks. key null = 取消.
 function askRevoke(key){
   if (SET.revoke && SET.revoke.busy) return;
   SET.revoke = key ? {key, busy: false} : null; SET.revokeMsg = "";
   renderSettings();
 }
 
-// Revoke one authorization on the platform, then check every tool again.
-async function doRevoke(kind, id){
-  SET.revoke = {key: `${kind}:${id}`, busy: true}; renderSettings();
+// Revoke one authorization on the platform, then check every tool again. then(ok) runs before that check.
+async function doRevoke(kind, id, then = () => {}){
+  AUTH_ASKED++; SET.authBusy = false;   // a check that runs now is too old
+  SET.revoke = {key: `${kind}:${id}`, busy: true}; SET.revokeMsg = ""; renderSettings();
   const r = await postJSON("/api/oauth_revoke", {kind, id});
+  then(r.ok);
   SET.revoke = null;
   if (r.status === 401) return handleAuthFail(r);
-  SET.revokeMsg = r.ok ? "" : (r.data.error || "撤銷授權失敗。");
-  if (r.ok){ SET.auth = null; renderSettings(); await loadAuth(); }
-  else renderSettings();
+  if (r.ok){
+    // Not linked from now on. An old 重新連結 on the screen could revoke the new authorization.
+    const l = SET.auth?.[kind]?.find(one => one.id === id);
+    if (l) Object.assign(l, {connected: false, state: "none"});
+    return loadAuth();
+  }
+  SET.revokeMsg = r.data.error || "撤銷失敗，請再試一次。";
+  renderSettings();
+}
+
+// 重新連結: revoke the old authorization, then open the page of the platform. The tab opens in the click itself,
+// because a browser can block a tab that opens later. When it blocks this one too, 連結 is there after the check.
+function linkAgain(kind, id){
+  if (SET.revoke && SET.revoke.busy) return;
+  const l = SET.auth[kind].find(one => one.id === id), tab = window.open("", "_blank");
+  if (tab){ tab.opener = null; tab.document.body.textContent = "正在打開連結頁…"; }
+  return doRevoke(kind, id, ok => { if (tab) ok ? tab.location.replace(l.url) : tab.close(); });
 }
 
 async function doTest(){

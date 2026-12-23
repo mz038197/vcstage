@@ -979,7 +979,7 @@ class RevokeBody(BaseModel):
 
 @app.post("/api/oauth_revoke")
 def oauth_revoke(body: RevokeBody):
-    """撤銷這個帳號對一項 MCP 工具或 API 工具的授權。之後要用這個工具，得重新授權。"""
+    """撤銷這個帳號對一項 MCP 工具或 API 工具的授權。之後要用這個工具，得再連結一次。"""
     c = require_client()
     if body.kind not in AUTH_KINDS:
         raise HTTPException(400, f"不認得的工具種類：{body.kind}。")

@@ -1,0 +1,207 @@
+// Step 3 of the 連線設定, for tests/test_auth_page.py: node auth_page.js <shell/static/js> <test>
+// The browser and the server are fakes. Each request waits until the test answers it.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const requests = [];   // each fetch: { url, body, answer(data, status) }
+const tabs = [];       // each window.open: { url, closed }
+const listeners = {};
+let popupsBlocked = false;
+
+const element = () => ({ innerHTML: "", textContent: "", contains: () => false, querySelectorAll: () => [] });
+const boxes = {};
+const document = {
+  hidden: false, activeElement: { tagName: "BODY" },
+  getElementById: id => (boxes[id] ??= element()),
+  addEventListener: (name, run) => { (listeners[name] ??= []).push(run); },
+};
+const page = {
+  document, console, Date, setTimeout,
+  addEventListener: document.addEventListener,
+  fetch: (url, { body }) => new Promise(resolve => requests.push({
+    url, body: body && JSON.parse(body),
+    answer: (data, status = 200) => resolve({ ok: status < 400, status, json: async () => data }),
+  })),
+  open: () => {
+    if (popupsBlocked) return null;
+    const tab = { url: "", closed: false, opener: page, document: { body: element() }, close() { this.closed = true; } };
+    tab.location = { replace: url => { tab.url = url; } };
+    tabs.push(tab);
+    return tab;
+  },
+  // the parts of the other files that step 3 needs
+  syncConn() {}, keepPlace: render => render(), findSpaceAgents() {}, goToSpaceAgents() {}, projectAgents: () => "",
+  spaceAgents: () => "", spaceChoice: () => "", startLists() {}, loadProjectAgents() {}, onLoginChanged() {},
+};
+page.window = page;
+vm.createContext(page);
+for (const file of ["util.js", "settings.js"])
+  vm.runInContext(fs.readFileSync(path.join(process.argv[2], file), "utf-8"), page, { filename: file });
+const run = code => vm.runInContext(code, page);
+run(`STATUS = {logged_in: true, space_id: "2", app_id: "", email: "", base_url: ""}; SETTINGS_OPEN = true; SET.spaces = [];
+     wireAuth();`);
+
+const URL_OF = "http://platform/connect?mcp_id=20";
+const tool = (state, more = {}) => ({ id: 20, name: "vans-mcp", url: URL_OF, connected: state !== "none", state, ...more });
+const list = (...mcp) => ({ mcp, api: [] });
+const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+const step = () => boxes["set-3"].innerHTML;
+const words = () => step().replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const show = data => { page.given = data; run("SET.auth = given; renderSettings();"); };
+const fire = name => (listeners[name] || []).forEach(each => each());
+const leave = () => { document.hidden = true; fire("blur"); fire("visibilitychange"); };
+const comeBack = () => { document.hidden = false; fire("visibilitychange"); fire("focus"); };
+const last = () => requests.at(-1);
+
+const tests = {
+  async not_linked_has_only_the_link_button() {
+    show(list(tool("none")));
+    assert.match(words(), /vans-mcp 連結$/);
+    assert.ok(step().includes(`href="${URL_OF}"`));
+    assert.ok(!step().includes("authbadge"));
+  },
+
+  async linked_is_green_with_a_small_revoke() {
+    show(list(tool("ok")));
+    assert.match(words(), /vans-mcp 成功 撤銷$/);
+    assert.ok(step().includes("authbadge ok"));
+  },
+
+  async a_tool_that_needs_no_authorization_has_nothing_to_revoke() {
+    show(list(tool("ok", { connected: false })));
+    assert.match(words(), /vans-mcp 成功$/);
+  },
+
+  async a_failed_link_is_red_with_link_again() {
+    show(list(tool("expired")));
+    assert.match(words(), /vans-mcp 失敗 重新連結$/);
+    assert.ok(step().includes("authbadge bad"));
+  },
+
+  async a_broken_server_says_tell_the_teacher() {
+    show(list(tool("broken")));
+    assert.match(words(), /vans-mcp 失敗 請告訴老師。$/);
+    assert.ok(step().includes("authbadge bad"));
+  },
+
+  async a_link_that_nobody_could_check_is_neither_green_nor_red() {
+    show(list(tool("unknown")));
+    assert.match(words(), /vans-mcp 已連結 撤銷 .*無法確認/);
+    assert.ok(step().includes("authbadge unknown"));
+  },
+
+  async api_tools_look_the_same() {
+    show({ mcp: [], api: [tool("expired")] });
+    assert.match(words(), /API 工具 vans-mcp 失敗 重新連結$/);
+  },
+
+  async link_again_revokes_first_and_then_opens_the_link_page() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    assert.equal(tabs.length, 1);          // in the click itself, or the browser blocks it
+    assert.equal(tabs[0].url, "");
+    assert.equal(tabs[0].opener, null);
+    assert.equal(last().url, "/api/oauth_revoke");
+    assert.deepEqual(last().body, { kind: "mcp", id: 20 });
+    last().answer({ ok: true });
+    await settle();
+    assert.equal(tabs[0].url, URL_OF);
+    assert.equal(last().url, "/api/oauth_links");
+    assert.match(words(), /檢查中… .*vans-mcp 連結$/);   // before the check: 重新連結 here could revoke the new authorization
+    last().answer(list(tool("none")));     // the student closes the link page: not linked, so 連結
+    await settle();
+    assert.match(words(), /vans-mcp 連結$/);
+  },
+
+  async a_second_click_on_link_again_does_nothing() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20); linkAgain("mcp", 20)`);
+    assert.equal(tabs.length, 1);
+    assert.equal(requests.length, 1);
+  },
+
+  async a_failed_revoke_closes_the_page_and_says_why() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    last().answer({ error: "平台出錯了。" }, 502);
+    await settle();
+    assert.equal(tabs[0].closed, true);
+    assert.equal(tabs[0].url, "");
+    assert.match(words(), /失敗 重新連結 平台出錯了。$/);
+  },
+
+  async a_blocked_page_leaves_the_link_button() {
+    popupsBlocked = true;
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    last().answer({ ok: true });
+    await settle();
+    last().answer(list(tool("none")));
+    await settle();
+    assert.match(words(), /vans-mcp 連結/);
+  },
+
+  async the_way_back_checks_again_one_time() {
+    show(list(tool("none")));
+    leave(); comeBack();
+    assert.deepEqual(requests.map(r => r.url), ["/api/oauth_links"]);
+    assert.match(words(), /檢查中/);
+    last().answer(list(tool("ok")));
+    await settle();
+    assert.match(words(), /vans-mcp 成功 撤銷$/);
+    assert.ok(!words().includes("檢查中"));
+  },
+
+  async another_window_counts_as_a_way_back() {
+    show(list(tool("none")));
+    fire("blur"); fire("focus");
+    assert.equal(requests.length, 1);
+  },
+
+  async a_click_in_the_stage_is_not_a_way_back() {
+    show(list(tool("none")));
+    document.activeElement = { tagName: "IFRAME" };
+    fire("blur"); fire("focus");
+    assert.equal(requests.length, 0);
+  },
+
+  async closed_settings_do_not_check() {
+    show(list(tool("none")));
+    run("SETTINGS_OPEN = false");
+    leave(); comeBack();
+    assert.equal(requests.length, 0);
+  },
+
+  async an_old_answer_does_not_replace_a_new_one() {
+    show(list(tool("none")));
+    leave(); comeBack();
+    leave(); comeBack();
+    const [old, now] = requests;
+    now.answer(list(tool("ok")));
+    await settle();
+    old.answer(list(tool("none")));
+    await settle();
+    assert.match(words(), /vans-mcp 成功/);
+  },
+
+  async a_way_back_while_it_revokes_waits_for_the_revoke() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    leave(); comeBack();
+    assert.equal(requests.length, 1);
+    last().answer({ ok: true });
+    await settle();
+    assert.equal(last().url, "/api/oauth_links");
+  },
+
+  async there_is_no_check_again_button() {
+    show(list(tool("ok")));
+    assert.ok(!step().includes("重新檢查"));
+  },
+};
+
+let done = false;
+process.on("exit", code => { if (!done && code === 0) process.exitCode = 1; });   // a promise that never settles
+tests[process.argv[3]]().then(() => { done = true; }, e => { console.error(e); process.exit(1); });
