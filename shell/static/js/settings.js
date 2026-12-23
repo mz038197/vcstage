@@ -16,7 +16,8 @@ const SET = {spaces: null, auth: null, loginMsg: "",
              window: {url: null, problem: ""},   // the 確認視窗, or why there is none
              selMsg: "", selOk: false, selDetails: null, selOpen: false,   // the result under the Space
              revoke: null,   // {key: "mcp:3", busy}: the tool whose 撤銷 was clicked once; null = none
-             revokeMsg: "", authBusy: false,   // authBusy: step 3 checks the tools now
+             revokeMsg: "", revokeOf: null,   // why a revoke failed, and {kind, id, state}: the tool, as it was then
+             authBusy: false,   // authBusy: step 3 checks the tools now
              testState: "idle", testText: "", testErr: "", testDetails: null, testOpen: false,
              form: null};   // {base, email} typed in a failed login; STATUS stays what the server says
 
@@ -261,6 +262,7 @@ async function doLogout(){
 // The MCP 工具 and API tools of this Space, and whether each authorization still works.
 // The server checks each one on the platform, so this takes a few seconds. The old list stays until the answer is here.
 async function loadAuth(){
+  if (SET.revoke && SET.revoke.busy) return;   // the end of the revoke checks
   const mine = ++AUTH_ASKED;
   SET.revoke = null; SET.authBusy = true;
   renderSettings();
@@ -269,8 +271,12 @@ async function loadAuth(){
   SET.authBusy = false;
   if (r.status === 401) return handleAuthFail(r);
   SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};
+  const of = SET.revokeOf, l = of && authTool(of.kind, of.id);
+  if (l && authStateOf(l) !== of.state) SET.revokeMsg = "";   // the student solved it somewhere else
   renderSettings();
 }
+
+const authTool = (kind, id) => SET.auth?.[kind]?.find(one => one.id === id);
 
 // Another Space or another login: the list, and a check that runs now, are about the old one.
 function forgetAuth(){
@@ -285,8 +291,7 @@ function wireAuth(){
   const comeBack = () => {
     if (!away) return;
     away = false;
-    const busy = SET.revoke && SET.revoke.busy;   // the end of a revoke checks too
-    if (SETTINGS_OPEN && STATUS && STATUS.logged_in && STATUS.space_id && !busy) loadAuth();
+    if (SETTINGS_OPEN && STATUS && STATUS.logged_in && STATUS.space_id) loadAuth();
   };
   // A click in the stage takes the focus from this page too, but the student is still here.
   window.addEventListener("blur", () => { if (document.activeElement?.tagName !== "IFRAME") leave(); });
@@ -304,18 +309,20 @@ function askRevoke(key){
 // Revoke one authorization on the platform, then check every tool again. onAnswer(ok) runs before that check.
 async function doRevoke(kind, id, onAnswer = () => {}){
   AUTH_ASKED++; SET.authBusy = false;   // a check that runs now is too old
-  SET.revoke = {key: `${kind}:${id}`, busy: true}; SET.revokeMsg = ""; renderSettings();
+  const mine = SET.revoke = {key: `${kind}:${id}`, busy: true}, l = authTool(kind, id);
+  SET.revokeMsg = ""; renderSettings();
   const r = await postJSON("/api/oauth_revoke", {kind, id});
   onAnswer(r.ok);
+  if (SET.revoke !== mine) return;   // forgetAuth: another Space or login now
   SET.revoke = null;
   if (r.status === 401) return handleAuthFail(r);
   if (r.ok){
     // Not linked from now on. An old 重新連結 on the screen could revoke the new authorization.
-    const l = SET.auth?.[kind]?.find(one => one.id === id);
     if (l) Object.assign(l, {connected: false, state: "none"});
     return loadAuth();
   }
   SET.revokeMsg = r.data.error || "撤銷失敗，請再試一次。";
+  SET.revokeOf = l && {kind, id, state: authStateOf(l)};
   return loadAuth();
 }
 
@@ -323,7 +330,7 @@ async function doRevoke(kind, id, onAnswer = () => {}){
 // because a browser can block a tab that opens later. When it blocks this one too, 連結 is there after the check.
 function linkAgain(kind, id){
   if (SET.revoke && SET.revoke.busy) return;
-  const l = SET.auth[kind].find(one => one.id === id), tab = window.open("", "_blank");
+  const l = authTool(kind, id), tab = window.open("", "_blank");
   if (tab){ tab.opener = null; tab.document.body.textContent = "正在打開連結頁…"; }
   return doRevoke(kind, id, ok => { if (tab) ok ? tab.location.replace(l.url) : tab.close(); });
 }

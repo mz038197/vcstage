@@ -67,6 +67,7 @@ def test_a_tool_test_with_an_upstream_error_is_an_upstream_error():
 
 
 def test_a_tool_test_that_the_api_refuses_needs_credentials():
+    """Not from the real server: the form of the 500 below, with 401."""
     body = {"success": False, "latency_ms": 300,
             "body_preview": '{"error": "Tool list_slots execution failed. Status Code: 401, UNAUTHORIZED"}'}
     assert check_from_tool_test(200, body) == {"kind": "credential_required"}

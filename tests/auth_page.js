@@ -200,6 +200,41 @@ const tests = {
     assert.equal(run("SET.authBusy"), false);
   },
 
+  async the_reason_goes_away_when_the_tool_works() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    last().answer({ error: "平台出錯了。" }, 502);
+    await settle();
+    last().answer(list(tool("expired")));
+    await settle();
+    assert.match(words(), /平台出錯了。$/);
+    leave(); comeBack();                   // they linked it in Agent Builder
+    last().answer(list(tool("ok")));
+    await settle();
+    assert.match(words(), /vans-mcp 成功 撤銷$/);
+  },
+
+  async a_late_revoke_answer_does_not_count_in_a_new_space() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    run("forgetAuth()");
+    show(list(tool("none")));
+    requests[0].answer({ error: "平台出錯了。" }, 502);
+    await settle();
+    assert.equal(tabs[0].closed, true);
+    assert.equal(requests.length, 1);
+    assert.match(words(), /vans-mcp 連結$/);
+  },
+
+  async no_check_starts_while_a_revoke_runs() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    run("loadAuth()");                     // the student opens the settings again
+    run(`linkAgain("mcp", 20)`);
+    assert.equal(requests.length, 1);
+    assert.equal(tabs.length, 1);
+  },
+
   async link_again_waits_for_the_check() {
     show(list(tool("expired")));
     leave(); comeBack();                   // they linked it somewhere else: a click now would revoke that
