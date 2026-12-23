@@ -28,6 +28,7 @@ from .space_agents import is_llm
 
 UNCHANGED = "什麼都沒有變。"
 ONLY_EARLIER = "這次改的沒有存進去，上次存好的設定還在。"   # instead of UNCHANGED, when an earlier change of this window is on the platform
+EARLIER_UNKNOWN = "這次改的沒有存進去，上次儲存的結果還不知道。"   # the same, when the earlier PUT of this window is still in desk.unsettled
 NO_RIGHT = "你的帳號不能改這個 agent。{}"
 LOGIN_ENDED = "登入過期了，{}請再登入，再改一次。"
 NOT_SAVED = "平台沒有回答。VCStage 看過了，{}請再按一次。"
@@ -288,7 +289,8 @@ class Saving:
         except NotFoundError as error:
             raise Stop("no_such_agent", details=error.details)
         except (AuthError, ForbiddenError) as error:
-            raise self.refused(error)
+            sent = self.desk.unsettled.get(self.key)
+            raise self.refused(error, EARLIER_UNKNOWN if sent and sent.plan is self.plan else None)
         if not is_llm(now):
             raise Stop("platform_moved")
         return now
@@ -333,18 +335,19 @@ class Saving:
                     for name, value in part.fields(before).items()}
             self.put_back(before, f"平台少了它原來的設定（{texts_of(lost)}）", more | self.missing(before, after), lost)
 
-    def refused(self, error: MitacError) -> Stop:
-        """This press changed nothing, and why."""
+    def refused(self, error: MitacError, left: str | None = None) -> Stop:
+        """This press changed nothing, and why. left: what is on the platform now, in words."""
+        left = left or self.unchanged
         if isinstance(error, AuthError):
-            return Stop("login_ended", LOGIN_ENDED.format(self.unchanged), error.details)
+            return Stop("login_ended", LOGIN_ENDED.format(left), error.details)
         if isinstance(error, NetworkError):
             return Stop("network", NOT_SAVED.format(ONLY_EARLIER if self.has_earlier else "沒有存進去。"), error.details)
         if isinstance(error, ForbiddenError):
-            return Stop("no_right", NO_RIGHT.format(self.unchanged), error.details)
+            return Stop("no_right", NO_RIGHT.format(left), error.details)
         if isinstance(error, TooManyError):
-            return Stop("too_many", f"{self.unchanged}{error}", error.details)
+            return Stop("too_many", f"{left}{error}", error.details)
         stop = explain(self.client, self.space, error)
-        return Stop(stop.code, f"{self.unchanged}{stop}", error.details)
+        return Stop(stop.code, f"{left}{stop}", error.details)
 
     def is_healthy(self) -> bool | None:
         """None: the platform does not say it. When VCStage knew that it cannot chat with the open PUT, no answer changes nothing."""

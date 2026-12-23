@@ -668,6 +668,20 @@ def test_a_second_press_that_fails_says_that_the_first_change_is_saved(teacher, 
         login_again(platform)
 
 
+@pytest.mark.parametrize("status, words", [
+    (401, "登入過期了，這次改的沒有存進去，上次儲存的結果還不知道。請再登入，再改一次。"),
+    (403, "你的帳號不能改這個 agent。這次改的沒有存進去，上次儲存的結果還不知道。")])
+def test_a_second_press_that_cannot_read_the_agent_does_not_say_that_nothing_changed(teacher, platform, status, words):  # noqa: F811
+    plan = first_save(teacher, platform)
+    platform.failures["GET", "/agents/88"] = (status, {})
+    assert save(teacher, plan, **BOTH)["message"] == words
+    platform.failures.clear()
+    login_again(platform)
+    other = look(teacher)
+    platform.failures["GET", "/agents/88"] = (status, {})
+    assert "什麼都沒有變。" in save(teacher, other, **BOTH)["message"]   # another window did not send anything
+
+
 def test_a_login_that_ended_before_a_later_press_says_it_too(teacher, platform):  # noqa: F811
     plan = first_save(teacher, platform)
     refuses(platform)
