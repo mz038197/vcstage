@@ -1,5 +1,5 @@
 // The window 修改 (docs/design/make-agent.md, section 7.6). plan.fields: the file. plan.unsent: it has changes that
-// the platform does not have yet.
+// the platform does not have yet. The window has no tools: the line of the file stays.
 WINDOWS.edit = {
   heading: () => `修改${called()}`,
   go: "儲存",
@@ -12,7 +12,7 @@ WINDOWS.edit = {
     const typed = before.fields;
     if (typed && before.from && !sameFields(before.from, plan.fields) && !sameFields(typed, plan.fields))
       PLAN = {...plan, plan_id: "", fields: before.from};
-    form = makeForm({start: PLAN.fields, typed: before, myTool: plan.my_tool, onType: () => form.onType()});
+    form = makeForm({start: PLAN.fields, typed: before, withTools: false, onType: () => form.onType()});
   },
 
   open(failure){

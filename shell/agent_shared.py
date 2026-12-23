@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from . import agent_files, agent_make, agent_repair, agent_versions
-from .agent_compare import same_settings, was_changed
+from . import agent_files, agent_first_tools, agent_make, agent_repair, agent_versions
+from .agent_compare import is_sent, was_changed
 from .agent_update import Mine, find_mine, read_mine, read_platform
 from .agent_work import Desk, Plan, stops, success
 
@@ -36,8 +36,8 @@ def plan_delete(desk: Desk, mine: Mine) -> Plan:
 
 def needs_only_the_list(desk: Desk, mine: Mine, agent: dict) -> bool:
     """接上 does not change the agent, so it needs no choice."""
-    return not agent_versions.is_listed(desk, mine.record) and not mine.record["tools_waiting"] \
-        and same_settings(asdict(mine.settings), mine.record["sent"]) \
+    return not agent_versions.is_listed(desk, mine.record) and agent_first_tools.are_connected(mine.record) \
+        and is_sent(mine.settings, mine.record) \
         and not was_changed(agent, mine.record, mine.settings) and agent_repair.plan(desk, mine) is None
 
 

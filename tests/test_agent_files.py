@@ -244,6 +244,8 @@ BROKEN_RECORDS = {
     "a missing field": ({k: v for k, v in RECORD.items() if k != "agent_id"},
                         f"建立記錄（pirate_shop.record.json）壞了：少了 agent_id。{CHOOSE}"),
     "another type": ({**RECORD, "app_id": "76"}, f"建立記錄（pirate_shop.record.json）壞了：app_id 的內容不對。{CHOOSE}"),
+    "another type of a new field": ({**RECORD, "first_tools": True},
+                                    f"建立記錄（pirate_shop.record.json）壞了：first_tools 的內容不對。{CHOOSE}"),
     "a part is missing": ({**RECORD, "sent": {}}, f"建立記錄（pirate_shop.record.json）壞了：少了 sent.name。{CHOOSE}"),
     "a newer version": ({"version": 2}, "建立記錄（pirate_shop.record.json）是新版的 VCStage 寫的。請先更新 VCStage。"),
 }

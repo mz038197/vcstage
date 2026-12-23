@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import agent_files, my_tools_elsewhere
-from .agent_compare import last_sent, same_settings, was_changed
+from . import agent_files, agent_first_tools, my_tools_elsewhere
+from .agent_compare import is_sent, last_sent, was_changed
 from .agent_files import AgentFile, BrokenRecord, Place, Settings
 from .agent_tools import TOOLS_UNCLEAR, find_tools
 from .agents_order import ordered
@@ -195,10 +195,11 @@ def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dic
     if good:
         row.platform_name = good["platform_name"]
         row.copy, row.work = agent_files.copy_of(place, file, good), work
-        if good["tools_waiting"]:
+        first_tools = agent_first_tools.state(good)
+        if first_tools == agent_first_tools.WAITING:
             row.states.add("tools_waiting")
             row.notes.append(NO_TOOLS)
-        elif good["mcp_id"] is None:
+        elif first_tools == agent_first_tools.UNCLEAR:
             row.notes.append(TOOLS_UNCLEAR)
     if agent and agent.problem:
         row.text = f"{file}.md：{agent.problem}"
@@ -213,7 +214,7 @@ def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dic
         "broken": bool(agent and agent.problem),
         "other_space": bool(good and agents) and good["space_id"] != agents["space_id"],
         "not_sent": record is None,
-        "changed": bool(good and settings) and not same_settings(vars(settings), good["sent"]),
+        "changed": bool(good and settings) and not is_sent(settings, good),
         "not_listed": entry is None,
         "latest": True,
     }.items() if fits}
@@ -380,11 +381,11 @@ def look(client, space: int, row: Row, apps: dict[int, dict], why_missing, my_to
             has_other_name(row, agent)
         elif row.record:
             record = last_sent(row.record, row.copy, agent)
-            if was_changed(agent, record, row.settings, row.work):
+            if was_changed(agent, record, row.settings):
                 row.states.add("platform_changed")
             if row.settings:   # git can put back an old 建立記錄, so the files alone do not say it
                 row.states.discard("changed")
-                if not same_settings(vars(row.settings), record["sent"]):
+                if not is_sent(row.settings, record):
                     row.states.add("changed")
 
 

@@ -218,7 +218,7 @@ def test_need_auth_waits_for_the_authorization(start):
     project = start("need_auth")
     file = project.make(space_id=None)["file"]
     assert (row()["state"], row()["can_chat"]) == ("tools_waiting", True)
-    refused = project.answer(project.plan("edit", file), "save", fields={**FIELDS, "tools": ALL})
+    refused = project.answer(project.plan("create"), "make", fields={**FIELDS, "name": "另一個", "tools": ALL})
     assert codes(refused) == (False, "need_auth")
     project.log_in()
     assert project.send(file, "go_on")["ok"] and row()["state"] == "latest"

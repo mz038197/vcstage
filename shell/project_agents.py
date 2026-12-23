@@ -15,6 +15,7 @@
     agent_app.py      which App the agent has now
     agent_delete.py   刪除, 繼續刪除 and 接回去. agent_delete_check.py: may VCStage delete this agent now
     agent_send.py     which of them the button of a row starts, from the state of the agent
+    agent_first_tools.py  are the first tools connected? After that the platform holds the tools
     agent_tools.py    the rules for the tools of an agent. agent_tools_send.py sends them
     agent_link.py     接上: a name of a page gets an agent of the Space. Also 是同一個, and the rules of the command use
     agent_ready.py    準備好: an agent of the Space that cannot chat yet gets its App

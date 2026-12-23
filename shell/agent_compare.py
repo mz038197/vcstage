@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict
 
+from . import agent_first_tools
 from .agent_files import CONTROL, FIELD_NAMES, LIMITS, Settings, problems, same_text
 
 TITLES = {"description": "名字和用途", "instruction": "個性"}   # what the student calls the fields of the platform
@@ -30,29 +31,28 @@ def same_settings(one: dict, other: dict) -> bool:
     return all(same_text(one[key], other[key]) for key in FIELD_NAMES)
 
 
-def was_changed(agent: dict, record: dict, settings: Settings | None, work: dict | None = None) -> bool:
-    """Did somebody change the agent on the platform? Not when it has what VCStage read last, or what the file says."""
-    now = texts_now(agent)
-    known = same_texts(now, record["platform"]) or settings is not None and has_settings(agent, record, settings)
-    return not known or bool(lost_names(agent, record, work))
+def tools_are_sent(settings: Settings, record: dict) -> bool:
+    """Is there nothing to do for the line 工具? It counts only until the first tools are connected."""
+    return agent_first_tools.are_connected(record) or same_text(settings.tools, record["sent"]["tools"])
+
+
+def is_sent(settings: Settings, record: dict) -> bool:
+    """Did VCStage send what the file says now?"""
+    return tools_are_sent(settings, record) and same_settings(
+        {**asdict(settings), "tools": ""}, {**record["sent"], "tools": ""})
+
+
+def was_changed(agent: dict, record: dict, settings: Settings | None) -> bool:
+    """Did somebody change the agent on the platform? Not when it has what VCStage read last, or what the file says.
+    The platform holds the tools, so other tools there are not a change."""
+    return not same_texts(texts_now(agent), record["platform"]) \
+        and not (settings is not None and has_settings(agent, record, settings))
 
 
 def has_settings(agent: dict, record: dict, settings: Settings) -> bool:
     """Does the platform say the same as these settings?"""
     return same_texts(texts_now(agent), platform_texts(settings)) \
         or same_settings(asdict(from_platform(agent, record, settings)), asdict(settings))
-
-
-def lost_names(agent: dict, record: dict, work: dict | None = None) -> list[str]:
-    """The tools that VCStage added and that the platform does not have any more. Without an answer about the tools,
-    or about which ones the vans-mcp has, nobody knows, so nothing is lost.
-    work: the half-done work. When it sent tools, VCStage can have taken them out itself."""
-    if "tools" not in agent or work and "tools_before" in work:
-        return []
-    entries = (agent["tools"] or {}).get("mcps") or []
-    entry = next((entry for entry in entries if entry.get("mcp_id") == record.get("mcp_id")), None)
-    names = entry.get("tool_filter") if entry else []
-    return [] if entry and not names else [name for name in record.get("tool_names") or [] if name not in names]
 
 
 def last_sent(record: dict, copy: dict | None, agent: dict) -> dict:

@@ -52,8 +52,9 @@ const sameField = (key, one, other) => linesOf(one[key]).join("\n") === linesOf(
 function sideBySide(leftTitle, left, rightTitle, right){
   const side = (title, text, other) => el("div", {class: "side", tabindex: "0", role: "group", "aria-label": title},
     el("b", {}, title), el("p", {}, ...(text ? marked(text, other) : ["（沒有寫）"])));
-  const different = FIELD_KEYS.filter(key => !sameField(key, left, right));
-  const same = ["name", "purpose", "personality", "tools"].filter(key => !different.includes(key)).map(key => FIELD_TITLES[key]);
+  const keys = FIELD_KEYS.filter(key => key in left && key in right);   // 修改 has no tools
+  const different = keys.filter(key => !sameField(key, left, right));
+  const same = keys.filter(key => !different.includes(key)).map(key => FIELD_TITLES[key]);
   const listed = same.length < 2 ? same.join("") : `${same.slice(0, -1).join("、")}和${same.at(-1)}`;
   return [...different.flatMap(key => [el("h2", {}, FIELD_TITLES[key]),
       el("div", {class: "two"}, side(leftTitle, left[key], right[key]), side(rightTitle, right[key], left[key]))]),
