@@ -151,6 +151,10 @@ def is_from(before: dict, wanted: dict, now: dict) -> bool:
     return any(same(agent, now) for agent in (before, wanted))
 
 
+def in_window(agent: dict) -> set[str]:
+    return set(fields(agent))
+
+
 def old(before: dict, now: dict) -> list[str]:
     """The model of before when the agent has another one now, in words."""
     return [] if same(before, now) else [f"模型 {before['model_name']}" if before.get("model_name") else "模型用 Space 的預設"]

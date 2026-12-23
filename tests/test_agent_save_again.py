@@ -411,3 +411,95 @@ def test_old_settings_that_nobody_could_read_are_in_the_note(teacher, platform):
     assert save(teacher, plan, **SEND)["code"] == "stuck"
     back(platform)
     assert "原來的是：沒有勾 send_email。" in note(teacher)
+
+
+# --- a window that was open already, and a put-back that did not work
+
+
+def test_a_window_that_did_not_show_the_note_shows_it_before_it_saves(teacher, platform):  # noqa: F811
+    other = look(teacher)
+    first_save(teacher, platform, lambda agent: agent.pop("instruction"))
+    platform.agents[88]["tools"]["mcps"][0]["tool_filter"] = list(OLD_NAMES)   # the other window sees no other difference
+    result = save(teacher, other, _8=["club_posts"])
+    assert (result["code"], len(puts(platform))) == ("platform_moved", 1) and "個性" in result["plan"]["agent"]["unknown_save"]
+    assert save(teacher, result["plan"], _8=["club_posts"])["notes"] == [] and note(teacher) is None
+
+
+def test_another_window_saves_as_usual_when_nothing_is_missing(teacher, platform):  # noqa: F811
+    first_save(teacher, platform)
+    assert save(teacher, look(teacher), _8=["club_posts"])["notes"] == []
+
+
+def refuses(platform):  # noqa: F811
+    platform.failures["PUT", "/agents/88"] = (403, {})
+    return "no_right"
+
+
+def cannot_chat(platform):  # noqa: F811
+    sick_with(platform, "club_posts")
+    return "put_back"
+
+
+@pytest.mark.parametrize("second", [refuses, cannot_chat])
+@pytest.mark.parametrize("third, after", [({**SEND, "_8": ["club_posts"]}, SEND["_3"]), ({"_8": ["club_posts"]}, OLD_NAMES)])
+def test_a_press_after_a_second_one_that_changed_nothing(teacher, platform, second, third, after):  # noqa: F811
+    plan = first_save(teacher, platform)
+    code = second(platform)
+    assert save(teacher, plan, **SEND, _8=["club_posts"])["code"] == code
+    platform.failures.clear()
+    back(platform)
+    assert save(teacher, plan, **third)["notes"] == []
+    assert filters(platform) == {3: after, 5: ["school_news"], 8: ["club_posts"]}
+
+
+def test_a_press_after_two_unknown_ones_and_a_put_back(teacher, platform):  # noqa: F811
+    plan = first_save(teacher, platform)
+    nobody_knows(platform)
+    save(teacher, plan, **SEND, _8=["club_posts"])   # stored too, and it cannot chat with that
+    back(platform)
+    cannot_chat(platform)
+    assert save(teacher, plan, **SEND, _8=["club_posts"])["code"] == "put_back" and filters(platform)[3] == SEND["_3"]
+    platform.failures.clear()
+    back(platform)
+    assert save(teacher, plan, _8=["club_posts"])["ok"]
+    assert filters(platform) == {3: OLD_NAMES, 5: ["school_news"], 8: ["club_posts"]}
+
+
+@pytest.mark.parametrize("theirs", [lambda tools: tools.update(api_servers=[{"api_server_id": 6}]), lambda tools: tools["mcps"].pop(1)])
+def test_a_change_of_somebody_after_the_second_press_is_a_conflict(teacher, platform, theirs):  # noqa: F811
+    plan = first_save(teacher, platform)
+    refuses(platform)
+    save(teacher, plan, **SEND, _8=["club_posts"])
+    platform.failures.clear()
+    theirs(platform.agents[88]["tools"])
+    after = copy.deepcopy(platform.agents[88])
+    assert save(teacher, plan, **SEND, _8=["club_posts"])["code"] == "platform_moved" and platform.agents[88] == after
+
+
+def stuck(teacher, platform, status):  # noqa: F811
+    fails_while_putting_back(platform, status, ("PUT",))
+    assert save(teacher, look(teacher), **SEND)["code"] == "stuck"
+    back(platform)
+
+
+@pytest.mark.parametrize("status", [500, 403])
+def test_old_settings_that_did_not_go_back_are_in_each_later_window(teacher, platform, status):  # noqa: F811
+    stuck(teacher, platform, status)
+    for _ in range(2):
+        assert "原來的是：沒有勾 send_email。" in note(teacher)
+    assert save(teacher, look(teacher), _8=["club_posts"])["ok"] and note(teacher) is None
+
+
+@pytest.mark.parametrize("seen_by", ["a window", "a save"])
+def test_old_settings_that_are_back_end_the_note(teacher, platform, seen_by):  # noqa: F811
+    plan = look(teacher)
+    stuck(teacher, platform, 500)
+    platform.agents[88]["tools"]["mcps"][0]["tool_filter"] = list(OLD_NAMES)   # repaired in Agent Builder
+    if seen_by == "a window":
+        assert note(teacher) is None
+    else:
+        refuses(platform)
+        assert save(teacher, plan, _8=["club_posts"])["code"] == "no_right"
+        platform.failures.clear()
+    platform.agents[88]["tools"]["mcps"][0]["tool_filter"] = ["web_search"]
+    assert note(teacher) is None

@@ -218,9 +218,14 @@ def adds(new, old: list) -> bool:
     return new not in old
 
 
+def in_window(agent: dict) -> set[str]:
+    """The names of the ticked tools."""
+    return {name for names in (ticks_of(agent) or {}).values() for name in names or []}
+
+
 def old(before: dict, now: dict) -> list[str]:
     """The ticks of before that are not the ones of now, in words."""
-    ticks, there = ({name for names in (ticks_of(agent) or {}).values() for name in names or []} for agent in (before, now))
+    ticks, there = in_window(before), in_window(now)
     return [*([f"有勾 {'、'.join(sorted(ticks - there))}"] if ticks - there else []),
             *([f"沒有勾 {'、'.join(sorted(there - ticks))}"] if there - ticks else [])]
 

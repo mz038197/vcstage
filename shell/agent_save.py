@@ -10,7 +10,7 @@ A setting is a Part. The student changes one or more of them, and save() sends a
 Only 3 and 4 can put something back, and they look at the platform again after it. No step asks who made the agent.
 When nobody knows how a PUT ended, VCStage remembers it (Sent, in desk.unsettled): one for each agent and account.
 The next press of the same window ends it first, with 3 and 4 (Saving.settle). Each other window undoes nothing.
-It says when it opens which old settings are missing now (note_of_unknown_save). Its save is a usual one.
+It says which old settings are missing now (note_of_unknown_save), when it opens or before it saves. Then its save is a usual one.
 A new setting is a new Part in PARTS. The steps do not change.
 """
 
@@ -60,15 +60,16 @@ class Part:
     different: Callable[[dict, dict], list[str]]        # different(wanted, after): what the platform did not store
     # is_from(before, wanted, now): is all that is there now from one of the two? A tool can be missing.
     is_from: Callable[[dict, dict, dict], bool]
+    in_window: Callable[[dict], set[str]]   # in_window(agent): the names in lost() that the student can choose again here
     old: Callable[[dict, dict], list[str]]  # old(before, now): what was different before, in words
     check: Callable[[MitacClient, int, dict], None] = lambda _client, _space, _wanted: None     # a Stop: it cannot work
     saved: Callable[[Desk, int, int], None] = lambda _desk, _space, _agent: None    # the platform has it now
 
 
 PARTS = {"tools": Part(agent_ticks.fields, agent_ticks.change, agent_ticks.same, agent_ticks.lost, agent_ticks.different,
-                       agent_ticks.is_from, agent_ticks.old, saved=agent_ticks.saved),
+                       agent_ticks.is_from, agent_ticks.in_window, agent_ticks.old, saved=agent_ticks.saved),
          "model": Part(agent_model.fields, agent_model.change, agent_model.same, agent_model.lost, agent_model.different,
-                       agent_model.is_from, agent_model.old, check=agent_model.check)}
+                       agent_model.is_from, agent_model.in_window, agent_model.old, check=agent_model.check)}
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,19 @@ class Sent:
         return all(part.is_from(self.before, self.wanted, now) for part in PARTS.values())
 
 
+@dataclass(frozen=True)
+class Known:
+    """What a window knows after its earlier PUT ended, in plan.seen["known"]. Its next press starts here."""
+    base: dict      # as in Sent
+    agent: dict     # what the platform had then
+    parts: dict[str, Part]
+
+    def is_still(self, now: dict) -> bool:
+        """Has the platform the same tools and model, also the ones that the window does not show?"""
+        old, new = ([part.fields(agent) for part in PARTS.values()] for agent in (self.agent, now))
+        return agent_ticks.covers(old, new) and agent_ticks.covers(new, old)
+
+
 def key_of(desk: Desk, space: int, number: int) -> tuple:
     """Of an agent in desk.unsettled. Another account has its own entry."""
     return desk.place, space, number
@@ -98,16 +112,19 @@ def is_same_in_window(one: dict, other: dict) -> bool:
 
 def note_of_unknown_save(desk: Desk, space: int, now: dict) -> str | None:
     """What a window says when it opens after a save whose end nobody knows. None: nothing of the old settings is missing.
-    It does not say who took something away, because nobody knows that."""
+    It does not say who took something away, because nobody knows that. Old settings that are back need no note any more."""
     sent = desk.unsettled.get(key_of(desk, space, now["id"]))
     if sent is None:
         return None
     kept = sent.before if sent.not_back else sent.wanted   # what the agent should have now
     gone = lost_of(sent.parts, sent.before, kept, now)
-    here = {name: text for name, text in gone.items() if text in (name, WORDS["model_name"])}   # a tool or the model
+    in_window = {name for part in PARTS.values() for name in part.in_window(sent.before)}
+    here = {name: text for name, text in gone.items() if name in in_window}
     there = {name: text for name, text in gone.items() if name not in here}
     old = [text for part in PARTS.values() for text in part.old(sent.before, now)] if sent.not_back else []
     if not gone and not old:
+        if sent.not_back:
+            del desk.unsettled[key_of(desk, space, now["id"])]
         return None
     again = [OLD_ONES.format("，".join(old))] if old else [CHOOSE_AGAIN.format(texts_of(here))] if here else []
     return "".join([NOT_BACK.format(sent.not_back) if sent.not_back else END_UNKNOWN, *again,
@@ -128,6 +145,11 @@ def save(desk: Desk, plan: Plan, given: dict) -> dict:
         sent = desk.unsettled.get(work.key)
         if sent and sent.plan is plan:
             return work.save_again(sent, now, changes)
+        note = note_of_unknown_save(desk, work.space, now)
+        if note and note != plan.show["agent"].get("unknown_save"):   # the student did not read it yet
+            raise Stop("platform_moved")
+        if "known" in plan.seen:
+            return work.save_from(plan.seen["known"], now, changes)
         if is_same_in_window(wanted, now):   # somebody else did the same, so VCStage has nothing to put back
             return work.finish(now, now, True, [])
         if not is_same_in_window(seen, now):   # also a setting that the student did not change
@@ -140,7 +162,7 @@ class Saving:
     desk: Desk
     plan: Plan
     parts: dict[str, Part]      # the ones that the student changed
-    open: Sent | None = None    # the PUT that VCStage works on now
+    open_put: Sent | None = None    # the PUT that VCStage works on now
 
     @property
     def client(self) -> MitacClient:
@@ -160,8 +182,8 @@ class Saving:
 
     def remember(self, not_back: str = "") -> None:
         """Nobody knows how the open PUT ended. It takes the place of an older one."""
-        if self.open:
-            self.desk.unsettled[self.key] = replace(self.open, not_back=not_back)
+        if self.open_put:
+            self.desk.unsettled[self.key] = replace(self.open_put, not_back=not_back)
 
     def forget(self) -> None:
         self.desk.unsettled.pop(self.key, None)
@@ -180,13 +202,25 @@ class Saving:
             return self.finish(sent.before, now, sent.could_chat, self.different(wanted, now))
         if is_stored:
             self.end_well(sent)
+        self.know(sent.base, now)
+        return self.save_from(self.plan.seen["known"], now, changes)
+
+    def know(self, base: dict, now: dict) -> None:
+        self.plan.seen["known"] = Known(base, now, self.parts)
+
+    def save_from(self, known: Known, now: dict, changes: dict) -> dict:
+        """A press after the earlier PUT of this window ended."""
+        self.parts = {**known.parts, **self.parts}
+        wanted = now | self.fields(self.changed(known.base, changes))
         if is_same_in_window(wanted, now):
             return self.finish(now, now, True, [])
-        return self.send(sent.base, now, wanted)
+        if not known.is_still(now):
+            raise Stop("platform_moved")
+        return self.send(known.base, now, wanted)
 
     def settle(self, sent: Sent, now: dict, wanted: dict) -> bool:
         """Did the earlier PUT arrive? Something that it lost goes back, and that ends this press too."""
-        self.open = sent
+        self.open_put = sent
         self.forget()
         self.look_for_lost(sent.before, wanted, now)
         return not all(part.same(sent.before, now) for part in sent.parts.values())
@@ -243,7 +277,7 @@ class Saving:
 
     def send(self, base: dict, before: dict, wanted: dict) -> dict:
         """The PUT, and all that comes after it. base: see Sent. A Stop when the save did not work."""
-        self.open = None
+        self.open_put = None
         self.check(wanted)
         could_chat, problem = self.could_chat(), None
         try:
@@ -252,7 +286,7 @@ class Saving:
             raise self.refused(error)
         except MitacError as error:   # maybe the platform did it. Look before the student reads anything
             problem = error
-        self.open = Sent(self.plan, base, before, wanted, could_chat, self.parts)
+        self.open_put = Sent(self.plan, base, before, wanted, could_chat, self.parts)
         try:
             after = self.client.get_agent(self.space, self.number)
         except AuthError as error:
@@ -326,7 +360,7 @@ class Saving:
 
     def put_back(self, before: dict, why: str, more: dict | None = None, lost: dict[str, str] | None = None) -> None:
         """Send the old settings, and look if they are there. It always ends the save: put_back, stuck or login_ended.
-        Without a login, and when nobody can read the agent, VCStage remembers the PUT.
+        When VCStage does not see the old settings there, it remembers the PUT.
         more: other settings that went away. lost: all that went away, for the 詳細內容."""
         problem = None
         try:
@@ -339,19 +373,19 @@ class Saving:
             now, unread = None, error
         left = self.lost(before, before, now) if now else {}
         if now and not left and self.is_same(before, now):
+            if self.open_put.base is not before:   # the window showed something older
+                self.know(self.open_put.base, now)
             raise Stop("put_back", f"沒有換：{why}，所以放回原來的設定。", with_names(None, lost))
         details = with_names((problem or unread).details if problem or unread else None, left or lost)
+        self.remember(why)
         if isinstance(problem, AuthError):
-            self.remember(why)
             raise Stop("login_ended", f"{why}。{NOT_BACK_LOGIN}", details)
         if isinstance(unread, AuthError):
-            self.remember(why)
             raise Stop("login_ended", f"{why}。{BACK_UNKNOWN_LOGIN}", details)
         still = f"現在還少：{texts_of(left)}。" if left else ""
         if isinstance(problem, ForbiddenError):
             raise Stop("stuck", f"{why}。{NOT_BACK_NO_RIGHT}{still}請到 Agent Builder 看一下。", details)
         if unread:
-            self.remember(why)
             cause = "你的帳號不能讀這個 agent" if isinstance(unread, ForbiddenError) else "現在讀不到這個 agent"
             raise Stop("stuck", f"{why}。{PUT_BACK_UNKNOWN.format(cause)}。請到 Agent Builder 看一下。", details)
         raise Stop("stuck", f"{why}，而且 VCStage 放不回原來的設定。{still}請到 Agent Builder 看一下。", details)
