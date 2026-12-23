@@ -325,7 +325,7 @@ class Commands:
         if not result["ok"]:
             asked = result.get("window")   # of agent_link.MustAsk
             return self._ended({**result, "why": asked and ("name_used" if asked.get("want") else "not_ready")}, asked or window)
-        return answer_of(result, "connected", f"「{result['name']}」接上了，網頁可以找它了。它是別的地方做的，這裡只能換它的工具，其他的不能改。")
+        return answer_of(result, "connected", f"「{result['name']}」接上了，網頁可以找它了。它是別的地方做的，這裡可以換它的工具和模型，其他的請到 Agent Builder 改。")
 
     def _delete(self, given: dict) -> dict:
         """Only the window. The plan says before that why VCStage could not delete it."""
