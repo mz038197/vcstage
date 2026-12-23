@@ -60,7 +60,7 @@ def find_mine(desk: Desk, file, may_be_gone: bool = False, may_be_first: bool = 
     if record is None:
         raise Stop("not_yours", "它還沒有建立到 Agent Builder，所以這裡還不能改，也不能刪。") if found else no_such_file(file)
     if work and work.get("kind") != "update":
-        raise Stop("half_deleted", "上次沒有刪完。請先在清單按「繼續刪除」或「接回去」。什麼都沒有改。")
+        raise Stop("half_deleted", "上次沒有刪完。請先在清單按它的名字，再按「繼續刪除」或「接回去」。什麼都沒有改。")
     if agents is not None and record["space_id"] != agents["space_id"]:
         raise Stop("not_yours", "它在別的 Space，所以這裡還不能改，也不能刪。請先按「看內容並建立」。")
     if found is None and not may_be_gone and not any_file:

@@ -6,7 +6,6 @@
 // makes has: element, lock(on), changed(), changes() for the backend, values() for take() of a newer one, take(values),
 // and sides(values): the difference to these values as two lists of elements, or null. A setting that nobody understands
 // has only its element. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
-const AGENT_LIGHTS = {ok: ["good lit", "正常"], failed: ["red", "失敗"], not_ready: ["gray", "還沒好"]};
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
 const SETTINGS = {model: a => a.model && makeModel(a.model), tools: a => a.tools && makeTicks(a.tools)};   // null: this agent does not have the setting

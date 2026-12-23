@@ -301,6 +301,7 @@ class MitacClient:
         self.base = base_url.rstrip("/")
         self.token: str | None = None
         self.user_id: str | None = None
+        self.unhealthy: set[tuple[int, int]] = set()   # (Space, agent)：最近一次健康檢查說不能聊天的
         self.other_sessions: set[str] = set()   # 清單裡別人的 Session：不顯示、不打開，也不刪除
         self.email: str | None = None   # 登入的 Email：從平台的錯誤文字裡拿掉它
 
@@ -456,6 +457,7 @@ class MitacClient:
     def update_agent(self, space_id: int, agent_id: int, step: str = UPDATE_AGENT, **fields) -> None:
         """只送給的欄位，例如 instruction="…" 或 tools={…}。其他的設定不變。"""
         self._request("PUT", f"/api/v1/spaces/{space_id}/agents/{agent_id}", step, json=fields)
+        self.unhealthy.discard((space_id, agent_id))   # 以前的檢查結果是舊設定的
 
     def delete_agent(self, space_id: int, agent_id: int, step: str = DELETE_AGENT) -> None:
         """刪掉 agent，救不回來。先用 agent_delete_check.py 確定它是這個專案做的，而且沒有別的地方在用它。"""
@@ -467,8 +469,10 @@ class MitacClient:
             self._request("GET", f"/api/v1/spaces/{space_id}/agents/{agent_id}/health", step)
         except MitacError as e:
             if e.status == 400:
+                self.unhealthy.add((space_id, agent_id))
                 return False
             raise
+        self.unhealthy.discard((space_id, agent_id))
         return True
 
     def get_app(self, space_id: int, app_id: int, step: str = READ_BACK) -> dict:

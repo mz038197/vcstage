@@ -8,7 +8,7 @@ import threading
 import pytest
 import requests
 from test_connect_agent import NAME, add, entry, pages, space, write_list  # noqa: F401  (a fixture)
-from window_project import folder, platform, project, row  # noqa: F401  (fixtures)
+from window_project import folder, listed, platform, project, row  # noqa: F401  (fixtures)
 
 from shell import agent_files, agent_first_tools, server
 
@@ -447,3 +447,27 @@ def test_only_the_window_itself_can_save(teacher, platform, headers):
     refused = press(**headers)
     assert (refused.status_code, refused.json()["code"], platform.sent) == (403, "forbidden", [])
     assert press().json()["ok"] and len(puts(platform)) == 1
+
+
+# --- the list of step 2 after 儲存
+
+
+def light_of_88():
+    return next(one["agent_state"] for one in listed(check=True)["agents"] if one["agent_id"] == 88)
+
+
+def test_after_a_save_the_row_has_the_right_light(teacher, platform):
+    sick_with(platform, "old_tool")   # one of the tools that it has now
+    plan = look(teacher)
+    assert (plan["agent"]["agent_state"], light_of_88()) == ("failed", "failed")
+    assert save(teacher, plan, _3=["web_search"])["ok"]   # the student repairs it
+    assert light_of_88() == "ok"
+    sick_with(platform, "send_email")
+    assert save(teacher, look(teacher), _3=["web_search", "send_email"])["code"] == "put_back"
+    assert light_of_88() == "ok"   # the old tools are there again, and it can chat with them
+
+
+def test_a_save_that_does_not_repair_the_agent_keeps_the_red_light(teacher, platform):
+    sick_with(platform, "old_tool")
+    assert save(teacher, look(teacher), _3=["old_tool"])["ok"]
+    assert light_of_88() == "failed"

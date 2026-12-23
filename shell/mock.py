@@ -64,8 +64,8 @@ PROVIDERS = {1: ("學校的模型（模擬）", ["mock-model", "mock-model-mini"
 GROUP = "tour_group"  # 有子代理的那一個。MITAC_MOCK_CASE=used 時，它也用這裡建立的 agent
 WITH_MY_TOOLS = {"mcps": [{"mcp_id": VANS_MCP, "tool_filter": list(MY_TOOL_NAMES)}]}
 # 每個 Space 一開始就有的 agent：(平台名字, 說明, 有沒有 App, 其他欄位)。兩個點心師傅是同名的
-UNHEALTHY = "weather_reporter"   # 健康檢查說它不能聊天，所以它的視窗是紅燈
-LOST_PROVIDER = "recipe_helper"   # 它的 provider 不見了。在視窗選別的，就會修好
+UNHEALTHY = "weather_reporter"   # 健康檢查說它不能聊天，所以清單和它的視窗都是紅燈
+LOST_PROVIDER = "recipe_helper"   # 它的 provider 不見了，所以也是紅燈。在視窗選別的，就會修好
 READY_AGENTS = [
     ("quiz_teacher", "出選擇題，也會說明答案", True, {}),
     ("snack_k3f9a2c7", "點心師傅：推薦點心", True, {"tools": WITH_MY_TOOLS}),
@@ -295,9 +295,17 @@ class MockClient:
             raise MitacError("還有人用它。", status=409)
         del self.made.agents[agent_id]
 
-    def agent_is_healthy(self, space_id: int, agent_id: int, step: str = ADD_TOOLS) -> bool:
-        agent = self.get_agent(space_id, agent_id)
+    @property
+    def unhealthy(self) -> set[tuple[int, int]]:
+        """從一開始就知道，所以清單馬上有三種燈號。真的平台要等視窗檢查過才知道。"""
+        return {(agent["space"], number) for number, agent in self.made.agents.items() if not self._can_chat(agent)}
+
+    @staticmethod
+    def _can_chat(agent: dict) -> bool:
         return agent["name"] != UNHEALTHY and agent.get("provider_id") in (None, *PROVIDERS)
+
+    def agent_is_healthy(self, space_id: int, agent_id: int, step: str = ADD_TOOLS) -> bool:
+        return self._can_chat(self.get_agent(space_id, agent_id))
 
     def get_app(self, space_id: int, app_id: int, step: str = READ_BACK) -> dict:
         if app_id < FIRST_NUMBER:   # 不是在這裡建立的，例如舊專案 .env 裡的 App。它沒有 agent

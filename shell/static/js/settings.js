@@ -5,14 +5,14 @@ const SET = {spaces: null, auth: null, loginMsg: "",
              move: null, spaceBusy: false,   // 換 Space (project-space.js)
              rebuild: false, rebuildSpace: "",   // 重新建立名單 was clicked, and the Space for the new one
              project: null, projectNote: "",   // the agents of this project (/api/project-agents); null = not read yet
-             projectFiles: [],   // the same rows as the files alone say, before the platform answered
+             projectFiles: [],   // the rows of the project as the files alone say, before the platform answered
              pages: null,   // the lines under that list: the pages that name no agent
-             projectDetails: null,   // the 詳細內容 of projectNote
-             projectOpen: {},   // which 詳細內容 of the list the student opened: the file or the name of the agent, "" for the note
-             space: undefined,   // Space 裡其他的 (/api/project-agents/check); undefined = not read yet, null = no Space
-             spaceFind: "", spaceSaid: null,   // the words of the search. {row, copied | error}: the result in one row
-             reading: false, noAnswer: false,   // 重新讀取 runs now. The platform did not answer the last question
-             spaceOpen: false,   // the 詳細內容 of the block is open
+             projectDetails: null, projectOpen: false,   // the 詳細內容 of projectNote, and whether it is open
+             limits: [],   // why some agents of the Space are maybe not in the list
+             checked: false, noAnswer: false,   // the platform was asked for this list. It did not answer the last question
+             reading: false,   // the list is on its way
+             find: "",   // the words of the search
+             talkAsks: null,   // {agent, error}: a question before the chat with this agent
              window: {url: null, problem: ""},   // the 確認視窗, or why there is none
              selMsg: "", selOk: false, selDetails: null, selOpen: false,   // the result under the Space
              revoke: null,   // {key: "mcp:3", busy}: the tool whose 撤銷 was clicked once; null = none
@@ -52,7 +52,7 @@ function loginStep(){
     ${SET.loginMsg ? `<div class="msgline err">${esc(SET.loginMsg)}</div>` : ""}`);
 }
 
-// ---------- step 2. Its parts have their own files: project-space.js, project-agents.js and space-agents.js, from top to bottom.
+// ---------- step 2. Its parts have their own files: project-space.js and agent-list.js, from top to bottom.
 function selectStep(){
   const s = STATUS, title = "選擇 Space 和 agent";
   if (s.list_error && !SET.rebuild) return stepCard(2, title, `<p class="msgline err">${esc(s.list_error)}</p>
@@ -65,11 +65,10 @@ function selectStep(){
   else if (SET.spaces === null) body = `<p class="meta">讀取中&hellip;</p>`;
   else if (!SET.spaces.length) body = `<p class="msgline err">這個帳號看不到任何 Space，請問老師群組授權。</p>`;
   else body = spaceChoice();
-  // The list of the agents of this project has its own box, so it can change alone.
-  const project = `<div id="project-agents">${projectAgents()}</div>`;
+  // The list of the agents has its own box, so it can change alone.
+  const agents = `<div id="project-agents">${agentList()}</div>`;
   const problem = (SET.project || []).some(a => String(a.app_id) === s.app_id && !a.can_chat);   // of the 聊天對象
-  const others = `<div id="space-agents">${spaceAgents()}</div>`;
-  return stepCard(2, title, body + project + others, {locked, ok: !locked && s.space_id && s.app_id && !problem});
+  return stepCard(2, title, body + agents, {locked, ok: !locked && s.space_id && s.app_id && !problem});
 }
 
 // A new render makes new buttons. The one with the focus gets it back, so the keyboard stays in its place. In a row of a
@@ -191,9 +190,8 @@ function renderSettings(){
     // Steps 3 and 4 can finish while the student types in the search field of step 2. Do not take that field away.
     if (n === 1 && STATUS.logged_in && now && now.type === "text" && box.contains(now)) return;
     keepFocus(box, () => { box.innerHTML = step(); });
-    if (n === 1) findSpaceAgents();
   }));
-  goToSpaceAgents();
+  goToList();
   breatheTogether();
 }
 
@@ -225,8 +223,8 @@ function resetLoginData(){
   Object.assign(SET, {spaces: null, move: null, spaceBusy: false, rebuild: false,
                       selMsg: "", selDetails: null,
                       project: null, projectNote: "", projectFiles: [], pages: null,
-                      space: undefined, spaceFind: "", spaceSaid: null, reading: false, noAnswer: false});
-  startLists();
+                      checked: false, find: "", talkAsks: null, limits: [], reading: false, noAnswer: false});
+  startList();
 }
 
 // The one login call, for the settings step and the dock's re-login card.

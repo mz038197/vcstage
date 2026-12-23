@@ -60,14 +60,13 @@ def plan(desk: Desk, _file: str | None) -> Plan:
 def plan_choose(desk: Desk, agents: dict, name: str, entry: dict | None) -> Plan:
     space = agents["space_id"]
     with stops(desk.client, space):
-        found = space_agents.read_space(desk.client, space)
+        found = space_agents.read_space(desk.client, space, with_parts=False)
     used = project_agents_list.from_files(desk.place, agents, desk.pages())
     work = [item for item in agent_files.all_work(desk.place) if item.get("space_id") == space]
     # 換一個 agent: the student sees who has the name, so the press agrees to it. Not for an old name of another agent.
     agreed = agent_list.key_of(entry, name) if entry and entry["name"] == name else ""
-    notes = [text for text, fits in ((space_agents.ONLY_CHAT, found.limited), (space_agents.NOT_ALL, found.more)) if fits]
-    return Plan("choose", {"name": name, "replaces": bool(entry) and entry["app_id"] is not None, "notes": notes,
-                           **space_agents.choices(found, used, work, name)},
+    return Plan("choose", {"name": name, "replaces": bool(entry) and entry["app_id"] is not None, "notes": space_agents.limits_of(found),
+                           "agents": space_agents.choices(found, used, work, name)},
                 {"use": lambda desk, plan, given: connect(desk, plan.name, given.get("agent_id"), given.get("app_id"), agreed)},
                 do="connect", kind="connect", place=desk.place, name=name)
 

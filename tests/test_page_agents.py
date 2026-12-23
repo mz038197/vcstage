@@ -281,7 +281,11 @@ def titles(pages):
     return [page["title"] for page in pages]
 
 
-def test_the_list_says_the_pages_and_the_unused_agents_come_last(stage):
+def used(agent):
+    return any(agent[field] for field in ("pages", "unnamed_pages", "maybe_pages", "unloaded_files"))
+
+
+def test_the_list_says_the_pages_and_they_do_not_change_the_order(stage):
     stage.list(TEACHER, PIRATE)
     stage.page("shop.html", ASK_PIRATE)
     stage.page("menu.html", ASK_PIRATE)
@@ -289,12 +293,12 @@ def test_the_list_says_the_pages_and_the_unused_agents_come_last(stage):
     before = server.AGENTS_FILE.read_bytes()
     for check in (False, True):
         pirate, teacher = listed(check)["agents"]
-        assert (pirate["name"], pirate["used"]) == ("海盜店長", True)
+        assert (pirate["name"], used(pirate)) == ("海盜店長", True)
         assert pirate["pages"] == [{"file": "shop.html", "title": "<b>點心店</b>"}, {"file": "menu.html", "title": "菜單"}]
-        assert (teacher["name"], teacher["used"], teacher["pages"]) == ("出題老師", False, [])
+        assert (teacher["name"], used(teacher), teacher["pages"]) == ("出題老師", False, [])
     (stage.folder / "shop.html").unlink()
     (stage.folder / "menu.html").unlink()
-    assert not any(agent["used"] for agent in listed()["agents"])
+    assert not any(used(agent) for agent in listed()["agents"])
     assert server.AGENTS_FILE.read_bytes() == before
 
 
@@ -314,15 +318,15 @@ def test_a_name_with_an_agent_file_shows_the_state_of_the_file(stage):
     stage.page("tale.html", 'agent.ask(q, {agent: "故事姐姐"})')
     story, pirate = listed()["agents"]
     assert (story["file"], story["state"], titles(story["pages"])) == ("story", "not_sent", ["tale.html"])
-    assert not pirate["used"]
+    assert not used(pirate)
 
 
 def test_the_name_in_the_list_counts_before_the_name_in_a_file(stage):
     stage.settings("pirate", "海盜店長")   # not made yet, and the 名單 has another agent with this name
     stage.list(PIRATE)
     stage.page("shop.html", ASK_PIRATE)
-    assert [(row["file"], row["used"], row["listed"]) for row in listed()["agents"]] == [
-        (None, True, True), ("pirate", False, False)]   # 改問別人 offers only the ones in the 名單
+    assert [(row["file"], used(row), row["listed"]) for row in listed()["agents"]] == [
+        ("pirate", False, False), (None, True, True)]   # 改問別人 offers only the ones in the 名單
 
 
 def test_a_page_with_a_variable_can_be_a_page_of_the_agent(stage):
@@ -331,8 +335,8 @@ def test_a_page_with_a_variable_can_be_a_page_of_the_agent(stage):
     stage.menu(order="訂單")
     answer = listed()
     pirate, teacher = answer["agents"]
-    assert (titles(pirate["maybe_pages"]), pirate["pages"], pirate["used"]) == (["訂單"], [], True)
-    assert not teacher["used"]
+    assert (titles(pirate["maybe_pages"]), pirate["pages"], used(pirate)) == (["訂單"], [], True)
+    assert not used(teacher)
     unclear = answer["pages"]["unclear"]
     assert titles(unclear["pages"]) == ["訂單"]
     assert unclear["say"] == '請在 order.html 直接寫出 agent 的名字，例如 agent.ask(問題, { agent: "海盜店長" })，不要用變數。'
@@ -348,7 +352,7 @@ def test_a_file_that_no_page_loads_counts_as_used_but_not_as_a_page(stage):
     stage.list(PIRATE)
     stage.file("old.js", ASK_PIRATE)
     [pirate] = listed()["agents"]
-    assert (pirate["used"], pirate["pages"], pirate["unloaded_files"]) == (True, [], ["old.js"])
+    assert (used(pirate), pirate["pages"], pirate["unloaded_files"]) == (True, [], ["old.js"])
 
 
 def test_the_files_that_vcstage_did_not_read_are_named(stage):
@@ -368,8 +372,8 @@ def test_a_page_without_a_name_belongs_to_the_default(stage):
     stage.page("example.html", "agent.ask(q)")
     answer = listed()
     pirate, teacher = answer["agents"]
-    assert (titles(pirate["unnamed_pages"]), pirate["pages"], pirate["used"]) == (["example.html"], [], True)
-    assert (teacher["unnamed_pages"], teacher["used"]) == ([], False)
+    assert (titles(pirate["unnamed_pages"]), pirate["pages"], used(pirate)) == (["example.html"], [], True)
+    assert (teacher["unnamed_pages"], used(teacher)) == ([], False)
     assert answer["pages"]["unnamed"] == {"pages": [{"file": "example.html", "title": "example.html"}],
                                          "default": "海盜店長"}
 

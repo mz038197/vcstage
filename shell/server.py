@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
-from . import (agent_command, agent_details, agent_files, agent_list, agents_order, agent_window, ai_listen, ai_speak,
+from . import (agent_command, agent_details, agent_files, agent_list, agent_window, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, project_agents_list, space_agents, ai_decide)
@@ -560,9 +560,10 @@ def project_agents():
     window: the address of the 確認視窗, or the problem that stopped it. made: the last agent that it made, for 和它聊.
     pages: the pages that name no agent (project_agents_list.other_pages), or None with an error.
     needed: the hint of the newest page that nobody could answer, or None.
-    space: 「Space 裡其他的」 as the last check of the platform said, or None when there was none.
+    limits: why some agents of the Space are maybe not in the list. The other agents of the Space are in agents since the
+    last check of the platform.
     request: the window that the Coding Agent asked for, or None. Each tab opens it while its state is waiting.
-    The order of agents, and needed, counted_as and order of each one: agents_order. no_answer: the platform did not answer."""
+    The order of agents: agents_order. no_answer: the platform did not answer."""
     def from_files(place: agent_files.Place, found: dict | None, pages: Found) -> dict:
         listed = {"agents": project_agents_list.from_files(place, found, pages), "note": None}
         space = found["space_id"] if found else project_space()
@@ -573,19 +574,20 @@ def project_agents():
 
 def with_space(listed: dict, place: agent_files.Place, space: int, found: dict | None,
                answer: space_agents.Answer) -> dict:
-    """Both blocks of step 2. A connected agent that no page uses goes from the one above to 「Space 裡其他的」."""
+    """The one list of step 2: the agents of the project and the other ones of the Space."""
     work = [item for item in agent_files.all_work(place) if item.get("space_id") == space]
-    block, rows = space_agents.shown(answer, listed["agents"], work)
-    return {**listed, "agents": rows, "space": block}
+    unhealthy = {number for where, number in STATE.client.unhealthy if where == space} if STATE.client else set()
+    return space_agents.one_list(answer, listed, work, unhealthy)
 
 
 @app.get("/api/project-agents/check")
 def check_project_agents(opened: bool = False, again: bool = False):
-    """The same list with what the platform says, and 「Space 裡其他的」 in space (space_agents.shown), or None without
-    a Space. note: the platform did not answer, or the Space is closed.
+    """The same list with what the platform says, also about the other agents of the Space (space_agents.one_list).
+    note: the platform did not answer, or the Space is closed. It checks the health of no agent. It only knows what the
+    last health check of the 確認視窗 said.
 
     The platform gets no question again while the answers are in the memory. opened: the student opened 連線設定, so
-    answers of more than 60 seconds do not count. again: 重新讀取."""
+    answers of more than 60 seconds do not count. again: 再試一次."""
     c = require_client()
 
     def checked(place: agent_files.Place, found: dict | None, pages: Found) -> dict:
@@ -593,7 +595,7 @@ def check_project_agents(opened: bool = False, again: bool = False):
         if space is None:
             return {"agents": project_agents_list.from_files(place, found, pages), "note": None}
         reads, (number, need) = space_reads(c, space, opened, again), PAGE_HINT.now()
-        with ThreadPoolExecutor(max_workers=1) as pool:   # the two lists do not wait for each other
+        with ThreadPoolExecutor(max_workers=1) as pool:   # the project and the Space do not wait for each other
             pool.submit(reads.list_all_agents, space)
             listed = {"agents": project_agents_list.from_files(place, found, pages), "note": None} if found is None \
                 else call(project_agents_list.with_platform, reads, place, found, missing_app_state, my_tool_titles(),
@@ -736,17 +738,16 @@ def list_of_agents(read) -> dict:
     try:
         found = read_agents()
     except HTTPException as e:
-        return {"agents": [], "note": None, "details": None, "space": None, "error": e.detail, "window": window,
+        return {"agents": [], "note": None, "details": None, "limits": [], "error": e.detail, "window": window,
                 "no_answer": False, "pages": None, "needed": None, "request": window_request()}
     pages = pages_now()
     try:
-        answer = {"details": None, "space": None, "no_answer": False,
+        answer = {"details": None, "limits": [], "no_answer": False,
                   **read(this_place(), found, pages), "error": None, "window": window,
                   "pages": project_agents_list.other_pages(found, pages), "needed": needed_by_page(found),
                   "request": window_request()}
     except OSError as e:
         raise HTTPException(500, f"讀不到 .vcstage/made-agents.json（{e.strerror}）。請關掉正在使用它的程式，再試一次。")
-    answer["agents"] = agents_order.ordered(answer["agents"], answer["needed"] and answer["needed"]["agent"])
     for agent in answer["agents"]:   # why the last work with this agent stopped, also after the window is closed
         if agent["file"] is None or agent["file"] != last.get("file"):
             continue
@@ -885,7 +886,7 @@ def partner_tools():
 class PartnerBody(BaseModel):
     app_id: int | None = None
     name: str | None = None
-    in_space: bool = False   # an agent of 「Space 裡其他的」: agent_id tells which one, or app_id when nobody knows it
+    in_space: bool = False   # an agent of the Space that the project does not have: agent_id tells which one, or app_id when nobody knows it
     agent_id: int | None = None
     without_old: bool = False   # as in SpaceBody
 
@@ -929,7 +930,7 @@ def refuse_during_reply() -> None:
 
 
 def person_in_space(client, body: PartnerBody) -> tuple[dict, int]:
-    """The agent of 「Space 裡其他的」 that the student chose, as the platform says now, and its Space."""
+    """The agent of the Space that the student chose, as the platform says now, and its Space."""
     refuse_during_reply()
     space = require_space()
     found = call(space_agents.find_person, client, space, body.agent_id, body.app_id)

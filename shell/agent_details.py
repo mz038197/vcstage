@@ -36,6 +36,8 @@ def plan(desk: Desk, file: str | None) -> Plan:
     tools, model = settings_of(desk, space, whole) if whole and is_llm(whole) else (None, None)
     can_save = tools is not None and (tools["groups"] is not None or model["providers"] is not None)
     gone = agent_model.gone(model) if model and row.answered else None
+    if gone:   # the list of step 2 shows the same light (space_agents.one_list)
+        desk.client.unhealthy.add((space, whole["id"]))
     show = shown(desk, space, rows, row, healthy, gone, details or error)
     if can_save and show["about"]:
         show["about"] = MADE_ELSEWHERE

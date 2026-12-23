@@ -168,7 +168,7 @@ def test_an_agent_whose_file_is_broken_or_gone_can_be_deleted(made, change):
     assert (row()["state"], made.buttons()) == ({"broken": "broken", "gone": "file_gone"}[change], ["刪除"])
     assert made.press()["ok"]
     assert made.number not in made.platform.agents and made.record is None
-    assert [one["state"] for one in listed()["agents"]] == (["broken"] if change == "broken" else [])
+    assert [one["state"] for one in listed()["agents"] if not one["in_space"]] == (["broken"] if change == "broken" else [])
     assert all(one["buttons"] == [] for one in listed()["agents"])
 
 

@@ -159,7 +159,11 @@ function askWithoutOld(question){
   show(question.message, [], [cancel, button("繼續", () => { withoutOld = true; openNext(); }, "main")], {focus: cancel});
 }
 
-const askPlan = (what, agent) => ask("POST", "/window/plan", {do: what, file: agent, ...ASKED, without_old: withoutOld});
+async function askPlan(what, agent){
+  const plan = await ask("POST", "/window/plan", {do: what, file: agent, ...ASKED, without_old: withoutOld});
+  if (plan.agent) tell("checked");   // VCStage looked at its health, so the list can show another light now
+  return plan;
+}
 
 // The words are saved, or the work was half done: 再試一次 starts with a new plan of the same file.
 async function goOn(){

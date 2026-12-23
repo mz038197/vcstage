@@ -33,8 +33,7 @@ const page = {
     return tab;
   },
   // the parts of the other files that step 3 needs
-  syncConn() {}, keepPlace: render => render(), findSpaceAgents() {}, goToSpaceAgents() {}, projectAgents: () => "",
-  spaceAgents: () => "", spaceChoice: () => "", startLists() {}, loadProjectAgents() {}, onLoginChanged() {},
+  syncConn() {}, keepPlace: render => render(), goToList() {}, agentList: () => "", spaceChoice: () => "", startList() {}, loadProjectAgents() {}, onLoginChanged() {},
 };
 page.window = page;
 vm.createContext(page);
