@@ -61,14 +61,15 @@ function makeTicks({groups, note, details: why}){
     ...(groups || []).map(drawGroup));
   const isChanged = id => !sameNames(now[id], begin[id]);
 
-  // What two versions of one group say, for the names that are not in both.
-  function sidesOf(one, mine){
+  // What two versions of one group say, for the names that are not in both. isMine: the student changed this group.
+  // Else other is the version of before, and both sides say what the platform has now.
+  function sidesOf(one, other, isMine){
     const theirs = now[one.mcp_id];
-    if (sameNames(mine, theirs)) return null;
-    const only = [...new Set([...(mine || []), ...(theirs || [])])].filter(name => !(mine && theirs) || mine.includes(name) !== theirs.includes(name));
-    const both = mine && theirs ? mine.filter(name => theirs.includes(name)).length : 0;
-    return [mine, theirs].map(names => el("p", {}, `${one.name}：`, ...(names === null ? ["\n", UNCLEAR]
-      : [...only.flatMap(name => [`\n${names.includes(name) ? "有" : "沒有"} `, el("mark", {}, name)]), both ? `\n其他 ${both} 個一樣` : ""])));
+    if (sameNames(other, theirs)) return null;
+    const only = [...new Set([...(other || []), ...(theirs || [])])].filter(name => !(other && theirs) || other.includes(name) !== theirs.includes(name));
+    const both = other && theirs ? other.filter(name => theirs.includes(name)).length : 0;
+    return [isMine ? other : theirs, theirs].map(names => el("p", {}, `${one.name}：`, ...(names === null ? ["\n", UNCLEAR]
+      : [...only.flatMap(name => [`\n${names.includes(name) ? "有" : "沒有"} `, isMine ? el("mark", {}, name) : name]), both ? `\n其他 ${both} 個一樣` : ""])));
   }
 
   if (!groups) return Object.assign(part, {element});
@@ -77,7 +78,7 @@ function makeTicks({groups, note, details: why}){
     lock(on){ for (const box of boxes) box.disabled = on; },
     changed: () => Object.keys(now).some(isChanged),
     changes: () => Object.fromEntries(Object.keys(now).filter(isChanged).map(id => [id, now[id]])),
-    start: () => Object.fromEntries(Object.keys(now).filter(isChanged).map(id => [id, begin[id]])),
+    start: () => ({...begin}),
     // The ticks of an older plan, or from before F5. "Nobody knows" is not a choice, so it changes nothing.
     take(values){
       for (const one of groups){
@@ -88,8 +89,12 @@ function makeTicks({groups, note, details: why}){
         drawTools(one);
       }
     },
-    sides(values){
-      const found = groups.filter(one => values[one.mcp_id] !== undefined).map(one => sidesOf(one, values[one.mcp_id])).filter(Boolean);
+    sides(mine = {}, before = null){
+      const found = groups.map(one => {
+        const id = one.mcp_id;
+        if (mine[id] !== undefined) return sidesOf(one, mine[id], true);
+        return before && sidesOf(one, before[id] === undefined ? [] : before[id], false);
+      }).filter(Boolean);
       return found.length ? [found.map(one => one[0]), found.map(one => one[1])] : null;
     },
   });

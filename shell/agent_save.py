@@ -2,8 +2,7 @@
 
 A setting is a Part. The student changes one or more of them, and save() sends all of them in one PUT:
 
-    1. Read the agent again. When something that the student changed is different since the window opened, send nothing:
-       the student sees both versions. What somebody else changed at another place stays.
+    1. Read the agent again. When a Part changed since the window opened, send nothing: the student sees both versions.
     2. Send only the fields of the changed Parts, made from what the platform has now.
     3. Read it back. When something that nobody changed is missing, put the old settings back.
     4. Check the health. When the agent could chat before and cannot now, put the old settings back.
@@ -44,7 +43,7 @@ class Part:
     """One setting of an agent. agent: what the platform says about the whole agent."""
     fields: Callable[[dict], dict]          # fields(agent): the fields of the PUT, as the agent has them
     change: Callable[[dict, object], dict]  # change(agent, given): the same fields with the change of the student
-    same: Callable[..., bool]   # same(agent, other, given=None): does the window show the same for both? given: only at this change
+    same: Callable[[dict, dict], bool]      # same(agent, other): does the window show the same for both?
     # lost(before, wanted, after): what is gone, and nobody wanted that. {name on the platform: what the student reads}
     lost: Callable[[dict, dict, dict], dict[str, str]]
     different: Callable[[dict, dict], list[str]]        # different(wanted, after): what the platform did not store
@@ -70,16 +69,13 @@ def save(desk: Desk, plan: Plan, given: dict) -> dict:
     wanted = work.changed(seen, changes)   # also: is the change one that VCStage understands?
     with stops(desk.client, work.space):
         now = work.read_first()
-
-        def is_same(one: dict) -> bool:
-            return all(part.same(one, now, changes[name]) for name, part in work.parts.items())
-        sent = plan.seen.get("sent")
-        if is_same(wanted) and sent:   # an earlier press, with no answer
+        sent, is_there = plan.seen.get("sent"), all(part.same(wanted, now) for part in PARTS.values())
+        if is_there and sent:   # an earlier press, with no answer
             before, could_chat, work.parts = sent["before"], sent["could_chat"], sent["parts"]
             after, notes = work.look_at(before, sent["wanted"], now)
-        elif is_same(wanted):   # somebody else did the same, so VCStage has nothing to put back
+        elif is_there:   # somebody else did the same, so VCStage has nothing to put back
             before, after, notes, could_chat = now, now, [], True
-        elif not is_same(seen):
+        elif not all(part.same(seen, now) for part in PARTS.values()):   # also one that the student did not change
             raise Stop("platform_moved")
         else:
             before, wanted = now, work.changed(now, changes)

@@ -422,7 +422,7 @@ const tests = {
   },
 
   async a_window_that_was_open_too_long_sends_again_only_when_nothing_changed(){
-    for (const [groups, sent] of [[GROUPS, 2], [ticked(8, ["club_posts"]), 2], [ticked(3, ["list_my_tools"]), 1]]){   // the student ticks only in 3
+    for (const [groups, sent] of [[GROUPS, 2], [ticked(8, ["club_posts"]), 1], [ticked(3, ["list_my_tools"]), 1]]){   // the student ticks only in 3
       saves.length = 0;
       await show(withTools());
       tick("send_email");
@@ -436,26 +436,35 @@ const tests = {
     }
   },
 
-  async both_versions_have_only_the_groups_that_the_student_changed(){
+  async a_group_of_somebody_else_is_on_both_sides_as_it_is_now(){
     await show(withTools());
     tick("send_email");
-    const theirs = [{ ...GROUPS[0], ticked: ["web_search"] }, { ...GROUPS[1], ticked: ["club_posts"] }];
+    const theirs = ticked(8, ["club_posts"]);   // the group of the student did not change
     result = { ok: false, code: "platform_moved", message: "…", details: null, retry: false, kind: "look", plan: planOf(theirs) };
     await press("儲存");
-    assert.doesNotMatch(text(), /社團公告板|club_posts/);
+    const sides = byClass("side");
+    assert.match(text(sides[0]), /^你改的vans-mcp：\n有 send_email\n其他 2 個一樣社團公告板：\n有 club_posts$/);
+    assert.match(text(sides[1]), /^平台上的vans-mcp：\n沒有 send_email\n其他 2 個一樣社團公告板：\n有 club_posts$/);
+    assert.deepEqual(sides[0].all.filter(one => one.tag === "mark").map(text), ["send_email"]);
+    assert.equal(saves.length, 1);
     [result, answer] = [DONE, planOf(theirs)];
     await press("用我改的");
     assert.deepEqual(saves[1].changes, { tools: { 3: ["web_search", "old_tool", "send_email"] } });
   },
 
-  async a_model_of_somebody_else_is_not_mine_and_does_not_go_back(){
+  async a_model_of_somebody_else_is_on_both_sides_and_does_not_go_back(){
     await show(withModel());
     tick("send_email");
-    const theirs = modelPlan({ provider_id: 6, model_name: "qwen3:8b", models: ["qwen3:8b"] }, { tools: { groups: ticked(3, ["web_search"]), note: null, details: null } });
+    const theirs = modelPlan({ provider_id: 6, model_name: "qwen3:8b", models: ["qwen3:8b"] }, {});
     result = { ok: false, code: "platform_moved", message: "…", details: null, retry: false, kind: "look", plan: theirs };
     await press("儲存");
     assert.match(text(), /^剛剛有人改過/);
-    assert.doesNotMatch(text(), /gpt-5|qwen3|模型/);
+    for (const side of byClass("side")){
+      assert.match(text(side), /模型：\n教室的 Ollama，qwen3:8b/);
+      assert.deepEqual(side.all.filter(one => one.tag === "mark").map(text), ["send_email"]);
+    }
+    assert.doesNotMatch(text(), /gpt-5/);
+    assert.equal(saves.length, 1);
     [result, answer] = [DONE, theirs];
     await press("用我改的");
     assert.deepEqual([saves[1].plan_id, Object.keys(saves[1].changes)], ["p2", ["tools"]]);
@@ -736,6 +745,15 @@ const tests = {
     await press("用我改的");
     assert.deepEqual([saves[1].plan_id, saves[1].changes], ["p2", { model: { provider_id: 5, model_name: "gpt-5-mini" } }]);
     assert.equal(hint(), "存好了。");
+  },
+
+  async a_model_that_somebody_changed_also_shows_when_nobody_can_choose_here(){
+    const unread = { providers: null, models: null, standard: null, note: "現在讀不到。" };
+    await show(withModel(unread));
+    tick("send_email");
+    result = { ok: false, code: "platform_moved", message: "…", retry: false, kind: "look", plan: modelPlan({ ...unread, provider_id: null, model_name: null }) };
+    await press("儲存");
+    for (const side of byClass("side")) assert.match(text(side), /模型：\n用 Space 的預設/);
   },
 
   async a_change_that_is_not_possible_any_more_is_not_left_out_without_a_word(){

@@ -3,9 +3,10 @@
 // frame. Something that is not in the Space has no right side (agent.type is null).
 //
 // 儲存 sends only the settings that the student changed: {tools: …, model: …}. A setting is one maker in SETTINGS. The object that it
-// makes has: element, lock(on), changed(), changes() for the backend and for take(changes) of a newer one, start(): the same
-// fields as changes(), as they were when the window opened, and sides(changes): the difference to them as two lists of
-// elements, or null. Only what is in changes counts: all else follows the platform. A setting that nobody understands has only its element. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
+// makes has: element, lock(on), changed(), changes() for the backend and for take(changes) of a newer one, start(): all its values
+// when the window opened, and sides(mine, before): two lists of elements, or null when nothing is different. mine: the
+// changes() of the older one. before: its start(). What only somebody else changed has the version of the platform on both
+// sides. A setting that nobody understands has only its element. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
 const SETTINGS = {model: a => a.model && makeModel(a.model), tools: a => a.tools && makeTicks(a.tools)};   // null: this agent does not have the setting
@@ -13,9 +14,8 @@ const SETTINGS = {model: a => a.model && makeModel(a.model), tools: a => a.tools
 // All settings of one agent, or null when it has none that the student can change. typed: {tools: …}, from before F5.
 function makeSettings(a, typed = {}){
   const made = Object.entries(SETTINGS).map(([key, make]) => [key, make(a)]).filter(([, part]) => part);
-  const parts = Object.fromEntries(made.filter(([, part]) => part.sides));
+  const parts = Object.fromEntries(made.filter(([, part]) => part.sides));   // also one that only shows what somebody else changed
   const all = Object.values(parts);
-  const ofChanged = give => Object.fromEntries(Object.entries(parts).filter(([, part]) => part.changed()).map(([key, part]) => [key, give(part)]));
   if (!all.some(part => part.canChange)) return null;
   const settings = {
     parts,
@@ -24,10 +24,10 @@ function makeSettings(a, typed = {}){
     lock: on => all.forEach(part => part.lock(on)),
     changed: () => all.some(part => part.changed()),
     lacks: () => all.map(part => part.changed() && part.lacks ? part.lacks() : "").find(Boolean) || "",
-    changes: () => ofChanged(part => part.changes()),
-    start: () => ofChanged(part => part.start()),
+    changes: () => Object.fromEntries(Object.entries(parts).filter(([, part]) => part.changed()).map(([key, part]) => [key, part.changes()])),
+    start: () => Object.fromEntries(Object.entries(parts).map(([key, part]) => [key, part.start()])),
     take: values => { for (const key in parts) if (values[key]) parts[key].take(values[key]); },
-    sides: values => Object.keys(parts).map(key => values[key] && parts[key].sides(values[key])).filter(Boolean),
+    sides: (mine, before = {}) => Object.keys(parts).map(key => (mine[key] || before[key]) && parts[key].sides(mine[key], before[key])).filter(Boolean),
   };
   for (const part of all) part.onChange = () => settings.onType && settings.onType();
   if (parts.tools) parts.tools.onAuthorize = id => goFrom(() => leave(`step3#${id}`));
@@ -99,7 +99,7 @@ WINDOWS.agent = {
 
   // The save ended. When the platform has other settings now, the window needs them, and the light too.
   async after(result){
-    if (result.plan) return this.moved(result.plan);
+    if (result.plan) return this.moved(result.plan, true);
     if (result.ok && THEN && !(result.notes || []).length) return this.goOn();
     THEN = null;
     const isBack = ["put_back", "stuck"].includes(result.code);
@@ -117,11 +117,11 @@ WINDOWS.agent = {
     this.open();
   },
 
-  // The platform has something else now, or the window was open too long. When somebody changed the same settings as the
-  // student, nothing is sent until the student chooses. Else the change of the student goes to what is there now.
-  moved(plan){
+  // Somebody changed the tools or the model after the window opened, also at another place than the student. Nothing is sent
+  // until the student chooses. isSure: the backend said it. Else the window was only open too long, and it looks here first.
+  moved(plan, isSure = false){
     let next = makeSettings(plan.agent);
-    const mine = form ? form.changes() : {}, sides = next ? next.sides(mine) : [];
+    const mine = form ? form.changes() : {}, before = form ? form.start() : {};
     const isLost = !next || Object.keys(mine).some(key => !next.parts[key]);   // nobody can change it here any more
     const use = said => {
       PLAN = plan;
@@ -130,7 +130,7 @@ WINDOWS.agent = {
       sessionStorage.removeItem(KEEP);
       request = null;
     };
-    if (!sides.length){   // the same as the student wants, or the agent has no such settings any more
+    if (!next || !next.sides(mine).length){   // the same as the student wants, or the agent has no such settings any more
       use({text: isLost ? "沒有儲存" : "平台上已經是這樣了。", bad: isLost ? "它剛剛改過了，所以沒有儲存。" : null});
       if (isLost) THEN = null;
       return this.goOn();
@@ -139,7 +139,8 @@ WINDOWS.agent = {
       use(null);
       form.take(mine);
     };
-    if (!isLost && !next.sides(form.start()).length){
+    const sides = next.sides(mine, before);
+    if (!isSure && !isLost && !next.sides({}, before).length){
       next.take(mine);
       if (JSON.stringify(next.changes()) === JSON.stringify(mine)){   // all of it is still possible
         again();

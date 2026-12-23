@@ -137,7 +137,7 @@ def check(client: MitacClient, space: int, wanted: dict) -> None:
         raise Stop("no_default", f"{NO_DEFAULT}什麼都沒有變。")
 
 
-def same(agent: dict, other: dict, _given=None) -> bool:
+def same(agent: dict, other: dict) -> bool:
     return all((agent.get(key) or None) == (other.get(key) or None) for key in ("provider_id", "model_name"))
 
 

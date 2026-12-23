@@ -91,7 +91,10 @@ function makeModel({provider_id, model_name, providers, models, standard, note, 
       Object.assign(now, clean(values));
       draw();
     },
-    sides: values => isSame(clean(values)) ? null : [values, now].map(one => [el("p", {}, "模型：\n", el("mark", {}, textOf(one)))]),
+    sides(mine, before){
+      if (mine) return isSame(clean(mine)) ? null : [mine, now].map(one => [el("p", {}, "模型：\n", el("mark", {}, textOf(one)))]);
+      return isSame(clean(before)) ? null : [now, now].map(one => [el("p", {}, `模型：\n${textOf(one)}`)]);
+    },
     focus: what => (what === "model" && field || provider).focus(),
   });
 }

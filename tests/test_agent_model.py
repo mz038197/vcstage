@@ -171,10 +171,12 @@ def test_tools_that_vcstage_does_not_understand_do_not_stop_the_model(teacher, p
     assert save(teacher, plan, QWEN)["ok"] and platform.agents[88]["tools"] == {"mcps": {"3": []}}
 
 
-def test_a_model_that_somebody_changed_stays_when_the_student_changed_only_the_tools(teacher, platform):  # noqa: F811
+def test_a_model_that_somebody_changed_asks_first_and_then_stays(teacher, platform):  # noqa: F811
     plan = look(teacher)
     platform.agents[88].update(QWEN)
-    assert save_ticks(teacher, plan, _3=["send_email"])["ok"]
+    result = save_ticks(teacher, plan, _3=["send_email"])
+    assert (result["code"], platform.sent, model_of(result["plan"])["model_name"]) == ("platform_moved", [], "qwen")
+    assert save_ticks(teacher, result["plan"], _3=["send_email"])["ok"]   # 用我改的
     assert now(platform) == (6, "qwen") and filters(platform)[3] == ["send_email"]
     assert [list(body) for body in puts(platform)] == [["tools"]]
 

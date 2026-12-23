@@ -140,18 +140,13 @@ def with_names(entries: list[dict], number: int, names: list[str]) -> list[dict]
     return result
 
 
-def same(agent: dict, other: dict, given: dict | None = None) -> bool:
-    """The same ticks. Other tools, for example an API tool, are not in the window, so they do not count.
-    given: the change of the student. Then only its groups count."""
+def same(agent: dict, other: dict) -> bool:
+    """The same ticks. Other tools, for example an API tool, are not in the window, so they do not count."""
     one, two = ticks_of(agent), ticks_of(other)
     if one is None or two is None:
         return agent.get("tools") == other.get("tools")
-    numbers = {*one, *two} if given is None else set(map(int, given))
-    return all(as_set(one.get(number, [])) == as_set(two.get(number, [])) for number in numbers)
-
-
-def as_set(names: list[str] | None) -> set[str] | None:
-    return None if names is None else set(names)
+    return {number: names and set(names) for number, names in one.items()} \
+        == {number: names and set(names) for number, names in two.items()}
 
 
 def lost(before: dict, wanted: dict, after: dict) -> dict[str, str]:
