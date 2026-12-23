@@ -143,7 +143,7 @@ def test_connected_needs_the_tool_in_the_events_and_a_request(run_app, platform)
 def assert_not_connected(answer: dict) -> None:
     assert (answer["ok"], answer["state"]) == (True, "waiting")
     checks = "\n".join(answer["checks"])
-    for words in ("有沒有接「我的工具」", "VansPod", "這個資料夾", "0.5.17", "vans-mcp 是不是「成功」", "問老師"):
+    for words in ("有沒有接「我的工具」", "VansPod", "這個資料夾", "0.5.17", "vans-mcp 是不是綠燈", "問老師"):
         assert words in checks
     assert "開放" not in checks   # each account has 我的工具
 

@@ -8,12 +8,13 @@ const vm = require("node:vm");
 const requests = [];   // each fetch: { url, body, answer(data, status) }
 const tabs = [];       // each window.open: { url, closed }
 const listeners = {};
+const animations = [];   // what the browser animates now
 let popupsBlocked = false;
 
 const element = () => ({ innerHTML: "", textContent: "", contains: () => false, querySelectorAll: () => [] });
 const boxes = {};
 const document = {
-  hidden: false, activeElement: { tagName: "BODY" },
+  hidden: false, activeElement: { tagName: "BODY" }, getAnimations: () => animations,
   getElementById: id => (boxes[id] ??= element()),
   addEventListener: (name, run) => { (listeners[name] ??= []).push(run); },
 };
@@ -37,7 +38,7 @@ const page = {
 };
 page.window = page;
 vm.createContext(page);
-for (const file of ["util.js", "settings.js"])
+for (const file of ["util.js", "lights.js", "settings.js"])
   vm.runInContext(fs.readFileSync(path.join(process.argv[2], file), "utf-8"), page, { filename: file });
 const run = code => vm.runInContext(code, page);
 run(`STATUS = {logged_in: true, space_id: "2", app_id: "", email: "", base_url: ""}; SETTINGS_OPEN = true; SET.spaces = [];
@@ -48,7 +49,8 @@ const tool = (state, more = {}) => ({ id: 20, name: "vans-mcp", url: URL_OF, con
 const list = (...mcp) => ({ mcp, api: [] });
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 const step = () => boxes["set-3"].innerHTML;
-const words = () => step().replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const LIGHT = /<span class="light (\w+)"[^>]*? aria-label="([^"]*)"><i><\/i><\/span>/g;
+const words = () => step().replace(LIGHT, " ($1: $2) ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const show = data => { page.given = data; run("SET.auth = given; renderSettings();"); };
 const fire = name => (listeners[name] || []).forEach(each => each());
 const leave = () => { document.hidden = true; fire("blur"); fire("visibilitychange"); };
@@ -58,43 +60,53 @@ const last = () => requests.at(-1);
 const tests = {
   async not_linked_has_only_the_link_button() {
     show(list(tool("none")));
-    assert.match(words(), /vans-mcp 連結$/);
+    assert.match(words(), /MCP 工具 \(gray: 還沒連結\) vans-mcp 連結$/);
     assert.ok(step().includes(`href="${URL_OF}"`));
-    assert.ok(!step().includes("authbadge"));
   },
 
   async linked_is_green_with_a_small_revoke() {
     show(list(tool("ok")));
-    assert.match(words(), /vans-mcp 成功 撤銷$/);
-    assert.ok(step().includes("authbadge ok"));
+    assert.match(words(), /MCP 工具 \(good: 能用\) vans-mcp 撤銷$/);
   },
 
   async a_tool_that_needs_no_authorization_has_nothing_to_revoke() {
     show(list(tool("ok", { connected: false })));
-    assert.match(words(), /vans-mcp 成功$/);
+    assert.match(words(), /\(good: 能用\) vans-mcp$/);
   },
 
-  async a_failed_link_is_red_with_link_again() {
+  async a_failed_link_is_red_with_the_link_button() {
     show(list(tool("expired")));
-    assert.match(words(), /vans-mcp 失敗 重新連結$/);
-    assert.ok(step().includes("authbadge bad"));
+    assert.match(words(), /MCP 工具 \(red: 連結失效\) vans-mcp 連結$/);
+    assert.match(step(), /<button class="authgo"[^>]*linkAgain/);   // it revokes first
   },
 
-  async a_broken_server_says_tell_the_teacher() {
+  async a_broken_server_is_red_with_no_button() {
     show(list(tool("broken")));
-    assert.match(words(), /vans-mcp 失敗 請告訴老師。$/);
-    assert.ok(step().includes("authbadge bad"));
+    assert.match(words(), /MCP 工具 \(red: 無法使用\) vans-mcp 無法使用$/);
+    assert.doesNotMatch(step(), /<button|<a /);
   },
 
-  async a_link_that_nobody_could_check_is_neither_green_nor_red() {
+  async a_link_that_nobody_could_check_is_gray_with_revoke() {
     show(list(tool("unknown")));
-    assert.match(words(), /vans-mcp 已連結 撤銷 .*無法確認/);
-    assert.ok(step().includes("authbadge unknown"));
+    assert.match(words(), /MCP 工具 \(gray: 無法確認\) vans-mcp 撤銷$/);
   },
 
   async api_tools_look_the_same() {
     show({ mcp: [], api: [tool("expired")] });
-    assert.match(words(), /API 工具 vans-mcp 失敗 重新連結$/);
+    assert.match(words(), /API 工具 \(red: 連結失效\) vans-mcp 連結$/);
+  },
+
+  async the_state_is_not_only_a_color() {
+    for (const [state, say] of [["ok", "能用"], ["none", "還沒連結"], ["expired", "連結失效"], ["broken", "無法使用"], ["unknown", "無法確認"]]) {
+      show(list(tool(state)));
+      assert.match(step(), new RegExp(`class="light \\w+" role="img" tabindex="0" aria-label="${say}"`));   // the keyboard gets there too
+    }
+  },
+
+  async all_lights_breathe_together_after_a_render() {
+    animations.push({ animationName: "glow", startTime: 1234 }, { animationName: "caret-flash", startTime: 99 });
+    show(list(tool("ok")));
+    assert.deepEqual(animations.map(one => one.startTime), [0, 99]);
   },
 
   async link_again_revokes_first_and_then_opens_the_link_page() {
@@ -109,10 +121,10 @@ const tests = {
     await settle();
     assert.equal(tabs[0].url, URL_OF);
     assert.equal(last().url, "/api/oauth_links");
-    assert.match(words(), /檢查中… .*vans-mcp 連結$/);   // before the check: 重新連結 here could revoke the new authorization
+    assert.match(words(), /檢查中… .*\(gray: 還沒連結\) vans-mcp 連結$/);   // before the check: a red row here could revoke the new authorization
     last().answer(list(tool("none")));     // the student closes the link page: not linked, so 連結
     await settle();
-    assert.match(words(), /vans-mcp 連結$/);
+    assert.match(words(), /\(gray: 還沒連結\) vans-mcp 連結$/);
   },
 
   async a_second_click_on_link_again_does_nothing() {
@@ -133,7 +145,7 @@ const tests = {
     comeBack();                            // the check of the way back keeps the reason
     last().answer(list(tool("expired")));
     await settle();
-    assert.match(words(), /失敗 重新連結 平台出錯了。$/);
+    assert.match(words(), /\(red: 連結失效\) vans-mcp 連結 平台出錯了。$/);
   },
 
   async a_blocked_page_leaves_the_link_button() {
@@ -154,7 +166,7 @@ const tests = {
     assert.match(words(), /檢查中/);
     last().answer(list(tool("ok")));
     await settle();
-    assert.match(words(), /vans-mcp 成功 撤銷$/);
+    assert.match(words(), /\(good: 能用\) vans-mcp 撤銷$/);
     assert.ok(!words().includes("檢查中"));
   },
 
@@ -187,7 +199,7 @@ const tests = {
     await settle();
     old.answer(list(tool("none")));
     await settle();
-    assert.match(words(), /vans-mcp 成功/);
+    assert.match(words(), /\(good: 能用\) vans-mcp/);
   },
 
   async an_answer_about_the_old_space_does_not_count() {
@@ -215,7 +227,7 @@ const tests = {
     leave(); comeBack();                   // they linked it in Agent Builder
     last().answer(list(tool("ok")));
     await settle();
-    assert.match(words(), /vans-mcp 成功 撤銷$/);
+    assert.match(words(), /\(good: 能用\) vans-mcp 撤銷$/);
   },
 
   async the_reason_stays_until_the_tool_is_revoked() {
@@ -230,7 +242,7 @@ const tests = {
       leave(); comeBack();                 // they revoked it in Agent Builder
       last().answer(list(tool("none")));
       await settle();
-      assert.match(words(), /vans-mcp 連結$/);
+      assert.match(words(), /\(gray: 還沒連結\) vans-mcp 連結$/);
     }
   },
 
@@ -274,7 +286,7 @@ const tests = {
     await settle();
     assert.equal(tabs[0].closed, true);
     assert.equal(requests.length, 1);
-    assert.match(words(), /vans-mcp 連結$/);
+    assert.match(words(), /\(gray: 還沒連結\) vans-mcp 連結$/);
   },
 
   async no_check_starts_while_a_revoke_runs() {
@@ -289,7 +301,7 @@ const tests = {
   async link_again_waits_for_the_check() {
     show(list(tool("expired")));
     leave(); comeBack();                   // they linked it somewhere else: a click now would revoke that
-    assert.match(step(), /disabled>重新連結/);
+    assert.match(step(), /disabled>連結/);
     last().answer(list(tool("expired")));
     await settle();
     assert.doesNotMatch(step(), /disabled/);

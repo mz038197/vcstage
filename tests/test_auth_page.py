@@ -1,4 +1,4 @@
-"""Step 3 of the 連線設定 on the screen (VC-498): the tag, the buttons, 重新連結, and the check when the student comes
+"""Step 3 of the 連線設定 on the screen (VC-498): the light, the buttons, 連結 on a red row, and the check when the student comes
 back. auth_page.js has the tests. They run shell/static/js/settings.js in Node. GitHub's Windows runner has Node.
 """
 

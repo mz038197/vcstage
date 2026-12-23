@@ -77,7 +77,7 @@ function selectStep(){
 function keepFocus(box, render){
   const now = document.activeElement, key = box.contains(now) ? now.closest("[data-row]")?.dataset.row : undefined;
   const part = () => key === undefined ? box : [...box.querySelectorAll("[data-row]")].find(row => row.dataset.row === key);
-  const all = () => [...(part()?.querySelectorAll("button, summary, select, .box, .who") || [])];
+  const all = () => [...(part()?.querySelectorAll("button, summary, select, .box, .who, .light") || [])];
   const at = all().indexOf(now), text = at < 0 ? "" : now.textContent, id = at < 0 ? "" : now.id;
   render();
   if (at < 0) return;
@@ -87,26 +87,28 @@ function keepFocus(box, render){
 }
 
 // The state of one tool, from the server's check (docs/adr/0003), and what the student sees:
-// ok | none: not linked, so no tag | expired: the link does not work | broken: the tool's server does not work
+// a light (lights.js), the name, and one button or one short text.
+// ok | none: not linked | expired: the link does not work | broken: the tool's server does not work
 // | unknown: linked, but the check could not run
 const AUTH_STATE = {
-  ok:      {tag: "成功", look: "ok", revoke: true},
-  none:    {},
-  expired: {tag: "失敗", look: "bad"},
-  broken:  {tag: "失敗", look: "bad", say: "請告訴老師。"},
-  unknown: {tag: "已連結", look: "unknown", revoke: true,
-            say: "無法確認能不能用。如果 agent 用不了這個工具，請按「撤銷」，再按「連結」。"},
+  ok:      {say: "能用", look: "good", revoke: true},
+  none:    {say: "還沒連結", look: "gray"},
+  expired: {say: "連結失效", look: "red"},
+  broken:  {say: "無法使用", look: "red"},
+  unknown: {say: "無法確認", look: "gray", revoke: true},
 };
 const authStateOf = l => l.state || (l.connected ? "unknown" : "none");
 
-// 連結 opens the page of the platform. 重新連結 revokes the old authorization first (linkAgain).
+// 連結 opens the page of the platform. On a red row it revokes the old authorization first (linkAgain).
 function linkButton(kind, l){
   const state = authStateOf(l);
-  // While a check runs, this row can be old: the student can have a new authorization, and 重新連結 would revoke it.
+  // While a check runs, this row can be old: the student can have a new authorization, and linkAgain would revoke it.
   const wait = SET.authBusy || (SET.revoke && SET.revoke.busy);
-  if (state === "none") return `<a class="authgo" href="${esc(l.url)}" target="_blank" rel="noopener">連結</a>`;
+  const name = `aria-label="連結 ${esc(l.name)}"`;
+  if (state === "none") return `<a class="authgo" ${name} href="${esc(l.url)}" target="_blank" rel="noopener">連結</a>`;
+  if (state === "broken") return `<span class="cannot" aria-hidden="true">${AUTH_STATE.broken.say}</span>`;   // the light says it too
   if (state !== "expired") return "";
-  return `<button class="authgo" onclick="linkAgain('${kind}', ${Number(l.id)})" ${wait ? "disabled" : ""}>重新連結</button>`;
+  return `<button class="authgo" ${name} onclick="linkAgain('${kind}', ${Number(l.id)})" ${wait ? "disabled" : ""}>連結</button>`;
 }
 
 // 撤銷, for a tool with an authorization record (connected). The state is not enough:
@@ -116,7 +118,7 @@ function revokeButton(kind, l){
   if (!l.connected || !AUTH_STATE[authStateOf(l)].revoke) return "";
   const key = `${kind}:${l.id}`, r = SET.revoke && SET.revoke.key === key ? SET.revoke : null;
   const busy = SET.revoke && SET.revoke.busy;   // one revoke at a time
-  if (!r) return `<button class="authrevoke" onclick="askRevoke('${key}')" ${busy ? "disabled" : ""}>撤銷</button>`;
+  if (!r) return `<button class="authrevoke" aria-label="撤銷 ${esc(l.name)}" onclick="askRevoke('${key}')" ${busy ? "disabled" : ""}>撤銷</button>`;
   return r.busy ? `<button class="authrevoke" disabled>撤銷中…</button>`
     : `<button class="authrevoke sure" onclick="doRevoke('${kind}', ${Number(l.id)})">確定撤銷？</button>
        <button class="authrevoke" onclick="askRevoke(null)">取消</button>`;
@@ -127,9 +129,7 @@ function authGroup(title, kind, items){
   if (!items.length) return "";
   return `<div class="authgrp"><div class="authh">${title}</div><ul class="authlist">${items.map(l => {
     const st = AUTH_STATE[authStateOf(l)];
-    const tag = st.tag ? `<span class="authbadge ${st.look}">${st.tag}</span>` : "";
-    return `<li><span class="authname">${esc(l.name)}</span>${tag}${linkButton(kind, l)}${revokeButton(kind, l)}
-      ${st.say ? `<span class="authsay">${st.say}</span>` : ""}</li>`;
+    return `<li>${light(st.look, st.say)}<span class="authname">${esc(l.name)}</span>${linkButton(kind, l)}${revokeButton(kind, l)}</li>`;
   }).join("")}</ul></div>`;
 }
 
@@ -182,6 +182,7 @@ function renderSettings(){
   }
   if (!document.getElementById("set-1"))
     el.innerHTML = [1, 2, 3, 4, 5].map(n => `<div id="set-${n}"></div>`).join("");
+  hideTip();   // its light goes away
   keepPlace(() => [loginStep, selectStep, authStep, testStep, doneCard].forEach((step, n) => {
     const box = document.getElementById("set-" + (n + 1)), now = document.activeElement;
     // Steps 3 and 4 can finish while the student types in the search field of step 2. Do not take that field away.
@@ -190,6 +191,7 @@ function renderSettings(){
     if (n === 1) findSpaceAgents();
   }));
   goToSpaceAgents();
+  breatheTogether();
 }
 
 // Load whatever the current step needs, then render.
@@ -319,7 +321,7 @@ async function doRevoke(kind, id, onAnswer = () => {}){
   SET.revoke = null;
   if (r.status === 401) return handleAuthFail(r);
   if (r.ok){
-    // Not linked from now on. An old 重新連結 on the screen could revoke the new authorization.
+    // Not linked from now on. An old red row on the screen could revoke the new authorization.
     if (l) Object.assign(l, {connected: false, state: "none"});
     return loadAuth();
   }
@@ -328,8 +330,8 @@ async function doRevoke(kind, id, onAnswer = () => {}){
   return loadAuth();
 }
 
-// 重新連結: revoke the old authorization, then open the page of the platform. The tab opens in the click itself,
-// because a browser can block a tab that opens later. When it blocks this one too, 連結 is there after the check.
+// 連結 on a red row: revoke the old authorization, then open the page of the platform. The tab opens in the click itself,
+// because a browser can block a tab that opens later. When it blocks this one too, the row is gray after the check, and 連結 opens the page.
 function linkAgain(kind, id){
   if (SET.revoke && SET.revoke.busy) return;
   const l = authTool(kind, id), tab = window.open("", "_blank");

@@ -173,22 +173,43 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .authgrp{margin:10px 0}
 .authh{font-size:12px;font-weight:600;color:var(--ink2);margin-bottom:4px}
 .card .authlist{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:8px}
-.authlist li{display:flex;align-items:center;gap:10px;padding:7px 10px;border-top:1px solid var(--line)}
+.authlist li{display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;border-top:1px solid var(--line)}
 .authlist li:first-child{border-top:none}
-.authname{flex:1;min-width:0;overflow-wrap:anywhere}
-/* step 3 tags: ok 成功 / bad 失敗 / unknown 已連結 (nobody could check it) */
-.authlist li{flex-wrap:wrap}
+.authname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.authlist :is(a,button,.cannot){flex:none;white-space:nowrap}
+.cannot{font-size:12px;color:var(--ink2)}
+/* The lights (lights.js): a small solid dot (i). Green and red breathe: ::before is the glow, and only its opacity and size move.
+   Gray has no glow. */
+.light{--c:#8d8c87;--low:.12;--high:.72;--still:.44;
+  position:relative;flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:99px;cursor:help}
+.light::after{content:"";position:absolute;inset:-9px -4px -9px -8px}   /* a larger area for the mouse */
+.light i{position:relative;width:8px;height:8px;border-radius:99px;background:var(--c)}
+.light:focus-visible{outline:2px solid var(--accent);outline-offset:0}
+.light.good{--c:#12935c;--glow:#10b981}
+.light.red{--c:#d2402f;--glow:#ef5a48}
+.light:is(.good,.red)::before{content:"";position:absolute;left:50%;top:50%;width:24px;height:24px;margin:-12px;border-radius:99px;
+  pointer-events:none;will-change:opacity,transform;opacity:var(--still);animation:glow 4s cubic-bezier(.37,0,.63,1) infinite;
+  background:radial-gradient(closest-side,var(--glow),color-mix(in srgb,var(--glow) 62%,transparent) 30%,
+    color-mix(in srgb,var(--glow) 28%,transparent) 55%,color-mix(in srgb,var(--glow) 8%,transparent) 78%,transparent)}
+@keyframes glow{0%,100%{opacity:var(--low);transform:scale(.72)}50%{opacity:var(--high);transform:scale(1)}}
+@media (prefers-color-scheme:dark){
+  .light{--c:#76757e;--low:.1;--high:.66;--still:.4}
+  .light.good{--c:#3fcf90;--glow:#34d399}
+  .light.red{--c:#ee6a5e;--glow:#f0665a}
+}
+@media (prefers-reduced-motion:reduce){.light:is(.good,.red)::before{animation:none}}
+#tip{position:fixed;z-index:30;pointer-events:none;background:var(--ink);color:var(--panel);font-size:12px;line-height:1.45;border-radius:6px;
+  padding:4px 9px;max-width:260px;white-space:pre-line;overflow-wrap:anywhere}
+#tip[hidden]{display:none}
+/* a small tag, for example 不能用 in 我的工具 */
 .authbadge{font-size:12px;font-weight:600;border-radius:99px;padding:1px 9px;white-space:nowrap}
-.authbadge.ok{color:var(--good);background:var(--good-soft)}
-.authbadge.bad{color:var(--bad);background:var(--bad-soft)}
-.authbadge.unknown{color:var(--ink2);background:var(--line)}
-.authsay{flex-basis:100%;font-size:12px;color:var(--ink2);margin-top:-2px}
 .msgline.meta{color:var(--ink2)}
 .authgo{font-family:inherit;font-size:12px;font-weight:600;color:#fff;background:var(--accent-fill);border:0;border-radius:6px;padding:3px 11px;text-decoration:none;cursor:pointer}
 .authgo:disabled{opacity:.5;cursor:default}
 /* 撤銷 is small text: the first click asks, the second click revokes */
 .authrevoke{font-size:12px;color:var(--ink2);background:transparent;border:0;border-radius:6px;padding:2px 4px;text-decoration:underline;cursor:pointer}
 .authrevoke.sure{color:#fff;background:var(--bad);padding:2px 9px;text-decoration:none;font-weight:600}
+@media (prefers-color-scheme:dark){.authrevoke.sure{background:#b3372c}}   /* dark enough for white text */
 .authrevoke:disabled{opacity:.5;cursor:default}
 .testout{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;
          padding:10px 12px;margin-top:10px;font-size:13.5px;min-height:40px}

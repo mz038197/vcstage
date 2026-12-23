@@ -19,7 +19,7 @@ CHECKS = [   # after the first one, which has the name of the agent
     "VansPod 有沒有打開，並允許 Agent 使用這台電腦。",
     "VansPod 選的是不是這個資料夾。",
     "VansPod 是不是 0.5.17 以上。太舊時，請先更新。",
-    "「連線設定」第 3 步的 vans-mcp 是不是「成功」，連結時登入的帳號是不是和 VansPod 一樣。",
+    "「連線設定」第 3 步的 vans-mcp 是不是綠燈，連結時登入的帳號是不是和 VansPod 一樣。",
     "都對，但是還沒接通時，請問老師。",
 ]
 

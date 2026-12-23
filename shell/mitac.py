@@ -261,8 +261,8 @@ def pick_test_tool(tools: list[dict]) -> int | None:
 
 
 def auth_state(connected: bool, check: dict) -> str:
-    """一項工具的狀態，畫面用它決定標籤和按鈕（settings.js 的 AUTH_STATE）：
-    ok 成功 | none 還沒連結 | expired 失敗，要重新連結 | broken 失敗，要告訴老師 | unknown 已連結（無法確認）"""
+    """一項工具的狀態，畫面用它決定燈號和按鈕（settings.js 的 AUTH_STATE）：
+    ok 能用 | none 還沒連結 | expired 連結失效，要再連結 | broken 無法使用 | unknown 無法確認"""
     kind = check.get("kind")
     if kind == "healthy":
         return "ok"
