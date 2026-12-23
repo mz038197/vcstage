@@ -272,7 +272,7 @@ async function loadAuth(){
   if (r.status === 401) return handleAuthFail(r);
   SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};
   const of = SET.revokeOf, l = of && authTool(of.kind, of.id);
-  if (l && authStateOf(l) !== of.state) SET.revokeMsg = "";   // the student solved it somewhere else
+  if (l && ![of.state, "unknown"].includes(authStateOf(l))) SET.revokeMsg = "";   // the student solved it somewhere else
   renderSettings();
 }
 

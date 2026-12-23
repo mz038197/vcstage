@@ -208,6 +208,10 @@ const tests = {
     last().answer(list(tool("expired")));
     await settle();
     assert.match(words(), /平台出錯了。$/);
+    leave(); comeBack();
+    last().answer(list(tool("unknown")));  // the check could not run: this does not tell that it works
+    await settle();
+    assert.match(words(), /平台出錯了。$/);
     leave(); comeBack();                   // they linked it in Agent Builder
     last().answer(list(tool("ok")));
     await settle();
