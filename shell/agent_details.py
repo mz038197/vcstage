@@ -45,7 +45,8 @@ def plan(desk: Desk, file: str | None) -> Plan:
     show = shown(desk, space, rows, row, healthy, gone, can_change, details or error)
     if can_change and show["about"]:
         show["about"] = MADE_ELSEWHERE
-    return Plan("agent", {"agent": {**show, "tools": tools, "model": model}}, {"save": agent_save.save} if can_change else {}, "agent", "look",
+    show |= {"tools": tools, "model": model, "unknown_save": agent_save.unknown_save(desk, space, whole) if can_change else None}
+    return Plan("agent", {"agent": show}, {"save": agent_save.save} if can_change else {}, "agent", "look",
                 desk.place, file, row.name, {"space_id": space, "app_id": row.app_id, "agent": whole, "healthy": healthy})
 
 

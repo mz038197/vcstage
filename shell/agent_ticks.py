@@ -187,6 +187,37 @@ def covers(old, new) -> bool:
     return old == new
 
 
+def is_from(before: dict, wanted: dict, now: dict) -> bool:
+    """Is all that the agent has now from before or from wanted? Something can be missing. Else somebody else changed it."""
+    there = ticks_of(now)
+    if there is None:
+        return now.get("tools") == before.get("tools")
+    old = [ticks_of(agent) or {} for agent in (before, wanted)]
+    for number, names in there.items():
+        known = [ticks[number] for ticks in old if number in ticks]
+        if not known or not set(names or []) <= {name for one in known for name in one or []}:
+            return False
+    return not adds(without_ticks(now), [without_ticks(agent) for agent in (before, wanted)])
+
+
+def without_ticks(agent: dict) -> dict:
+    """The rest of the tools. An API tool or an agent where none was before is something new too."""
+    tools = {**dict.fromkeys(KINDS, []), **fields(agent)["tools"]}
+    return {**tools, "mcps": [{key: value for key, value in entry.items() if key != "tool_filter"} for entry in tools["mcps"]]}
+
+
+def adds(new, old: list) -> bool:
+    """Has new a value that none of old has? A field with a new name does not count: the platform adds some of its own."""
+    if new in (None, "") or new == [] or new == {}:
+        return False
+    if isinstance(new, dict):
+        return not any(isinstance(one, dict) and all(key not in one or not adds(value, [one[key]]) for key, value in new.items()) for one in old)
+    if isinstance(new, list):
+        items = [item for one in old if isinstance(one, list) for item in one]
+        return any(adds(item, items) for item in new)
+    return new not in old
+
+
 def different(wanted: dict, after: dict) -> list[str]:
     """What the platform did not store, or did not take out."""
     ticks, now = ticks_of(wanted) or {}, ticks_of(after) or {}

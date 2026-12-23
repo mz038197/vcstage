@@ -91,6 +91,8 @@ function makeModel({provider_id, model_name, providers, models, standard, note, 
       Object.assign(now, clean(values));
       draw();
     },
+    split: mine => isSame(clean(mine)) || provider && (mine.provider_id === null || isHere(mine.provider_id)) ? [mine, null] : [null, mine],
+    tell: mine => [`模型：${textOf(mine)}`],
     sides(mine, before){
       if (mine) return isSame(clean(mine)) ? null : [mine, now].map(one => [el("p", {}, "模型：\n", el("mark", {}, textOf(one)))]);
       return isSame(clean(before)) ? null : [now, now].map(one => [el("p", {}, `模型：\n${textOf(one)}`)]);

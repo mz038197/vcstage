@@ -93,6 +93,7 @@ class ProjectAgents:
         self._running: dict | None = None
         self._last: dict | None = None
         self._plans: dict[str, tuple[float, Plan]] = {}
+        self._unsettled: dict = {}   # Desk.unsettled. A plan ends after 10 minutes, and this does not
         self._plans_lock = threading.Lock()
 
     def work(self) -> dict:
@@ -253,7 +254,7 @@ class ProjectAgents:
         try:
             with stops(client):
                 return action(Desk(self._root, client, self._old_project, self._sleep, self._tell,
-                                   pages=self._pages, is_answering=self._is_answering))
+                                   pages=self._pages, is_answering=self._is_answering, unsettled=self._unsettled))
         except Stop as stop:
             if stop.code == "login_ended" and client is not None:
                 self._login_ended(client)

@@ -89,6 +89,17 @@ function makeTicks({groups, note, details: why}){
         drawTools(one);
       }
     },
+    split(mine){
+      // Without its group nobody can tick a tool. When the platform does not say the tools, "no tick" is not a choice (take).
+      const isGone = ([id, names]) => names.length ? !(id in begin) : begin[id] === null;
+      const part = fits => { const found = Object.entries(mine).filter(fits); return found.length ? Object.fromEntries(found) : null; };
+      return [part(one => !isGone(one)), part(isGone)];
+    },
+    tell: mine => groups.filter(one => mine[one.mcp_id]).map(one => {
+      const names = mine[one.mcp_id], first = begin[one.mcp_id] || [];
+      const said = [["勾", names.filter(name => !first.includes(name))], ["不勾", first.filter(name => !names.includes(name))]];
+      return `${one.name}：${said.filter(([, some]) => some.length).map(([word, some]) => `${word} ${some.join("、")}`).join("，")}`;
+    }),
     sides(mine = {}, before = null){
       const found = groups.map(one => {
         const id = one.mcp_id;

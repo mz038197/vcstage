@@ -146,5 +146,11 @@ def lost(_before: dict, _wanted: dict, _after: dict) -> dict[str, str]:
     return {}
 
 
+def is_from(before: dict, wanted: dict, now: dict) -> bool:
+    """Without a provider and a model, the platform can have lost them. Another pair is from somebody else."""
+    pair = list(fields(now).values())
+    return any(all(value in (None, "", there) for value, there in zip(pair, fields(agent).values())) for agent in (before, wanted))
+
+
 def different(wanted: dict, after: dict) -> list[str]:
     return [] if same(wanted, after) else [NOT_STORED]

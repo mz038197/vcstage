@@ -356,6 +356,8 @@ const tests = {
     await press("儲存");
     await press("再試一次");
     assert.deepEqual(saves.map(one => one.plan_id), ["p", "p", "p"]);
+    tick("send_email", false);   // the student does not want it any more
+    assert.equal(button("再試一次").disabled, true);
   },
 
   async after_the_old_tools_are_back_the_window_shows_them(){
@@ -776,6 +778,99 @@ const tests = {
     assert.match(text(), /^剛剛有人改過/);
     await press("用平台上的");
     assert.deepEqual([boxOf("send_email").checked, field("model").value, button("儲存").disabled], [false, "gpt-5", true]);
+  },
+
+  async a_choice_that_is_not_possible_any_more_is_named_and_the_window_stays(){
+    const noTools = { tools: { groups: null, note: "看不懂。", details: null } };
+    const cases = [   // what the platform has now, what the window says, and what is still a change of the student
+      [modelPlan({}, { tools: { groups: [GROUPS[0]], note: null, details: null } }), "社團公告板：勾 club_posts", { model: { provider_id: 6, model_name: "qwen3:8b" } }],
+      [modelPlan({}, noTools), "社團公告板：勾 club_posts", { model: { provider_id: 6, model_name: "qwen3:8b" } }],
+      [modelPlan({ providers: MODEL.providers.slice(0, 1) }), "模型：教室的 Ollama，qwen3:8b", { tools: { 8: ["club_posts"] } }],
+      [modelPlan({ providers: null, models: null, standard: null, note: "現在讀不到。" }), "模型：教室的 Ollama，qwen3:8b", { tools: { 8: ["club_posts"] } }],
+      [modelPlan({ providers: null, models: null, standard: null, note: "現在讀不到。" }, noTools), "模型：教室的 Ollama，qwen3:8b；社團公告板：勾 club_posts", null],
+      [{ ...answer, plan_id: "p2", agent: { ...AGENT, tools: null, model: null, type: null } }, "模型：教室的 Ollama，qwen3:8b；社團公告板：勾 club_posts", null],
+    ];
+    for (const [now, says, left] of cases) for (const code of ["plan_old", "platform_moved"]) for (const from of ["the window", "the question"]){
+      saves.length = told.length = 0;
+      await show(withModel());
+      lists_of = { 6: { ok: true, models: ["qwen3:8b"], details: null } };
+      tick("club_posts");
+      await choose("provider", "6");
+      await choose("model", "qwen3:8b");
+      const next = { ...answer, ...now, plan_id: "p2", agent: now.agent };
+      result = { ok: false, code, message: "…", retry: false, kind: "look", ...(code === "platform_moved" ? { plan: next } : {}) };
+      answer = next;
+      if (from === "the question") page.press("Escape");
+      await press("儲存");
+      assert.ok(text().includes(`現在不能這樣改了，所以沒有儲存：${says}。`), text());
+      if (button("用我改的")) await press("用我改的");
+      assert.ok(text(byClass("failed")[0]).includes(says));
+      assert.doesNotMatch(text(), /平台上已經是這樣了|存好了|剛剛有人改過/);
+      assert.ok(!told.includes("agent-window:close"));
+      assert.equal(saves.length, 1);
+      if (!left) continue;
+      assert.match(text(byClass("failed")[0]), /其他改的還沒有儲存，請再按一次「儲存」。/);
+      result = DONE;
+      await press("儲存");
+      assert.deepEqual([saves[1].plan_id, saves[1].changes], ["p2", left]);
+    }
+  },
+
+  async a_group_that_nobody_can_read_any_more_cannot_lose_its_last_tick(){
+    await show(withTools());
+    tick("web_search", false);
+    tick("old_tool", false);
+    result = { ok: false, code: "platform_moved", message: "…", retry: false, kind: "look", plan: planOf(ticked(3, null)) };
+    await press("儲存");
+    assert.match(text(), /現在不能這樣改了，所以沒有儲存：vans-mcp：不勾 web_search、old_tool。/);
+    assert.equal(saves.length, 1);
+  },
+
+  // ---------- a save whose end nobody knows (shell/agent_save.py)
+  async after_an_unknown_end_the_backend_says_what_happened_and_not_the_window(){
+    const lost = [{ ...GROUPS[0], ticked: ["web_search", "send_email"] }, GROUPS[1]];   // old_tool is gone, and so are the ticks of the student
+    for (const [groups, unknown_save, code] of [
+      [lost, "ours", "plan_old"], [GROUPS, "ours", "plan_old"], [ticked(3, ["web_search", "old_tool", "send_email"]), "ours", "plan_old"],
+      [ticked(3, ["web_search", "old_tool", "send_email"]), "others", "plan_old"], [ticked(3, ["web_search", "old_tool", "send_email"]), "others", "platform_moved"]]){
+      saves.length = 0;
+      await show(withTools());
+      tick("send_email");
+      const next = planOf(groups);
+      next.agent.unknown_save = unknown_save;
+      result = { ok: false, code, message: "…", retry: false, kind: "look", ...(code === "platform_moved" ? { plan: next } : {}) };
+      answer = next;
+      onSave = () => { result = { ok: false, code: "put_back", message: "沒有換：平台少了它原來的設定。", details: null, retry: false, kind: "look" }; };
+      await press("儲存");
+      assert.deepEqual(saves.map(one => [one.plan_id, one.changes]), ["p", "p2"].map(id => [id, { tools: { 3: ["web_search", "old_tool", "send_email"] } }]));
+      assert.match(text(byClass("failed")[0]), /平台少了它原來的設定/);
+      assert.doesNotMatch(text(), /剛剛有人改過|已經是這樣/);
+    }
+  },
+
+  async a_new_window_after_another_person_still_shows_both(){
+    await show(withTools());
+    tick("send_email");
+    answer = planOf(ticked(3, ["list_my_tools"]));
+    answer.agent.unknown_save = "others";
+    result = { ok: false, code: "plan_old", message: "…", retry: false, kind: "look" };
+    await press("儲存");
+    assert.match(text(), /^剛剛有人改過/);
+  },
+
+  async a_question_about_an_unknown_end_can_be_asked_again(){
+    await show(withTools());
+    tick("send_email");
+    const groups = ticked(3, ["web_search", "old_tool", "send_email"]);
+    answer = planOf(groups);
+    answer.agent.unknown_save = "ours";
+    result = { ok: false, code: "plan_old", message: "…", retry: false, kind: "look" };
+    onSave = () => { result = { ok: false, code: "login_ended", message: "請再登入，再按一次「儲存」。", details: null, retry: false, kind: "look" }; };
+    await press("儲存");
+    assert.equal(button("儲存").disabled, false);   // the ticks are the same as on the platform
+    result = { ok: false, code: "plan_old", message: "…", retry: false, kind: "look" };   // the login took more than 10 minutes
+    onSave = () => { result = DONE; };
+    await press("儲存");
+    assert.deepEqual([saves.length, saves[3].changes, hint()], [4, { tools: { 3: ["web_search", "old_tool", "send_email"] } }, "存好了。"]);
   },
 
   async after_f5_the_default_of_the_space_can_still_be_saved(){
