@@ -189,7 +189,7 @@ class Desk:
     asked: Asked = Asked()   # for a plan, and for the answer to it
     pages: Callable[[], Found] = Found   # which page asks which agent now
     is_answering: Callable[[int, set[int]], bool] = lambda _space, _apps: False   # one of these Apps answers now
-    unsettled: dict = field(default_factory=dict)   # {(place, space, agent): agent_save.Sent}, as long as VCStage runs
+    unsettled: dict = field(default_factory=dict)   # agent_save.key_of(): its last PUT whose end nobody knows (agent_save.Sent)
 
     @property
     def has_login(self) -> bool:

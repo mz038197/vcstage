@@ -1,11 +1,12 @@
-"""儲存 after a save whose end nobody knows (VC-503): VCStage remembers that PUT for the agent, not only for one plan of the
-window. The next save first finds out how it ended. The rules of one save are in test_agent_ticks.py."""
+"""儲存 after a save whose end nobody knows (VC-503). The next press of the same window finds out how it ended. Each other
+window only says what is missing, and undoes nothing. The rules of one save are in test_agent_ticks.py."""
 
 import copy
+import time
 
 import pytest
-from test_agent_model import QWEN, model_of, now
-from test_agent_ticks import CLUB, filters, look, puts, save, sick_with, teacher  # noqa: F401  (a fixture)
+from test_agent_model import DEFAULT, QWEN, now, save as save_model
+from test_agent_ticks import filters, look, puts, save, sick_with, teacher  # noqa: F401  (a fixture)
 from test_connect_agent import add, space  # noqa: F401  (a fixture)
 from window_project import folder, platform, project  # noqa: F401  (fixtures)
 
@@ -43,10 +44,6 @@ def without_5(agent):
     agent["tools"]["mcps"] = [one for one in agent["tools"]["mcps"] if one["mcp_id"] != 5]
 
 
-def without_new(agent):
-    agent["tools"]["mcps"][0]["tool_filter"] = list(OLD_NAMES)
-
-
 def first_save(teacher, platform, change=lambda agent: None, **more):  # noqa: F811
     """A save that ends with not_sure. The plan of its window."""
     plan = look(teacher)
@@ -56,30 +53,48 @@ def first_save(teacher, platform, change=lambda agent: None, **more):  # noqa: F
     return plan
 
 
-# --- the platform dropped something, and nobody else changed the agent
+def note(project, **asked):  # noqa: F811
+    """What a window says when it opens."""
+    return look(project, **asked)["agent"]["unknown_save"]
 
 
-@pytest.mark.parametrize("again", ["the same window", "a new window"])
+# --- the same window: the platform dropped something, and nobody else changed the agent
+
+
 @pytest.mark.parametrize("ticks", [SEND, {"_8": ["club_posts"]}, {**SEND, "_8": ["club_posts"]}])
-def test_another_mcp_that_went_away_comes_back(teacher, platform, again, ticks):  # noqa: F811
+def test_another_mcp_that_went_away_comes_back(teacher, platform, ticks):  # noqa: F811
     before = copy.deepcopy(platform.agents[88])
     plan = first_save(teacher, platform, without_5)
-    if again == "a new window":
-        plan = look(teacher)
     result = save(teacher, plan, **ticks)
     assert result["code"] == "put_back" and "school_news" in result["message"]
-    assert platform.agents[88] == before
+    assert platform.agents[88] == before and note(teacher) is None
     assert save(teacher, look(teacher), **SEND)["notes"] == []   # the end is known, so the next save is a usual one
 
 
 @pytest.mark.parametrize("change", [lambda agent: agent["tools"].pop("api_servers"), lambda agent: agent["tools"]["mcps"][0].pop("require_confirmation"),
-                                    lambda agent: agent.pop("instruction"), lambda agent: agent["tools"]["mcps"][0]["tool_filter"].remove("old_tool"),
-                                    lambda agent: [agent.pop("provider_id"), agent.pop("model_name")]])
+                                    lambda agent: agent.pop("instruction"), lambda agent: agent["tools"]["mcps"][0]["tool_filter"].remove("old_tool")])
 @pytest.mark.parametrize("ticks", [SEND, {"_8": ["club_posts"]}])
 def test_each_setting_that_went_away_comes_back(teacher, platform, change, ticks):  # noqa: F811
     before = copy.deepcopy(platform.agents[88])
     plan = first_save(teacher, platform, change)
     assert save(teacher, plan, **ticks)["code"] == "put_back" and platform.agents[88] == before
+
+
+@pytest.mark.parametrize("is_known", [True, False])
+def test_a_save_of_the_model_also_looks_at_the_tools(teacher, platform, is_known):  # noqa: F811
+    before, plan = copy.deepcopy(platform.agents[88]), look(teacher)
+    lost = []
+
+    def refuse(method, _path, _body):
+        if method == "GET" and puts(platform) and not lost:
+            lost.append(without_5(platform.agents[88]))
+            return None if is_known else (500, {})
+    platform.refuse = refuse
+    result = save_model(teacher, plan, QWEN)
+    if not is_known:
+        assert result["code"] == "not_sure"
+        result = save_model(teacher, plan, QWEN)
+    assert result["code"] == "put_back" and "school_news" in result["message"] and platform.agents[88] == before
 
 
 def test_a_save_that_the_platform_did_not_store_completely_says_what(teacher, platform):  # noqa: F811
@@ -132,46 +147,110 @@ def test_the_model_can_come_after_the_tools(teacher, platform):  # noqa: F811
 
 def test_another_save_after_a_bad_one_puts_back_what_was_before_the_first(teacher, platform):  # noqa: F811
     before = copy.deepcopy(platform.agents[88])
-    first_save(teacher, platform)
+    plan = first_save(teacher, platform)
     sick_with(platform, "send_email")
-    assert save(teacher, look(teacher), _8=["club_posts"])["code"] == "put_back" and platform.agents[88] == before
+    assert save(teacher, plan, **SEND, _8=["club_posts"])["code"] == "put_back" and platform.agents[88] == before
 
 
-# --- how long VCStage remembers it
+def test_two_unknown_ends_in_one_window(teacher, platform):  # noqa: F811
+    plan = first_save(teacher, platform)
+    nobody_knows(platform)
+    assert save(teacher, plan, **SEND, _8=["club_posts"])["code"] == "not_sure"
+    back(platform)
+    assert save(teacher, plan, _8=["club_posts"])["notes"] == []   # the changes still count from when it opened
+    assert filters(platform) == {3: OLD_NAMES, 5: ["school_news"], 8: ["club_posts"]}
 
 
-def test_it_is_remembered_after_another_login_and_only_for_this_account(teacher, platform):  # noqa: F811
-    before, plan = copy.deepcopy(platform.agents[88]), look(teacher)
+# --- each other window: it says what is missing, and undoes nothing
+
+
+def the_default(agent):
+    agent.pop("provider_id"), agent.pop("model_name")
+
+
+@pytest.mark.parametrize("first", [SEND, None])   # None: the save of the model
+def test_a_tool_that_somebody_takes_away_later_stays_away(teacher, platform, first):  # noqa: F811
+    plan = look(teacher)
+    nobody_knows(platform)
+    assert (save(teacher, plan, **first) if first else save_model(teacher, plan, QWEN))["code"] == "not_sure"
+    back(platform)
+    assert note(teacher) is None
+    without_5(platform.agents[88])
+    plan = look(teacher)
+    assert plan["agent"]["unknown_save"] == "上次儲存的時候，VCStage 沒有看到結果。這些原來有，現在沒有：school_news。要用的話，請在這裡再選一次，再儲存。"
+    assert save(teacher, plan, _8=["club_posts"])["notes"] == []
+    assert 5 not in filters(platform) and note(teacher) is None   # a save that ended well
+
+
+def test_the_default_that_somebody_chooses_later_stays(teacher, platform):  # noqa: F811
+    first_save(teacher, platform)
+    the_default(platform.agents[88])
+    plan = look(teacher)
+    assert "現在沒有：模型。" in plan["agent"]["unknown_save"]
+    assert save(teacher, plan, _8=["club_posts"])["notes"] == [] and now(platform) == (None, None)
+
+
+@pytest.mark.parametrize("model", [False, True])
+def test_a_later_health_problem_is_not_from_the_old_save(teacher, platform, model):  # noqa: F811
+    plan = look(teacher)
+    nobody_knows(platform)
+    assert (save_model(teacher, plan, QWEN) if model else save(teacher, plan, **SEND))["code"] == "not_sure"
+    after = copy.deepcopy(platform.agents[88])
+    platform.refuse = lambda _method, path, _body: (400, {}) if path.endswith("/health") else None
+    result = save(teacher, look(teacher), _8=["club_posts"])
+    assert result["ok"] and "還是不能聊天" in result["notes"][0]
+    assert (filters(platform)[3], now(platform)) == (after["tools"]["mcps"][0]["tool_filter"], (after["provider_id"], after["model_name"]))
+
+
+@pytest.mark.parametrize("change, words", [
+    (lambda agent: agent["tools"].pop("api_servers"), "API 工具"), (lambda agent: agent.pop("instruction"), "個性"),
+    (lambda agent: agent["tools"]["mcps"][0].pop("require_confirmation"), "MCP 3 的設定")])
+def test_what_the_window_cannot_change_leads_to_agent_builder(teacher, platform, change, words):  # noqa: F811
+    first_save(teacher, platform, change)
+    assert f"現在沒有：{words}。要用的話，請到 Agent Builder 加回去。" in note(teacher)
+
+
+def test_what_the_student_took_away_is_not_in_the_note(teacher, platform):  # noqa: F811
+    plan = look(teacher)
+    nobody_knows(platform)
+    assert save(teacher, plan, _3=["web_search"], _5=[])["code"] == "not_sure"
+    back(platform)
+    assert note(teacher) is None
+
+
+def test_a_plan_that_is_too_old_does_not_go_on_with_it(teacher, platform):  # noqa: F811
+    plan = first_save(teacher, platform, without_5)
+    server.STATE.agents._clock = lambda: time.monotonic() + 601
+    assert save(teacher, plan, **SEND)["code"] == "plan_old" and len(puts(platform)) == 1
+    assert "school_news" in note(teacher)
+
+
+def test_the_note_is_there_after_another_login_and_only_for_this_account_and_agent(teacher, platform):  # noqa: F811
+    add(platform, 90, "other")
+    plan = look(teacher)
     nobody_knows(platform, without_5, 401)
-    assert save(teacher, plan, **SEND)["code"] == "login_ended"
+    result = save(teacher, plan, **SEND)
+    assert result["code"] == "login_ended" and "請再登入，再打開這個 agent 看一次。" in result["message"]
     back(platform)
     login_again(platform, "other@example.com")
-    assert look(teacher)["agent"]["unknown_save"] is None
+    assert note(teacher) is None
     login_again(platform)
-    assert look(teacher)["agent"]["unknown_save"] == "ours"
-    assert save(teacher, look(teacher), **SEND)["code"] == "put_back" and platform.agents[88] == before
+    assert "school_news" in note(teacher) and note(teacher, agent_id=90) is None
 
 
-def test_a_login_that_ended_before_the_health_check_is_not_the_end(teacher, platform):  # noqa: F811
-    before, plan = copy.deepcopy(platform.agents[88]), look(teacher)
-    nobody_knows(platform, status=401, where="/health")
-    assert save(teacher, plan, **SEND)["code"] == "login_ended"
-    login_again(platform)
-    sick_with(platform, "send_email")
-    assert save(teacher, look(teacher), _8=["club_posts"])["code"] == "put_back" and platform.agents[88] == before
-
-
-def test_it_is_only_for_this_agent(teacher, platform):  # noqa: F811
-    add(platform, 90, "other")
+def test_only_the_last_unknown_save_counts(teacher, platform):  # noqa: F811
     first_save(teacher, platform, without_5)
-    assert look(teacher, agent_id=90)["agent"]["unknown_save"] is None
+    plan = look(teacher)
+    nobody_knows(platform)
+    assert save(teacher, plan, _8=["club_posts"])["code"] == "not_sure"
+    back(platform)
+    assert note(teacher) is None
 
 
-def test_a_known_end_is_forgotten_and_a_later_change_stays(teacher, platform):  # noqa: F811
-    plan = first_save(teacher, platform)
-    assert save(teacher, plan, **SEND)["ok"] and look(teacher)["agent"]["unknown_save"] is None
-    without_5(platform.agents[88])   # somebody takes it away later
-    assert save(teacher, look(teacher), _8=["club_posts"])["notes"] == [] and 5 not in filters(platform)
+def test_a_save_that_changed_nothing_keeps_the_note(teacher, platform):  # noqa: F811
+    first_save(teacher, platform, without_5)
+    platform.failures["PUT", "/agents/88"] = (403, {})
+    assert save(teacher, look(teacher), _8=["club_posts"])["code"] == "no_right" and "school_news" in note(teacher)
 
 
 # --- somebody else changed it too
@@ -182,24 +261,18 @@ def another_person(agent):
     agent["tools"]["mcps"].append({"mcp_id": 8, "tool_filter": ["club_posts"]})
 
 
-def test_the_change_of_another_person_is_a_conflict_and_stays_and_what_is_gone_is_said(teacher, platform):  # noqa: F811
+def test_the_change_of_another_person_is_a_conflict_and_what_is_gone_is_said(teacher, platform):  # noqa: F811
     plan = first_save(teacher, platform, another_person)
-    theirs, sent = copy.deepcopy(platform.agents[88]), len(puts(platform))
-    ticks = {"_3": ["web_search"]}
-    result = save(teacher, plan, **ticks)
-    assert (result["code"], len(puts(platform)), platform.agents[88]) == ("platform_moved", sent, theirs)
-    assert result["plan"]["agent"]["unknown_save"] == "others"
-    platform.failures["PUT", "/agents/88"] = (403, {})
-    assert save(teacher, result["plan"], **ticks)["code"] == "no_right"   # this changes nothing, so it is still not said
-    platform.failures.clear()
-    result = save(teacher, result["plan"], **ticks)   # 用我改的
-    assert result["ok"] and [note for note in result["notes"] if "school_news" in note and "原來有" in note]
-    assert filters(platform) == {3: ["web_search"], 8: ["club_posts"]}
-    assert save(teacher, look(teacher), _8=[])["notes"] == []   # only one time
+    theirs = copy.deepcopy(platform.agents[88])
+    result = save(teacher, plan, _3=["web_search"])
+    assert (result["code"], len(puts(platform)), platform.agents[88]) == ("platform_moved", 1, theirs)
+    assert "school_news" in result["plan"]["agent"]["unknown_save"]
+    assert save(teacher, result["plan"], _3=["web_search"])["notes"] == []   # 用我改的
+    assert filters(platform) == {3: ["web_search"], 8: ["club_posts"]} and note(teacher) is None
 
 
 @pytest.mark.parametrize("theirs", [
-    lambda agent: agent["tools"]["mcps"][1].update(tool_filter=["school_menu"]), lambda agent: agent.update(QWEN),
+    lambda agent: agent["tools"]["mcps"][1].update(tool_filter=["school_menu"]), lambda agent: agent.update(QWEN), the_default,
     lambda agent: agent["tools"]["mcps"][0]["tool_filter"].append("list_my_tools")])
 def test_each_change_of_another_person_is_a_conflict(teacher, platform, theirs):  # noqa: F811
     plan = first_save(teacher, platform, theirs)
@@ -210,11 +283,17 @@ def test_each_change_of_another_person_is_a_conflict(teacher, platform, theirs):
 @pytest.mark.parametrize("theirs", [
     lambda agent: agent["tools"].update(api_servers=[{"api_server_id": 6}]), lambda agent: agent["tools"].update(agents=[87])])
 def test_other_tools_of_another_person_are_not_undone(teacher, platform, theirs):  # noqa: F811
-    first_save(teacher, platform, theirs)
+    plan = first_save(teacher, platform, theirs)
     after = copy.deepcopy(platform.agents[88])
-    result = save(teacher, look(teacher), _8=["club_posts"])
-    assert result["ok"] and "原來有" in result["notes"][0]
-    assert {key: platform.agents[88]["tools"].get(key) for key in ("api_servers", "agents")} == {key: after["tools"].get(key) for key in ("api_servers", "agents")}
+    assert save(teacher, plan, **SEND)["code"] == "platform_moved" and platform.agents[88] == after
+
+
+def test_the_default_that_the_student_chose_is_not_from_somebody_else(teacher, platform):  # noqa: F811
+    plan = look(teacher)
+    nobody_knows(platform)
+    assert save_model(teacher, plan, DEFAULT)["code"] == "not_sure"
+    back(platform)
+    assert save_model(teacher, plan, DEFAULT)["notes"] == [] and len(puts(platform)) == 1
 
 
 def test_a_field_that_the_platform_adds_is_not_another_person(teacher, platform):  # noqa: F811
@@ -238,24 +317,6 @@ def test_an_agent_that_got_its_first_tools(teacher, platform, empty):  # noqa: F
     assert save(teacher, plan, _8=["club_posts"])["code"] == "platform_moved"
 
 
-def test_what_is_gone_is_also_said_when_the_login_ends_after_the_save(teacher, platform):  # noqa: F811
-    first_save(teacher, platform, another_person)
-    plan = look(teacher)
-    nobody_knows(platform, status=401, where="/health")
-    result = save(teacher, plan, _3=["web_search"])
-    assert result["code"] == "login_ended" and "存好了" in result["message"] and "school_news" in result["message"]
-
-
-def test_an_unknown_end_after_the_one_of_another_person_still_says_what_is_gone(teacher, platform):  # noqa: F811
-    plan = first_save(teacher, platform, another_person)
-    plan = save(teacher, plan, _3=["web_search"])["plan"]
-    nobody_knows(platform)
-    assert save(teacher, plan, _3=["web_search"])["code"] == "not_sure"
-    back(platform)
-    result = save(teacher, look(teacher), _3=["web_search"])
-    assert result["ok"] and "school_news" in "".join(result["notes"])
-
-
 # --- the login or the right ends before the old settings are back
 
 
@@ -269,15 +330,58 @@ def fails_while_putting_back(platform, status, methods):  # noqa: F811
 
 @pytest.mark.parametrize("methods, words", [(("PUT", "GET"), "還沒有放回原來的設定"), (("PUT",), "還沒有放回原來的設定"), (("GET",), "不知道有沒有放回")])
 def test_a_login_that_ended_before_the_old_settings_are_back(teacher, platform, methods, words):  # noqa: F811
-    before, plan = copy.deepcopy(platform.agents[88]), look(teacher)
+    plan = look(teacher)
     fails_while_putting_back(platform, 401, methods)
-    result = save(teacher, plan, **SEND)
-    assert result["code"] == "login_ended" and words in result["message"]
-    assert "換了以後它不能聊天" in result["message"] and "請再登入" in result["message"]
+    result = save(teacher, plan, _3=["web_search", "send_email"])
+    assert result["code"] == "login_ended" and words in result["message"] and "換了以後它不能聊天" in result["message"]
+    assert "請再登入，再打開這個 agent 看一次。" in result["message"] and "儲存" not in result["message"]
     assert server.STATE.client is None
     login_again(platform)
     sick_with(platform, "send_email")
-    assert save(teacher, plan, **SEND)["code"] == "put_back" and platform.agents[88] == before   # the same press goes on with it
+    is_back = methods == ("GET",)
+    assert note(teacher) == (None if is_back else "上次儲存的時候，換了以後它不能聊天。VCStage 沒有看到原來的設定放回去，現在的也和原來的不一樣。"
+                                                  "原來的是：有勾 old_tool，沒有勾 send_email。請在這裡換回來，再儲存。")
+    assert save(teacher, look(teacher), _3=OLD_NAMES)["notes"] == [] and note(teacher) is None
+
+
+def test_the_same_window_goes_on_with_putting_them_back(teacher, platform):  # noqa: F811
+    """The student logged in again in another tab."""
+    before, plan = copy.deepcopy(platform.agents[88]), look(teacher)
+    fails_while_putting_back(platform, 401, ("PUT", "GET"))
+    assert save(teacher, plan, **SEND)["code"] == "login_ended"
+    login_again(platform)
+    sick_with(platform, "send_email")
+    assert save(teacher, plan, **SEND)["code"] == "put_back" and platform.agents[88] == before
+
+
+@pytest.mark.parametrize("number, model, words", [(88, QWEN, "模型 model"), (86, QWEN, "模型用 Space 的預設")])
+def test_an_old_model_that_is_not_back_is_named(teacher, platform, number, model, words):  # noqa: F811
+    plan = look(teacher, agent_id=number)
+
+    def refuse(method, path, _body):
+        if path.endswith("/health"):
+            return (400, {}) if now(platform, number) == (6, "qwen") else None
+        return (401, {}) if method == "PUT" and len(puts(platform)) == 2 else None
+    platform.refuse = refuse
+    assert save_model(teacher, plan, model)["code"] == "login_ended"
+    login_again(platform)
+    back(platform)
+    assert f"原來的是：{words}。" in note(teacher, agent_id=number)
+
+
+def test_lost_settings_that_are_not_back_are_named(teacher, platform):  # noqa: F811
+    plan = look(teacher)
+
+    def refuse(method, _path, _body):
+        if method == "GET" and len(puts(platform)) == 1:
+            without_5(platform.agents[88])
+            platform.agents[88]["tools"].pop("api_servers", None)
+        return (401, {}) if method == "PUT" and len(puts(platform)) == 2 else None
+    platform.refuse = refuse
+    assert save(teacher, plan, **SEND)["code"] == "login_ended"
+    login_again(platform)
+    back(platform)
+    assert "有勾 school_news" in note(teacher) and "現在沒有：API 工具。要用的話，請到 Agent Builder 加回去。" in note(teacher)
 
 
 @pytest.mark.parametrize("methods, words", [(("PUT", "GET"), "不能改這個 agent"), (("PUT",), "不能改這個 agent"), (("GET",), "不能讀這個 agent")])
@@ -301,9 +405,9 @@ def test_old_settings_that_are_back_after_all_are_put_back(teacher, platform, st
     assert (result["code"], result["message"]) == ("put_back", "沒有換：換了以後它不能聊天，所以放回原來的設定。")
 
 
-def test_old_settings_that_nobody_could_read_are_looked_at_by_the_next_save(teacher, platform):  # noqa: F811
-    before, plan = copy.deepcopy(platform.agents[88]), look(teacher)
+def test_old_settings_that_nobody_could_read_are_in_the_note(teacher, platform):  # noqa: F811
+    plan = look(teacher)
     fails_while_putting_back(platform, 500, ("PUT", "GET"))
     assert save(teacher, plan, **SEND)["code"] == "stuck"
-    sick_with(platform, "send_email")
-    assert save(teacher, look(teacher), _8=["club_posts"])["code"] == "put_back" and platform.agents[88] == before
+    back(platform)
+    assert "原來的是：沒有勾 send_email。" in note(teacher)

@@ -112,6 +112,7 @@ const boxes = () => page.win.all.filter(one => one.tag === "label").map(one => [
 const tick = (name, on = true) => { boxOf(name).checked = on; boxOf(name).onchange(); };
 const hint = () => page.win.all.find(one => one.attributes.id === "hint").textContent;
 const press = async name => { button(name).onclick(); await settle(); await settle(); };
+const NOTE = "上次儲存的時候，VCStage 沒有看到結果。這些原來有，現在沒有：old_tool。";
 const DONE = { ok: true, name: "出題老師", notes: [], kind: "look" };
 
 // ---------- the provider and the model
@@ -827,50 +828,43 @@ const tests = {
   },
 
   // ---------- a save whose end nobody knows (shell/agent_save.py)
-  async after_an_unknown_end_the_backend_says_what_happened_and_not_the_window(){
-    const lost = [{ ...GROUPS[0], ticked: ["web_search", "send_email"] }, GROUPS[1]];   // old_tool is gone, and so are the ticks of the student
-    for (const [groups, unknown_save, code] of [
-      [lost, "ours", "plan_old"], [GROUPS, "ours", "plan_old"], [ticked(3, ["web_search", "old_tool", "send_email"]), "ours", "plan_old"],
-      [ticked(3, ["web_search", "old_tool", "send_email"]), "others", "plan_old"], [ticked(3, ["web_search", "old_tool", "send_email"]), "others", "platform_moved"]]){
-      saves.length = 0;
-      await show(withTools());
-      tick("send_email");
-      const next = planOf(groups);
-      next.agent.unknown_save = unknown_save;
-      result = { ok: false, code, message: "…", retry: false, kind: "look", ...(code === "platform_moved" ? { plan: next } : {}) };
-      answer = next;
-      onSave = () => { result = { ok: false, code: "put_back", message: "沒有換：平台少了它原來的設定。", details: null, retry: false, kind: "look" }; };
-      await press("儲存");
-      assert.deepEqual(saves.map(one => [one.plan_id, one.changes]), ["p", "p2"].map(id => [id, { tools: { 3: ["web_search", "old_tool", "send_email"] } }]));
-      assert.match(text(byClass("failed")[0]), /平台少了它原來的設定/);
-      assert.doesNotMatch(text(), /剛剛有人改過|已經是這樣/);
-    }
+  async a_window_says_when_it_opens_what_is_missing_after_an_unknown_end(){
+    await show({ ...withTools(), unknown_save: NOTE });
+    assert.equal(text(byClass("right")[0]).indexOf(NOTE), 0);
+    assert.deepEqual([hint(), button("儲存").disabled], ["沒有修改", true]);
+    tick("send_email");
+    [result, answer] = [DONE, planOf(GROUPS)];
+    await press("儲存");
+    assert.ok(!text().includes(NOTE));   // the new plan does not have it
+    await show({ type: null, unknown_save: null });
+    assert.doesNotMatch(text(), /null/);
   },
 
-  async a_new_window_after_another_person_still_shows_both(){
-    await show(withTools());
-    tick("send_email");
-    answer = planOf(ticked(3, ["list_my_tools"]));
-    answer.agent.unknown_save = "others";
-    result = { ok: false, code: "plan_old", message: "…", retry: false, kind: "look" };
-    await press("儲存");
-    assert.match(text(), /^剛剛有人改過/);
-  },
-
-  async a_question_about_an_unknown_end_can_be_asked_again(){
-    await show(withTools());
-    tick("send_email");
-    const groups = ticked(3, ["web_search", "old_tool", "send_email"]);
-    answer = planOf(groups);
-    answer.agent.unknown_save = "ours";
-    result = { ok: false, code: "plan_old", message: "…", retry: false, kind: "look" };
-    onSave = () => { result = { ok: false, code: "login_ended", message: "請再登入，再按一次「儲存」。", details: null, retry: false, kind: "look" }; };
-    await press("儲存");
-    assert.equal(button("儲存").disabled, false);   // the ticks are the same as on the platform
-    result = { ok: false, code: "plan_old", message: "…", retry: false, kind: "look" };   // the login took more than 10 minutes
-    onSave = () => { result = DONE; };
-    await press("儲存");
-    assert.deepEqual([saves.length, saves[3].changes, hint()], [4, { tools: { 3: ["web_search", "old_tool", "send_email"] } }, "存好了。"]);
+  async a_newer_plan_with_that_note_shows_it_before_anything_else_happens(){
+    const mine = { tools: { 3: ["web_search", "old_tool", "send_email"] } };
+    for (const code of ["plan_old", "platform_moved"]) for (const from of ["the window", "the question"])
+      for (const [groups, title, left] of [
+        [ticked(3, ["web_search", "send_email"]), "平台上的設定變了", mine],     // old_tool is gone
+        [ticked(3, mine.tools[3]), "出題老師", null],                         // the ticks of the student are there
+        [GROUPS, code === "plan_old" ? "出題老師" : "平台上的設定變了", mine]]){   // only something outside of the window is gone
+        saves.length = told.length = 0;
+        await show(withTools());
+        tick("send_email");
+        const next = planOf(groups);
+        next.agent.unknown_save = NOTE;
+        result = { ok: false, code, message: "…", retry: false, kind: "look", ...(code === "platform_moved" ? { plan: next } : {}) };
+        answer = next;
+        if (from === "the question") page.press("Escape");
+        await press("儲存");
+        assert.equal(text().indexOf(title), 0, text());
+        assert.ok(text().includes(NOTE));
+        assert.doesNotMatch(text(), /有人改|存好了/);
+        assert.deepEqual([saves.length, told.includes("agent-window:close")], [1, false]);
+        if (!left){ assert.equal(button("儲存").disabled, true); continue; }
+        [result, answer] = [DONE, planOf(GROUPS)];
+        await press(button("用我改的") ? "用我改的" : "儲存");
+        assert.deepEqual([saves[1].plan_id, saves[1].changes], ["p2", left]);
+      }
   },
 
   async after_f5_the_default_of_the_space_can_still_be_saved(){

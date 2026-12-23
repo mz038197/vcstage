@@ -68,19 +68,18 @@ WINDOWS.agent = {
   // failure: a save that did not work. The ticks of the student stay.
   open(failure = null){
     const a = PLAN.agent, close = button("關閉", askClose);
-    // The platform can have the change already, so nothing here is changed, and the save still did not come to its end.
-    const isAgain = () => !!(failure && pressed && !form.changed() && !form.sides(pressed.changes).length);
-    const go = form && button(failure && failure.retry ? "再試一次" : "儲存", () => this.save(null, isAgain() ? pressed.changes : undefined), "main");
+    const go = form && button(failure && failure.retry ? "再試一次" : "儲存", () => this.save(), "main");
     const hint = () => working ? this.working : form && form.changed() ? form.lacks() || "有修改，還沒儲存" : SAID ? SAID.text : form ? "沒有修改" : "";
     const draw = () => {
       document.getElementById("hint").textContent = hint();
-      go.disabled = working || !form.changed() && !isAgain() || !!form.lacks();
+      go.disabled = working || !form.changed() || !!form.lacks();
     };
     const bad = failure || SAID && SAID.bad && {message: SAID.bad, details: SAID.details};
     const notes = !failure && SAID && SAID.notes || [];
     show(a.name, [agentTexts(a), agentPages(a), ...(a.mine.length ? [el("div", {class: "mine"}, ...a.mine.map(one => agentButton(one)))] : [])],
          [close, ...(go ? [go] : [])], {hint: hint(), layout: (head, parts, foot) => {
-        const told = [...(bad && !working ? [failedBox(bad)] : []), ...notes.map(note => el("p", {class: "note", role: "status"}, note))];
+        const noteLine = note => el("p", {class: "note", role: "status"}, note);
+        const told = [...(a.unknown_save ? [noteLine(a.unknown_save)] : []), ...(bad && !working ? [failedBox(bad)] : []), ...notes.map(noteLine)];
         const left = el("div", {class: "scroll left"}, ...head, ...parts, ...(a.type === null ? told : []));
         return [a.type === null ? left
           : el("div", {class: "cols"}, left, el("div", {class: "scroll right"}, ...told, ...agentInside(a))), foot];
@@ -92,10 +91,10 @@ WINDOWS.agent = {
     if (working) for (const one of WIN.querySelectorAll("button")) one.disabled = true;
   },
 
-  save(then = null, changes = form.changes()){
+  save(then = null){
     SAID = null;
     THEN = then;
-    send({choice: "save", changes});
+    send({choice: "save", changes: form.changes()});
   },
 
   // The student wants to go away with changes that are not saved. After 儲存 it goes on only when everything is saved.
@@ -134,10 +133,11 @@ WINDOWS.agent = {
 
   // Somebody changed the tools or the model after the window opened, also at another place than the student. Nothing is sent
   // until the student chooses. isSure: the backend said it. Else the window was only open too long, and it looks here first.
-  // unknown_save (agent_save.py): after a save whose end nobody knows, only the backend can say what is different and why.
+  // unknown_save: what is missing after a save whose end nobody knows (agent_save.py). The student must read it before the
+  // window saves or goes away. Then nobody knows who changed something, so the window does not say it either.
   moved(plan, isSure = false){
-    const next = makeSettings(plan.agent), unknown = plan.agent.unknown_save;
-    const mine = pressed ? pressed.changes : form ? form.changes() : {}, before = form ? form.start() : {};
+    const next = makeSettings(plan.agent), note = plan.agent.unknown_save;
+    const mine = form ? form.changes() : {}, before = form ? form.start() : {};
     const {possible, gone} = sortChanges(next, mine);
     const cannot = Object.keys(gone).length ? `現在不能這樣改了，所以沒有儲存：${form.tell(gone)}。` : "";
     const use = said => {
@@ -153,27 +153,30 @@ WINDOWS.agent = {
     };
     const stay = () => {   // the student must read it first, and saves the rest with one more press
       again();
-      SAID = {text: "", bad: cannot + (form && form.changed() ? "其他改的還沒有儲存，請再按一次「儲存」。" : "")};
+      if (cannot) SAID = {text: "", bad: cannot + (form && form.changed() ? "其他改的還沒有儲存，請再按一次「儲存」。" : "")};
       THEN = null;
       this.open();
     };
     const sendIt = () => {
       again();
-      this.save(THEN, possible);
+      this.save(THEN);
     };
     const isThere = !next || !next.sides(possible).length;   // the platform has it already
-    const isChanged = isSure || !!next && unknown !== "ours" && next.sides({}, before).length > 0;
-    if (cannot && (isThere || !isChanged)) return stay();
-    if (unknown ? isThere || !isChanged : !isThere && !isChanged) return sendIt();
-    if (isThere){
+    const isChanged = isSure || !!next && next.sides({}, before).length > 0;
+    const mustChoose = isChanged && !isThere;
+    if (!mustChoose && cannot) return stay();
+    if (!mustChoose && isThere){
+      if (note) THEN = null;
       use({text: "平台上已經是這樣了。"});
       return this.goOn();
     }
+    if (!mustChoose) return note ? stay() : sendIt();
     const sides = next.sides(possible, before);
     const back = button("回去繼續改", () => { THEN = null; this.open(); });
     const side = (title, parts) => el("div", {class: "side", tabindex: "0", role: "group", "aria-label": title}, el("b", {}, title), ...parts);
-    show("剛剛有人改過", [
-      el("p", {}, `你打開以後，有人改了「${PLAN.agent.name}」。要用哪一種？現在還沒有儲存。`),
+    show(note ? "平台上的設定變了" : "剛剛有人改過", [
+      el("p", {}, `你打開以後，${note ? `「${PLAN.agent.name}」的設定變了` : `有人改了「${PLAN.agent.name}」`}。要用哪一種？現在還沒有儲存。`),
+      ...(note ? [el("p", {}, note)] : []),
       ...(cannot ? [el("p", {}, cannot)] : []),
       el("div", {class: "two"}, side("你改的", sides.flatMap(one => one[0])), side("平台上的", sides.flatMap(one => one[1])))],
       [back, button("用平台上的", () => { use({text: "已經用平台上的設定。"}); this.goOn(); }),

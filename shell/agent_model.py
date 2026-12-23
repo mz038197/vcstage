@@ -147,9 +147,13 @@ def lost(_before: dict, _wanted: dict, _after: dict) -> dict[str, str]:
 
 
 def is_from(before: dict, wanted: dict, now: dict) -> bool:
-    """Without a provider and a model, the platform can have lost them. Another pair is from somebody else."""
-    pair = list(fields(now).values())
-    return any(all(value in (None, "", there) for value, there in zip(pair, fields(agent).values())) for agent in (before, wanted))
+    """Is the pair from before or from wanted? The default of the Space (no pair) can be the choice of somebody else too."""
+    return any(same(agent, now) for agent in (before, wanted))
+
+
+def old(before: dict, now: dict) -> list[str]:
+    """The model of before when the agent has another one now, in words."""
+    return [] if same(before, now) else [f"模型 {before['model_name']}" if before.get("model_name") else "模型用 Space 的預設"]
 
 
 def different(wanted: dict, after: dict) -> list[str]:

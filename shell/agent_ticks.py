@@ -154,7 +154,7 @@ def lost(before: dict, wanted: dict, after: dict) -> dict[str, str]:
     what the student reads}."""
     ticks, old, now = ticks_of(wanted) or {}, ticks_of(before) or {}, ticks_of(after)
     if now is None:
-        return {"tools": "工具"}
+        return {} if after.get("tools") == before.get("tools") else {"tools": "工具"}
     gone = {}
     for number, names in ticks.items():
         if number not in old:
@@ -188,7 +188,7 @@ def covers(old, new) -> bool:
 
 
 def is_from(before: dict, wanted: dict, now: dict) -> bool:
-    """Is all that the agent has now from before or from wanted? Something can be missing. Else somebody else changed it."""
+    """Is all that the agent has now from before or from wanted? A tool can be missing. Else somebody else changed it."""
     there = ticks_of(now)
     if there is None:
         return now.get("tools") == before.get("tools")
@@ -216,6 +216,13 @@ def adds(new, old: list) -> bool:
         items = [item for one in old if isinstance(one, list) for item in one]
         return any(adds(item, items) for item in new)
     return new not in old
+
+
+def old(before: dict, now: dict) -> list[str]:
+    """The ticks of before that are not the ones of now, in words."""
+    ticks, there = ({name for names in (ticks_of(agent) or {}).values() for name in names or []} for agent in (before, now))
+    return [*([f"有勾 {'、'.join(sorted(ticks - there))}"] if ticks - there else []),
+            *([f"沒有勾 {'、'.join(sorted(there - ticks))}"] if there - ticks else [])]
 
 
 def different(wanted: dict, after: dict) -> list[str]:
