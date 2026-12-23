@@ -77,7 +77,7 @@ function selectStep(){
 function keepFocus(box, render){
   const now = document.activeElement, key = box.contains(now) ? now.closest("[data-row]")?.dataset.row : undefined;
   const part = () => key === undefined ? box : [...box.querySelectorAll("[data-row]")].find(row => row.dataset.row === key);
-  const all = () => [...(part()?.querySelectorAll("button, summary, select, .box, .who, .light") || [])];
+  const all = () => [...(part()?.querySelectorAll("button, summary, select, .authgo, .box, .who, .light") || [])];
   const at = all().indexOf(now), text = at < 0 ? "" : now.textContent, id = at < 0 ? "" : now.id;
   render();
   if (at < 0) return;

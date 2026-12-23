@@ -27,11 +27,13 @@ function makeSettings(a, typed = {}){
     sides: values => Object.keys(parts).map(key => values[key] && parts[key].sides(values[key])).filter(Boolean),
   };
   for (const part of all) part.onChange = () => settings.onType && settings.onType();
+  if (parts.tools) parts.tools.onAuthorize = id => goFrom(() => leave(`step3#${id}`));
   settings.take(typed);
   return settings;
 }
 
 let SAID = null;   // how the last save ended: {text, bad, notes, details}
+let THEN = null;   // where the student goes after this save, or null: the window stays
 
 WINDOWS.agent = {
   looks: true,
@@ -50,7 +52,7 @@ WINDOWS.agent = {
   // failure: a save that did not work. The ticks of the student stay.
   open(failure = null){
     const a = PLAN.agent, close = button("關閉", askClose);
-    const go = form && button(failure && failure.retry ? "再試一次" : "儲存", () => { SAID = null; send({choice: "save", changes: form.changes()}); }, "main");
+    const go = form && button(failure && failure.retry ? "再試一次" : "儲存", () => this.save(), "main");
     const hint = () => working ? this.working : form && form.changed() ? "有修改，還沒儲存" : SAID ? SAID.text : form ? "沒有修改" : "";
     const draw = () => {
       document.getElementById("hint").textContent = hint();
@@ -72,11 +74,33 @@ WINDOWS.agent = {
     if (working) for (const one of WIN.querySelectorAll("button")) one.disabled = true;
   },
 
+  save(then = null){
+    SAID = null;
+    THEN = then;
+    send({choice: "save", changes: form.changes()});
+  },
+
+  // The student wants to go away with changes that are not saved. After 儲存 it goes on only when everything is saved.
+  leaving(then){
+    asking = true;
+    const back = button("回去繼續改", goBack), choose = (label, run, kind) => button(label, () => { asking = false; run(); }, kind);
+    show("還沒有儲存", [el("p", {}, `你改了「${PLAN.agent.name}」的設定，還沒有儲存。`)],
+         [back, choose("不要儲存", then), choose("儲存", () => this.save(then), "main")], {focus: back, role: "alertdialog"});
+  },
+
+  goOn(){
+    const then = THEN;
+    THEN = null;
+    then ? then() : this.open();
+  },
+
   sameAs: plan => !!plan.agent && !!form && sameStart(form, makeSettings(plan.agent)),
 
   // The save ended. When the platform has other settings now, the window needs them, and the light too.
   async after(result){
     if (result.plan) return this.moved(result.plan);
+    if (result.ok && THEN && !(result.notes || []).length) return this.goOn();
+    THEN = null;
     const isBack = ["put_back", "stuck"].includes(result.code);
     if (!result.ok && !isBack) return this.open(result);
     working = true;
@@ -104,19 +128,20 @@ WINDOWS.agent = {
     };
     if (!sides.length){   // the same as the student wants, or the agent has no such settings any more
       use({text: next ? "平台上已經是這樣了。" : "沒有儲存", bad: next ? null : "它剛剛改過了，所以沒有儲存。"});
-      return this.open();
+      if (!next) THEN = null;
+      return this.goOn();
     }
-    const back = button("回去繼續改", () => this.open());
+    const back = button("回去繼續改", () => { THEN = null; this.open(); });
     const side = (title, parts) => el("div", {class: "side", tabindex: "0", role: "group", "aria-label": title}, el("b", {}, title), ...parts);
     show("剛剛有人改過", [
       el("p", {}, `你打開以後，有人改了「${PLAN.agent.name}」。要用哪一種？現在還沒有儲存。`),
       el("div", {class: "two"}, side("你改的", sides.flatMap(one => one[0])), side("平台上的", sides.flatMap(one => one[1])))],
-      [back, button("用平台上的", () => { use({text: "已經用平台上的設定。"}); this.open(); }),
+      [back, button("用平台上的", () => { use({text: "已經用平台上的設定。"}); this.goOn(); }),
        button("用我改的", () => {
          const mine = form.values();
          use(null);
          form.take(mine);
-         form.changed() ? send({choice: "save", changes: form.changes()}) : this.open();
+         form.changed() ? this.save(THEN) : this.goOn();
        }, "main")], {focus: back, wide: true});
   },
 
@@ -126,7 +151,7 @@ WINDOWS.agent = {
 const sameStart = (one, other) => !!other && !other.sides(one.start()).length;
 
 // The student goes to another window. Changes that are not saved would be lost, so the window asks first.
-const goFrom = then => form && form.changed() ? askFirst("你改的還沒有儲存。要離開嗎？", then) : then();
+const goFrom = then => form && form.changed() ? WINDOWS.agent.leaving(then) : then();
 const agentButton = ({text, ask}, look = "ghost") =>
   button(text, () => goFrom(() => openOther(ask)), `${look} small${ask.do === "delete" ? " del" : ""}`);
 

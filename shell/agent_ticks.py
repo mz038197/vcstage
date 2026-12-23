@@ -36,8 +36,8 @@ KINDS = {"api_servers": "API 工具", "agents": "裡面的 agent"}
 
 
 def groups(client, space: int, agent: dict) -> dict:
-    """{groups, note, details}. groups: [{mcp_id, name, ticked, tools: [{name, about}], note, careful, details}], or None
-    when the student cannot tick here. A server that does not answer has a note, and the other groups are complete."""
+    """{groups, note, details}. groups: [{mcp_id, name, ticked, tools: [{name, about}], note, authorize, careful, details}],
+    or None when the student cannot tick here. authorize: the student can repair it in step 3. A server that does not answer has a note, and the other groups are complete."""
     ticks = ticks_of(agent)
     if ticks is None:
         return {"groups": None, "note": NOT_UNDERSTOOD, "details": None}
@@ -50,7 +50,7 @@ def groups(client, space: int, agent: dict) -> dict:
         note, details = NO_SERVERS, error.details
     here = {server["id"] for server in servers}
     lost = [{"mcp_id": number, "name": f"MCP {number}", "ticked": names, "tools": [], "careful": False, "details": None,
-             "note": NOT_IN_SPACE} for number, names in ticks.items() if number not in here]
+             "note": NOT_IN_SPACE, "authorize": False} for number, names in ticks.items() if number not in here]
     with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
         read = list(pool.map(lambda server: group_of(client, space, server, ticks.get(server["id"], [])), servers))
     return {"groups": read + lost, "note": note, "details": details}
@@ -71,7 +71,7 @@ def group_of(client, space: int, server: dict, ticked: list[str] | None) -> dict
     abouts = {tool["name"]: next((line for line in tool["about"].splitlines() if line.strip()), "") for tool in tools}
     return {"mcp_id": server["id"], "name": server.get("mcp_name") or f"MCP {server['id']}", "ticked": ticked,
             "tools": [{"name": name, "about": one_line(about, ABOUT_CHARS)} for name, about in abouts.items()],
-            "note": note, "details": details, "careful": host_of(server.get("url")) == VANS_MCP_HOST}
+            "note": note, "authorize": note == AUTHORIZE_FIRST, "details": details, "careful": host_of(server.get("url")) == VANS_MCP_HOST}
 
 
 def ticks_of(agent: dict) -> dict[int, list[str] | None] | None:

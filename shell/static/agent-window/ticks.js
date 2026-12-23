@@ -6,7 +6,7 @@ const sameNames = (one, other) => one === null || other === null ? one === other
 
 function makeTicks({groups, note, details: why}){
   const begin = {}, now = {}, boxes = [], counts = {}, lists = {};
-  const part = {canChange: groups !== null, onChange: null};
+  const part = {canChange: groups !== null, onChange: null, onAuthorize: null};
   for (const one of groups || []) begin[one.mcp_id] = now[one.mcp_id] = one.ticked;
 
   function count(id){
@@ -35,6 +35,13 @@ function makeTicks({groups, note, details: why}){
     }));
   }
 
+  // 去第 3 步. It stays when the window draws itself again, so lock() also holds it.
+  function toStep3(id){
+    const go = button("去第 3 步", () => part.onAuthorize && part.onAuthorize(id), "ghost small");
+    boxes.push(go);
+    return go;
+  }
+
   function drawGroup(one){
     const id = one.mcp_id;
     counts[id] = el("span", {class: "no"});
@@ -45,7 +52,8 @@ function makeTicks({groups, note, details: why}){
       el("div", {class: "grouphead"}, el("h3", {}, one.name), counts[id]),
       ...(one.careful ? [el("p", {class: "small"}, "日曆、寄信和 Discord 的工具，不會先問你。")] : []),
       ...(one.ticked === null ? [el("p", {}, el("b", {}, UNCLEAR), "你不勾，就不會動它。你勾了，就只用你勾的。")] : []),
-      ...(one.note ? [el("p", {}, one.note)] : []), ...details(one.details), lists[id]);
+      ...(one.note ? [one.authorize ? el("div", {class: "row"}, el("p", {}, one.note), toStep3(id)) : el("p", {}, one.note)] : []),
+      ...details(one.details), lists[id]);
   }
 
   const nothing = groups && !groups.length && !note ? "這個 Space 還沒有 MCP 工具。" : note;

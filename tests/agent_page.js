@@ -115,10 +115,11 @@ const REPAIR = { label: "平台上找不到", text: "它可能被刪掉了。", 
 const MINE = [{ text: "修改個性", ask: { do: "edit", file: "snack" } }, { text: "刪除", ask: { do: "delete", file: "snack" } }];
 
 // ---------- the lists: the names are text in HTML
+const heard = {};   // what VCStage does with a message of the window
 function lists(){
   const nothing = () => "";
   page = {
-    console, setTimeout, sessionStorage: { getItem: () => null }, addEventListener() {},
+    console, setTimeout, sessionStorage: { getItem: () => null }, addEventListener(name, run){ heard[name] = run; },
     document: { addEventListener() {}, getElementById: () => null, activeElement: null }, busy: () => false, pagesOfAgent: nothing,
   };
   page.window = page;
@@ -415,23 +416,113 @@ const tests = {
     tick("send_email");
     for (const leave of [() => page.press("Escape"), () => button("關閉").onclick(), () => button("修改個性").onclick()]){
       leave();
-      assert.match(text(), /你改的還沒有儲存。/);
+      assert.match(text(), /^還沒有儲存你改了「出題老師」的設定，還沒有儲存。/);
+      assert.deepEqual(buttons(), ["回去繼續改", "不要儲存", "儲存"]);
       await press("回去繼續改");
       assert.deepEqual([boxOf("send_email").checked, hint(), reloads], [true, "有修改，還沒儲存", 0]);
     }
     assert.ok(!told.includes("agent-window:close"));
     button("修改個性").onclick();
-    await press("不要了");
+    await press("不要儲存");
     assert.deepEqual([address(), reloads], [{ do: "edit", file: "snack" }, 1]);
     await show(withTools());
     tick("send_email");
     page.press("Escape");
-    await press("不要了");
+    await press("不要儲存");
     assert.equal(told.at(-1), "agent-window:close");
     await show(withTools());
     told.length = 0;
     await press("關閉");   // nothing changed
     assert.ok(told.includes("agent-window:close"));
+  },
+
+  async the_question_can_save_first_and_then_the_window_goes_on(){
+    for (const [leave, went] of [[() => button("關閉").onclick(), () => told.at(-1) === "agent-window:close"],
+                                 [() => button("修改個性").onclick(), () => reloads === 1 && address().do === "edit"]]){
+      await show(withTools({ mine: MINE }));
+      saves.length = 0;
+      tick("send_email");
+      leave();
+      result = DONE;
+      await press("儲存");
+      assert.deepEqual(saves.map(one => one.changes), [{ tools: { 3: ["web_search", "old_tool", "send_email"] } }]);
+      assert.ok(went());
+    }
+  },
+
+  async a_save_that_did_not_work_keeps_the_window_open(){
+    await show(withTools());
+    tick("send_email");
+    page.press("Escape");
+    result = { ok: false, code: "no_right", message: "你的帳號不能改這個 agent。", details: null, retry: false, kind: "look" };
+    await press("儲存");
+    assert.match(text(byClass("failed")[0]), /你的帳號不能改/);
+    [result, answer] = [DONE, planOf(ticked(3, ["web_search", "old_tool", "send_email"]))];
+    await press("儲存");   // this one is not from the question, so the window stays
+    assert.equal(hint(), "存好了。");
+    tick("club_posts");
+    page.press("Escape");
+    result = { ...DONE, notes: ["平台沒有存下這些工具：club_posts。"] };
+    await press("儲存");
+    assert.match(text(), /平台沒有存下這些工具/);   // the student must read it first
+    assert.ok(!told.includes("agent-window:close"));
+  },
+
+  async after_both_versions_the_window_still_goes_on(){
+    for (const [choice, sent, goes] of [["用我改的", 2, true], ["用平台上的", 1, true], ["回去繼續改", 1, false]]){
+      await show(withTools());
+      saves.length = told.length = 0;
+      tick("send_email");
+      page.press("Escape");
+      result = { ok: false, code: "platform_moved", message: "…", retry: false, kind: "look", plan: planOf(ticked(3, ["list_my_tools"])) };
+      await press("儲存");
+      assert.match(text(), /^剛剛有人改過/);
+      result = DONE;
+      await press(choice);
+      assert.deepEqual([saves.length, told.includes("agent-window:close")], [sent, goes]);
+    }
+  },
+
+  // ---------- an MCP without an authorization
+  async the_button_goes_to_step_3(){
+    const groups = [{ ...GROUPS[0], tools: [], note: "請先做第 3 步授權。", authorize: true }, GROUPS[1]];
+    await show(withTools({}, { groups }));
+    assert.match(text(byClass("group")[0]), /請先做第 3 步授權。去第 3 步/);
+    assert.doesNotMatch(text(byClass("group")[1]), /第 3 步/);
+    await press("去第 3 步");
+    assert.equal(told.at(-1), "agent-window:step3#3");
+    await show(withTools({}, { groups }));
+    told.length = 0;
+    tick("club_posts");
+    result = { ok: false, code: "network", message: "沒有存進去。", details: null, retry: true, kind: "look" };
+    await press("儲存");
+    assert.equal(button("去第 3 步").disabled, false);   // also after a save
+    await press("去第 3 步");
+    assert.match(text(), /^還沒有儲存/);
+    assert.ok(!told.some(word => word.includes("step3")));
+    await press("不要儲存");
+    assert.equal(told.at(-1), "agent-window:step3#3");
+  },
+
+  async vcstage_brings_the_student_to_the_tool_in_step_3(){
+    const run = lists(), done = [];
+    const thing = name => ({ focus(){ done.push(`focus ${name}`); }, scrollIntoView(){ done.push(`scroll ${name}`); } });
+    const row = { querySelector: what => what === ".authgo" ? thing("link") : null };
+    const there = { "set-3": thing("step"), "light-mcp-3": { closest: () => row } };
+    page.document.getElementById = id => there[id] || null;
+    page.document.body = { children: [] };
+    page.sessionStorage.removeItem = () => {};
+    page.URL = URL;
+    run(`LOCAL_URL = "x"; var goToRow = () => {}, SETTINGS_OPEN = true, openSettings = async () => { opened.push("settings"); SETTINGS_OPEN = true; };
+      var from = {}, frame = {src: "http://127.0.0.1:9/#do=agent", contentWindow: from, remove(){}};`);
+    const say = data => { page.data = data; run("AGENT_WINDOW = frame"); heard.message({ data, source: page.from, origin: "http://127.0.0.1:9" }); return settle(); };
+    await say("agent-window:step3#3");
+    assert.deepEqual(done, ["scroll step", "focus link"]);
+    assert.equal(run("AGENT_WINDOW"), null);
+    run("SETTINGS_OPEN = false; opened.length = 0");   // after F5 the 連線設定 is closed
+    await say("agent-window:step3#8");   // step 3 does not have this one
+    assert.equal(run("opened.join()"), "settings");
+    assert.deepEqual(done.slice(2), ["scroll step"]);
   },
 
   async after_f5_the_window_follows_its_own_save(){

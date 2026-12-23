@@ -19,6 +19,7 @@
 //   looks                   optional: it opens also while the work of another window runs
 //   inPlace                 optional: the window stays as it is during its work. open() also draws it while working is true,
 //                           after(result) gets each result, and moved(plan) a newer plan that is not sameAs
+//   leaving(then)           optional: the question about changes that are not saved. then() goes on
 
 const WINDOWS = {};
 const WIN = document.getElementById("win");
@@ -50,7 +51,8 @@ let lost = false;     // VCStage did not answer, so the work can still run
 let request = null;   // the name of what the window sent last, to find its answer again
 let pressed = null;   // the body of the last press, to send it again with a new plan
 
-// The only thing that the window tells VCStage. word: pressed, done, close, chat, or now#… (its address, at each start).
+// The only thing that the window tells VCStage. word: pressed, done, close, chat, step3#… (close, and go to this MCP in
+// step 3), or now#… (its address, at each start).
 function tell(word){ parent.postMessage(`agent-window:${word}`, "*"); }
 
 async function leave(word = "close"){
@@ -93,6 +95,7 @@ function askClose(){
   if (current === WINDOWS.ask && PLAN && !saved) return current.cancel();
   if (EDITED && isTyping() && current !== WINDOWS.edit) return backToEdit();
   if (!form || saved || !form.changed()) return leave();
+  if (current.leaving) return current.leaving(() => leave());
   askFirst("你改的還沒有儲存。要關掉嗎？", () => leave());
 }
 

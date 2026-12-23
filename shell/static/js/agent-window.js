@@ -52,6 +52,15 @@ function closeAgentWindow(){
   readAgentRequest();   // one can wait until this window is closed
 }
 
+// 去第 3 步 in the window: the tool of this MCP server is the next thing. After F5 the 連線設定 can be closed.
+async function goToStep3(id){
+  closeAgentWindow();
+  if (!SETTINGS_OPEN) await openSettings();
+  document.getElementById("set-3")?.scrollIntoView({block: "start"});
+  const row = document.getElementById(`light-mcp-${id}`)?.closest("li");
+  (row?.querySelector(".authgo") || row?.querySelector(".light"))?.focus({preventScroll: true});
+}
+
 // ---------- the Coding Agent asks for a window (design, section 5.3). It only opens: the student presses in it.
 let AGENT_REQUEST = null;     // the number of the request in the open window. null after the press: then this tab shows the result
 const REQUESTS_SEEN = new Set();   // the addresses that this tab opened already
@@ -133,5 +142,6 @@ window.addEventListener("message", event => {
   }
   if (event.data === "agent-window:done") agentsChanged();
   if (event.data === "agent-window:close") closeAgentWindow();
+  if (String(event.data).startsWith("agent-window:step3#")) goToStep3(Number(event.data.split("#")[1]));
   if (event.data === "agent-window:chat"){ closeAgentWindow(); chatWithMadeAgent(); }
 });

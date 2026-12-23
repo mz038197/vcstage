@@ -81,6 +81,7 @@ def test_one_mcp_that_cannot_be_read_does_not_hide_the_others(teacher, platform,
     plan = look(teacher)
     broken = group(plan, 3)
     assert (broken["note"], broken["tools"], broken["ticked"]) == (note, [], ["web_search", "old_tool"])   # still ticked
+    assert (broken["authorize"], group(plan, 5)["authorize"]) == ("第 3 步" in note, False)   # the button 去第 3 步
     assert names(group(plan, 5)) == ["school_menu", "school_news"]
 
 

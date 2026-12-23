@@ -228,7 +228,7 @@ function openSettings(){
   syncConn();
   SET.spaceFind = ""; SET.spaceSaid = null; SET.move = null; SET.selMsg = ""; SET.selDetails = null;
   startLists();
-  refreshSettings(true);
+  return refreshSettings(true);
 }
 function closeSettings(){
   SETTINGS_OPEN = GO_TO_SPACE = false;
