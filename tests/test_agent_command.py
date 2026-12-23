@@ -404,7 +404,7 @@ def test_use_connects_an_agent_and_changes_only_the_list(student, platform, teac
     student.made()
     code, answer = student("use", "88", "出題老師")
     assert (code, answer["result"], answer["name"], answer["agent_id"], answer["file"]) == (0, "connected", "出題老師", 88, None)
-    assert answer["message"] == "「出題老師」接上了，網頁可以找它了。它是別的地方做的，所以這裡不能改它的個性，也不能刪除它。"
+    assert answer["message"] == "「出題老師」接上了，網頁可以找它了。它是別的地方做的，所以這裡不能改它的名字、用途和個性，也不能刪。要改請到 Agent Builder。"
     assert platform.sent == []
     assert [one["name"] for one in student.project.names()["agents"]] == ["海盜店長", "出題老師"]
 

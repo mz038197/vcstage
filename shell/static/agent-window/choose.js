@@ -55,7 +55,7 @@ WINDOWS.choose = {
 
   done(result){
     const close = button("關閉", () => leave());
-    show(`「${name}」接上了${FROM_PAGE ? nowAsk(result) : "，網頁可以找它了。"}`, [...(result.elsewhere ? [el("p", {}, "它是別的地方做的，所以這裡不能改它的個性，也不能刪除它。")] : []),
+    show(`「${name}」接上了${FROM_PAGE ? nowAsk(result) : "，網頁可以找它了。"}`, [...(result.elsewhere ? [el("p", {}, "它是別的地方做的，所以這裡不能改它的名字、用途和個性，也不能刪。要改請到 Agent Builder。")] : []),
       ...(result.notes || []).map(note => el("p", {}, note))], [close, button("和它聊", () => leave("chat"), "main")],
       {hint: MOCK ? "模擬完成，檔案沒有改。" : "請把 agents.json commit。", focus: close});
   },

@@ -15,7 +15,7 @@ from typing import Callable
 from . import agent_files, agent_first_tools, agent_link, agent_make, agent_names, space_agents
 from .agent_compare import is_sent
 from .agent_files import ALL_TOOLS, file_name_problem
-from .agent_work import CHOOSE_FIRST, Desk, Plan, Stop, no_such_file, stops
+from .agent_work import CHOOSE_FIRST, MESSAGES, Desk, Plan, Stop, no_such_file, stops
 from .mitac import MitacClient
 from .project_agents import ProjectAgents, plan_of
 
@@ -325,7 +325,7 @@ class Commands:
         if not result["ok"]:
             asked = result.get("window")   # of agent_link.MustAsk
             return self._ended({**result, "why": asked and ("name_used" if asked.get("want") else "not_ready")}, asked or window)
-        return answer_of(result, "connected", f"「{result['name']}」接上了，網頁可以找它了。它是別的地方做的，所以這裡不能改它的個性，也不能刪除它。")
+        return answer_of(result, "connected", f"「{result['name']}」接上了，網頁可以找它了。{MESSAGES['not_yours']}")
 
     def _delete(self, given: dict) -> dict:
         """Only the window. The plan says before that why VCStage could not delete it."""

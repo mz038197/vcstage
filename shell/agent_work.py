@@ -47,7 +47,7 @@ MESSAGES = {
     "no_such_agent": "找不到這個 agent。它可能被刪掉了。請關掉視窗，再看一次清單。",
     "wrong_choice": "找不到你選的那一個。請再選一次。",
     "app_gone": "它是這個專案做的，要先修好才能聊天。請在清單按它的名字，再按「修好它」。",
-    "not_yours": "它是別的地方做的，所以這裡不能改，也不能刪。要改請到 Agent Builder。",
+    "not_yours": "它是別的地方做的，所以這裡不能改它的名字、用途和個性，也不能刪。要改請到 Agent Builder。",
     "need_auth": "「vans-mcp 全部」要先授權，所以什麼都沒有送。請先做第 3 步授權，或改選「我的工具」。",
     "tools_unreachable": "現在讀不到 vans-mcp 有哪些工具，所以什麼都沒有送。請等一下再按一次，或改選「我的工具」。",
     "tools_stuck": "接上工具以後它不能聊天，而且 VCStage 拿不掉工具。請到 Agent Builder 拿掉它的 vans-mcp。",

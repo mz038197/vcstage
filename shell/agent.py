@@ -26,7 +26,7 @@ RUN = "uv run --no-sync python -m shell.agent"
 USAGE = f"指令寫錯了。可以用的有：{RUN} status [檔名]、list [要找的字]、use <編號> \"<名字>\"、send <檔名>、delete <檔名>。"
 NOT_OPEN = "VCStage 沒有開。請學生執行 uv run app，再登入。"
 NOT_REACHED = ("連不到 VCStage。它可能剛關掉，或你的環境不能連到 127.0.0.1。"
-               "請學生在「連線設定」第 2 步按那個 agent 的按鈕。")
+               "請學生在「連線設定」第 2 步按那個 agent 的名字，再按視窗裡的按鈕。")
 NO_ANSWER = "還沒有結果。請先執行 status，不要馬上再送一次。"
 
 
