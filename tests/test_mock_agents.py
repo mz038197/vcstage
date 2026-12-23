@@ -263,3 +263,16 @@ def test_an_unknown_case_says_which_ones_there_are(monkeypatch, capsys):
     assert mock.case_from_env() == ""
     said = capsys.readouterr().out
     assert "nothing" in said and all(case in said for case in mock.CASES)
+
+
+@pytest.mark.parametrize("name, light", [("quiz_teacher", "ok"), ("weather_reporter", "failed"), ("story_writer", "not_ready")])
+def test_the_window_of_an_agent_opens_with_each_light(start, name, light):
+    project = start()
+    agent = project.plan("agent", agent_id=found(name)["agent_id"])["agent"]
+    assert (agent["name"], agent["agent_state"], bool(agent["unhealthy"])) == (name, light, light == "failed")
+
+
+def test_the_group_names_the_agent_in_it(start):
+    project = start()
+    group = project.plan("agent", agent_id=found("tour_group")["agent_id"])["agent"]
+    assert group["members"] == [{"agent_id": found("city_guide")["agent_id"], "name": "city_guide"}]

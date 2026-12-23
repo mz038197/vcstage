@@ -44,6 +44,7 @@ MESSAGES = {
     "gone": "平台上找不到它，可能被刪掉了。什麼都沒有改。",
     "other_agent": "平台上這個編號是另一個 agent。VCStage 不會動它，什麼都沒有改。",
     "plan_old": "這個視窗開太久了。請再看一次。",
+    "no_such_agent": "找不到這個 agent。它可能被刪掉了。請關掉視窗，再看一次清單。",
     "wrong_choice": "找不到你選的那一個。請再選一次。",
     "app_gone": "它是這個專案做的，要先修好才能聊天。請在清單按「修好它」。",
     "not_yours": "它是別的地方做的，所以這裡不能改，也不能刪。要改請到 Agent Builder。",
@@ -145,11 +146,13 @@ class Asked:
     """What the address of the window says next to the file. Nobody checked it yet.
 
     name: the name that a page writes. agent_id: an agent of the Space. want: the button of the row, for connect.
-    without_old: the old project goes on without its agent, because this account cannot use it any more."""
+    without_old: the old project goes on without its agent, because this account cannot use it any more.
+    app_id: an agent of the Space, for an account that cannot list the agents. Only the window of an agent reads it."""
     name: str | None = None
     agent_id: int | None = None
     want: str | None = None
     without_old: bool = False
+    app_id: int | None = None
 
 
 @dataclass(frozen=True)

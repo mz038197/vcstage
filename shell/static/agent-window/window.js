@@ -16,14 +16,16 @@
 //   wide, stays             optional: a wide window, and one that stays open after a failure with no 再試一次
 //   sameAs(plan)            optional: the plan was too old. Can the same press answer this new plan?
 //   failed(result)          optional: the title when the work did not end
+//   looks                   optional: it only shows something, so it opens also while the work of another window runs
 
 const WINDOWS = {};
 const WIN = document.getElementById("win");
 const asked = new URLSearchParams(location.hash.slice(1));
-tell("now" + location.hash);   // 接回去 and 繼續刪除 change it (delete.js, otherWay), and F5 must open the same window
+tell("now" + location.hash);   // 接回去 and 繼續刪除 change it (openOther), and F5 must open the same window
 const DO = asked.get("do") || "", FILE = asked.get("file");
 const NUMBER = asked.get("agent_id");
-const ASKED = {name: asked.get("name") || undefined, agent_id: NUMBER ? Number(NUMBER) : undefined, want: asked.get("want") || undefined};
+const ASKED = {name: asked.get("name") || undefined, agent_id: NUMBER ? Number(NUMBER) : undefined, want: asked.get("want") || undefined,
+               app_id: Number(asked.get("app_id")) || undefined};
 const MOCK = asked.has("mock");
 const BY_AGENT = asked.has("agent");   // the Coding Agent asked for this window
 const REQUEST = Number(asked.get("agent")) || null;   // the number of what it asked (agent_command.WindowRequests)
@@ -60,14 +62,24 @@ function button(label, onclick, kind = "ghost"){   // kind: ghost, main or dange
 }
 
 // parts and buttons are elements. top: elements above the title. focus: the element that gets the focus.
-function show(title, parts, buttons, {hint = "", focus = null, role = "dialog", top = []} = {}){
-  if (role === "dialog") shown = [title, parts, buttons, {hint, focus, top}];
+// layout(head, parts, foot): for a large window. It gives the elements of the window, with the title where it wants it.
+function show(title, parts, buttons, {hint = "", focus = null, role = "dialog", top = [], layout = null} = {}){
+  if (role === "dialog") shown = [title, parts, buttons, {hint, focus, top, layout}];
   WIN.setAttribute("role", role);
   WIN.classList.toggle("wide", role === "dialog" && (!!current && !!current.wide || !!form && parts.includes(form.element)));
   const tiny = el("p", {id: "hint", role: "status"}, hint);
   const mock = MOCK ? [el("p", {class: "mock"}, "模擬模式：不會真的建立，也不會改檔案。")] : [];
-  WIN.replaceChildren(...top, el("h1", {id: "title"}, title), ...mock, ...parts, el("div", {class: "foot"}, tiny, ...buttons));
+  const head = [...top, el("h1", {id: "title"}, title), ...mock], foot = el("div", {class: "foot"}, tiny, ...buttons);
+  WIN.classList.toggle("large", !!layout);
+  WIN.replaceChildren(...(layout ? layout(head, parts, foot) : [...head, ...parts, foot]));
   (focus || WIN).focus();
+}
+
+// Another window in this frame. ask: its address, with the names of agent_work.Asked. The student still has to press there.
+function openOther(ask){
+  sessionStorage.removeItem(KEEP);
+  location.hash = new URLSearchParams({...ask, ...(MOCK ? {mock: 1} : {})});
+  location.reload();
 }
 
 const main = text => el("p", {class: "main"}, text);
@@ -281,14 +293,15 @@ async function begin(){
   const plan = await askPlan(DO, FILE);
   request = before.request || null;
   sender = WINDOWS[before.window] || null;
-  const now = before.result ? null : await lookFor(request);
+  const looks = current.looks && !request;
+  const now = before.result || looks ? null : await lookFor(request);
   if (now && now.code === LOST) return showFailure(now, startAgain);
   if (plan.ok){
     PLAN = plan;
     current = WINDOWS[plan.window];
     if (plan.name) name = plan.name;
   }
-  if (before.result || now.request || now.running){   // F5: the work runs, or the student did not close its result yet
+  if (before.result || now && (now.request || now.running)){   // F5: the work runs, or the student did not close its result yet
     if (plan.ok && current.prepare) current.prepare(plan, before);
     return before.result ? finish(before.result) : follow(now);
   }

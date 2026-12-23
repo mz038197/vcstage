@@ -15,6 +15,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from . import agent_state
 from .agent_files import CONTROL
 from .mitac import AuthError, ForbiddenError, MitacError, NotFoundError
 from .my_tools_elsewhere import is_made_by_vcstage
@@ -194,20 +195,26 @@ def parts_of(client, space: int, agents: list[dict]) -> set[int]:
             raise
         except MitacError:   # then its parts have no mark
             return set()
-        tools = whole.get("tools")
-        return numbers_in(whole.get("sub_agent")) | numbers_in(tools.get("agents") if isinstance(tools, dict) else None)
+        return set(parts_in(whole))
 
     with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
         return set().union(*pool.map(parts, groups))
 
 
-def numbers_in(value) -> set[int]:
+def parts_in(whole: dict) -> list[int]:
+    """The numbers of the agents in this whole agent of the platform, in their order, each one time."""
+    tools = whole.get("tools")
+    return list(dict.fromkeys(numbers_in(whole.get("sub_agent"))
+                              + numbers_in(tools.get("agents") if isinstance(tools, dict) else None)))
+
+
+def numbers_in(value) -> list[int]:
     """The numbers of the agents in this field: one or a list, each one a number or an object."""
-    if isinstance(value, dict):
-        value = value.get("agent_id", value.get("id", value.get("agents")))
+    if isinstance(value, dict):   # an agent of the type custom has sub_agent_id
+        value = next((value[key] for key in ("sub_agent_id", "agent_id", "id", "agents") if key in value), None)
     if isinstance(value, list):
-        return set().union(*map(numbers_in, value))
-    return {value} if type(value) is int else set()
+        return [number for one in value for number in numbers_in(one)]
+    return [value] if type(value) is int else []
 
 
 # --- the rows
@@ -221,6 +228,8 @@ def shown(answer: Answer, used: list[dict], work: list[dict]) -> tuple[dict, lis
     if answer.failed:
         notes.append(CANNOT_READ + (f"這是 {found.at} 讀到的。" if found else ""))
     rows, moved = others(found, used, work) if found else ([], [])
+    if answer.failed:   # the rows are from an older answer
+        rows = [{**row, "agent_state": None} for row in rows]
     if found:
         notes += [text for text, fits in ((ONLY_CHAT, found.limited), (NOT_ALL, found.more)) if fits]
     block = {"agents": rows, "notes": notes, "failed": answer.failed, "details": answer.details}
@@ -257,7 +266,8 @@ def others(found: Space, used: list[dict], work: list[dict]) -> tuple[list[dict]
         row = {"agent_id": agent_id, "app_id": app_id, "name": name, "purpose": purpose, "notes": notes,
                "can_chat": can_chat, "must_prepare": not can_chat,
                "use_text": use_text(name, agent_id),
-               "linked": linked["name"] if linked else None}
+               "linked": linked["name"] if linked else None,
+               "agent_state": agent_state.of("ready" if can_chat else "not_ready")}
         group = 0 if linked else 4 if is_template else 3 if is_part else 1 if can_chat else 2
         rows.append((group, row))
     return [row for _group, row in sorted(rows, key=lambda pair: pair[0])], moved

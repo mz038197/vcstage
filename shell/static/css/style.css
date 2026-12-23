@@ -104,6 +104,8 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .made li{padding:9px 12px;border-top:1px solid var(--line)}
 .made li:first-child{border-top:none}
 .made .who{font-size:14px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.made button.who{font-family:inherit;line-height:inherit;text-align:left;background:none;border:0;padding:0;cursor:pointer}   /* it opens the window of the agent */
+.made button.who:hover{text-decoration:underline;text-underline-offset:3px}
 .made p{margin:2px 0 0;overflow-wrap:anywhere}
 .made .does{color:var(--ink)}
 .made .small{font-size:12px}
@@ -198,6 +200,10 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
   .light.red{--c:#ee6a5e;--glow:#f0665a}
 }
 @media (prefers-reduced-motion:reduce){.light:is(.good,.red)::before{animation:none}}
+/* An agent (step 2 and its window): green is lit and still, so only red breathes. Step 3 has no .lit */
+.light.good.lit{--c:#0fa06a}
+.light.good.lit::before{animation:none;opacity:.36}
+@media (prefers-color-scheme:dark){.light.good.lit{--c:#4fdc9f}}
 #tip{position:fixed;z-index:30;pointer-events:none;background:var(--ink);color:var(--panel);font-size:12px;line-height:1.45;border-radius:6px;
   padding:4px 9px;max-width:260px;white-space:pre-line;overflow-wrap:anywhere}
 #tip[hidden]{display:none}

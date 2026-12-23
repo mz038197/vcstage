@@ -79,7 +79,7 @@ def test_each_agent_has_its_name_its_number_and_its_purpose(space):
     assert block() == {"notes": [], "failed": False, "details": None, "agents": [{
         "agent_id": 88, "app_id": 1088, "name": "quiz_teacher", "purpose": "出選擇題", "notes": [], "can_chat": True,
         "must_prepare": False, "use_text": "請讓我的網頁用 Space 裡的「quiz_teacher」（編號 88）。先問我要放在哪一頁。",
-        "linked": None}]}
+        "linked": None, "agent_state": "ok"}]}
 
 
 def test_an_agent_that_vcstage_made_for_another_project_shows_its_chinese_name(space):

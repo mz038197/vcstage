@@ -28,8 +28,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
-from . import (agent_command, agent_files, agent_list, agents_order, agent_window, ai_listen, ai_speak, chat_partner, db,
-               env_key, my_tools,
+from . import (agent_command, agent_details, agent_files, agent_list, agents_order, agent_window, ai_listen, ai_speak,
+               chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, project_agents_list, space_agents, ai_decide)
 from .agent_work import Stop
@@ -548,14 +548,8 @@ def spaces():
 
 
 def missing_app_state(client, space: int, app_id: int) -> str:
-    """Why the App list of this account does not have this App. Only a 403 tells that the App is there."""
-    try:
-        call(client.list_sessions, space, app_id)
-    except HTTPException as e:
-        if e.status_code == 401:
-            raise
-        return {403: "no_access", 404: "not_found"}.get(e.status_code, "unknown")
-    return "not_found"
+    """Why the App list of this account does not have this App (agent_details.why_missing). An old login ends."""
+    return call(agent_details.why_missing, client, space, app_id)
 
 
 # --- the agents of this project, and the 聊天對象 (docs/design/make-agent.md, sections 3, 4.3 and 11.5)
@@ -625,11 +619,7 @@ def read_space_again(client, space: int) -> space_agents.Space:
 
 
 def my_tool_titles() -> list[str] | None:
-    """The 我的工具 of this project that work, or None when nobody can read tools/."""
-    try:
-        return [tool.title for tool in my_tools.find_tools(ROOT) if tool.broken is None]
-    except OSError:
-        return None
+    return agent_details.tool_titles(ROOT)
 
 
 def needed_by_page(agents: dict | None) -> dict | None:

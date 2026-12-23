@@ -52,12 +52,7 @@ WINDOWS.delete = {
     show(this.failed(), [failedBox(failure)], [close, ...ways], {focus: close});
   },
 
-  // The window of the other button. It opens in this frame, and the student still has to press there.
-  otherWay(what){
-    sessionStorage.removeItem(KEEP);
-    location.hash = new URLSearchParams({do: what, file: file || FILE, ...(MOCK ? {mock: 1} : {})});
-    location.reload();
-  },
+  otherWay: what => openOther({do: what, file: file || FILE}),
 
   done(result){
     const close = button("關閉", () => leave());

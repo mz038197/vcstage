@@ -58,6 +58,14 @@ function numberOf(a){
 }
 const isNumber = value => typeof value === "number";   // an old 名單 has no number of the agent
 
+// The name of a row opens the window of the agent (agent-window/agent.js). Its id brings the focus back after the window
+// closes, so it stays the same in each new list.
+const agentName = (a, key, open) => `<button type="button" class="who" id="who-${esc(key)}" onclick="${open}">${esc(a.name)}</button>`;
+function openAgent(i){
+  const a = SET.project[i];
+  openAgentWindow("agent", a.file, a.file === null ? {name: a.name} : {});
+}
+
 // a.buttons: what the backend allows for this state. Its text and its "do" are for openAgentWindow().
 // place: {isFirst, isUnder}, for the small title 還沒有網頁用到.
 function projectRow(a, i, ready, place){
@@ -70,7 +78,7 @@ function projectRow(a, i, ready, place){
     ? `<button class="save ghost small nologin" onclick="goToLogin()">先登入</button>` : "";
   const buttons = (ready ? change(true) + talk + change(false) : login)
     + (a.to_copy ? `<button class="save ghost small nologin" onclick="copyForAgent(this, SET.project[${i}].to_copy)">複製給 Coding Agent</button>` : "");
-  return `<li data-row="${esc(projectKey(a))}" ${a.needed ? `class="needed"` : ""}>${place.isFirst ? `<p class="sub">還沒有網頁用到</p>` : ""}<span class="who" tabindex="-1">${esc(a.name)}</span>${
+  return `<li data-row="${esc(projectKey(a))}" ${a.needed ? `class="needed"` : ""}>${place.isFirst ? `<p class="sub">還沒有網頁用到</p>` : ""}${agentName(a, projectKey(a), `openAgent(${i})`)}${
       numberOf(a)}${
       a.other_project ? ` <span class="no">（別的專案做的）</span>` : ""}${a.label ? ` <span class="badge ${a.counted_as.includes("problem") ? "bad" : ""}">${esc(a.label)}</span>` : ""}${
       a.needed ? ` <span class="badge need">網頁需要它</span>` : ""}

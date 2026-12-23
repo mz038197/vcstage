@@ -60,6 +60,7 @@ VANS_MCP = 3          # 假的 vans-mcp 的編號
 GROUP = "tour_group"  # 有子代理的那一個。MITAC_MOCK_CASE=used 時，它也用這裡建立的 agent
 WITH_MY_TOOLS = {"mcps": [{"mcp_id": VANS_MCP, "tool_filter": list(MY_TOOL_NAMES)}]}
 # 每個 Space 一開始就有的 agent：(平台名字, 說明, 有沒有 App, 其他欄位)。兩個點心師傅是同名的
+UNHEALTHY = "weather_reporter"   # 健康檢查說它不能聊天，所以它的視窗是紅燈
 READY_AGENTS = [
     ("quiz_teacher", "出選擇題，也會說明答案", True, {}),
     ("snack_k3f9a2c7", "點心師傅：推薦點心", True, {"tools": WITH_MY_TOOLS}),
@@ -68,6 +69,7 @@ READY_AGENTS = [
     ("city_guide", "介紹城市的景點", False, {}),
     (GROUP, "安排一天的行程", True, {"type": "sequential"}),
     ("homework_template", "作業用的範本", False, {"template": True}),
+    (UNHEALTHY, "播報今天的天氣", True, {}),
 ]
 
 
@@ -288,8 +290,7 @@ class MockClient:
         del self.made.agents[agent_id]
 
     def agent_is_healthy(self, space_id: int, agent_id: int, step: str = ADD_TOOLS) -> bool:
-        self.get_agent(space_id, agent_id)
-        return True
+        return self.get_agent(space_id, agent_id)["name"] != UNHEALTHY
 
     def get_app(self, space_id: int, app_id: int, step: str = READ_BACK) -> dict:
         if app_id < FIRST_NUMBER:   # 不是在這裡建立的，例如舊專案 .env 裡的 App。它沒有 agent

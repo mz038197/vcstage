@@ -5,6 +5,7 @@ are in shell/project_agents.py: the main program gives its functions to start().
 the window opens also when the tool port cannot start.
 
 The address is url + "#do=create", or with a file: url + "#do=edit&file=agent_k3f9". "send" goes on with half done work.
+"agent" shows one agent (agent_details.py): it has a file, a name, or the number of an agent or of its App.
 "connect" has a name, the number of an agent, or both: url + "#do=connect&name=出題老師&agent_id=88" (agent_work.Asked).
 &agent=3: the Coding Agent asked for this window, with the request of this number (agent_command.WindowRequests). It is
 only a text for the student: it does not agree to anything.
@@ -48,7 +49,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 @dataclass(frozen=True)
 class AgentWork:
     """What the window can ask for. Each function blocks, gives a dict, and does not raise for an expected failure."""
-    plan: Callable[..., dict]     # plan(do, file=None, name=, agent_id=, want=): what to show, and its plan_id. It changes nothing
+    plan: Callable[..., dict]     # plan(do, file=None, name=, agent_id=, want=, app_id=): what to show, and its plan_id. It changes nothing
     answer: Callable[..., dict]   # answer(plan_id, choice, given): the button that the student pressed
     work: Callable[[], dict]      # {"running": ..., "last": ...}: the window shows it after F5
 
@@ -133,10 +134,11 @@ def make_app(agents: AgentWork, commands: Commands | None = None) -> FastAPI:
         if file is not None and not is_file_name(file):
             return no_such_file()
         asked = {key: given[key] for key in ("name", "want") if text(given.get(key))}
-        if given.get("agent_id") is not None:
-            if type(given["agent_id"]) is not int:
-                return wrong_choice()
-            asked["agent_id"] = given["agent_id"]
+        for key in ("agent_id", "app_id"):
+            if given.get(key) is not None:
+                if type(given[key]) is not int:
+                    return wrong_choice()
+                asked[key] = given[key]
         if given.get("without_old") is True:
             asked["without_old"] = True
         return await anyio.to_thread.run_sync(lambda: agents.plan(text(given.get("do")), file, **asked))

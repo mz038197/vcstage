@@ -46,7 +46,7 @@ function spaceRow(a, i){
   const said = SET.spaceSaid && SET.spaceSaid.row === spaceKey(a) ? SET.spaceSaid : null;
   const buttons = (a.can_chat || a.must_prepare ? `<button class="save ghost small talk" id="space-talk-${esc(spaceKey(a))}" onclick="talkToSpace(${i})" ${busy() ? "disabled" : ""}>和它聊</button>` : "")
     + (a.use_text ? `<button class="save ghost small" onclick="useInPage(${i})">讓網頁用它</button>` : "");
-  return `<li data-row="${esc(spaceKey(a))}"><span class="who" tabindex="-1">${esc(a.name)}</span>${a.agent_id === null ? "" : ` <span class="no">編號 ${esc(a.agent_id)}</span>`}
+  return `<li data-row="${esc(spaceKey(a))}">${agentName(a, `space:${spaceKey(a)}`, `openSpaceAgent(${i})`)}${a.agent_id === null ? "" : ` <span class="no">編號 ${esc(a.agent_id)}</span>`}
     ${a.purpose ? `<p class="does">${esc(a.purpose)}</p>` : ""}
     ${a.notes.map(text => `<p class="small">${esc(text)}</p>`).join("")}
     ${buttons ? `<div class="row">${buttons}</div>` : ""}
@@ -55,6 +55,12 @@ function spaceRow(a, i){
         <button class="save small" onclick="talkToSpace(${i}, true)">繼續</button></div>` : ""}`
       : `<div class="msgline okm" role="status">${said.copied ? "複製好了，請貼給 Coding Agent：" : "請複製這句話，貼給 Coding Agent："}
         <div class="say-this">${esc(a.use_text)}</div></div>`}</li>`;
+}
+
+// The name of a row. An account that cannot list the agents knows only the App.
+function openSpaceAgent(i){
+  const {agent_id, app_id, name} = SET.space.agents[i];
+  openAgentWindow("agent", null, agent_id === null ? {app_id, name} : {agent_id, name});
 }
 
 // 「Space 裡其他的…」 of the chat: open the 連線設定 at this block. The block comes when the platform answered, so
