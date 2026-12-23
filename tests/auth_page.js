@@ -234,6 +234,26 @@ const tests = {
     }
   },
 
+  async the_reason_stays_when_the_server_of_the_tool_does_not_answer() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    last().answer({ error: "平台出錯了。" }, 502);
+    await settle();
+    last().answer(list(tool("broken")));   // nobody knows if the authorization works
+    await settle();
+    assert.match(words(), /平台出錯了。$/);
+  },
+
+  async the_reason_goes_away_when_the_record_is_gone() {
+    show(list(tool("ok")));
+    run(`doRevoke("mcp", 20)`);
+    last().answer({ error: "平台出錯了。" }, 502);
+    await settle();
+    last().answer(list({ ...tool("broken"), connected: false }));
+    await settle();
+    assert.doesNotMatch(words(), /平台出錯了/);
+  },
+
   async a_late_revoke_answer_does_not_count_in_a_new_space() {
     show(list(tool("expired")));
     run(`linkAgain("mcp", 20)`);
