@@ -22,7 +22,10 @@ from .project_agents_list import CONNECTED_STATES, DELETE, EDIT, NO_ANSWER, Row
 
 OWN_BUTTONS = {EDIT: "修改個性", DELETE: "刪除"}   # the others repair something, or send a change
 MADE_ELSEWHERE = "別的地方做的。這裡可以換它的工具和模型，其他的請到 Agent Builder 改。"
-UNHEALTHY = "Agent Builder 檢查過，它現在不能聊天。請到 Agent Builder 看它的模型和工具。"
+UNHEALTHY = "Agent Builder 檢查過，它現在不能聊天。"
+CHANGE_IT = "請先在這個視窗換別的{}。還是不行時，請到 Agent Builder 看。"   # what the student can change here
+LOOK_INSIDE = "請按裡面的 agent 的名字，看是哪一個不能聊天。都正常時，請到 Agent Builder 看。"
+LOOK_THERE = "請到 Agent Builder 看。"
 
 
 def plan(desk: Desk, file: str | None) -> Plan:
@@ -34,14 +37,15 @@ def plan(desk: Desk, file: str | None) -> Plan:
     healthy, error = check_health(desk.client, space, row)
     whole = row.on_platform if is_there(row) else None
     tools, model = settings_of(desk, space, whole) if whole and space_agents.is_llm(whole) else (None, None)
-    can_save = tools is not None and (tools["groups"] is not None or model["providers"] is not None)
+    can_change = [text for text, fits in (("模型", model and model["providers"] is not None),
+                                          ("工具", tools and tools["groups"] is not None)) if fits]
     gone = agent_model.gone(model) if model and row.answered else None
     if gone:   # the list of step 2 shows the same light (space_agents.one_list)
         desk.client.remember_health(space, whole["id"], False)
-    show = shown(desk, space, rows, row, healthy, gone, details or error)
-    if can_save and show["about"]:
+    show = shown(desk, space, rows, row, healthy, gone, can_change, details or error)
+    if can_change and show["about"]:
         show["about"] = MADE_ELSEWHERE
-    return Plan("agent", {"agent": {**show, "tools": tools, "model": model}}, {"save": agent_save.save} if can_save else {}, "agent", "look",
+    return Plan("agent", {"agent": {**show, "tools": tools, "model": model}}, {"save": agent_save.save} if can_change else {}, "agent", "look",
                 desk.place, file, row.name, {"space_id": space, "app_id": row.app_id, "agent": whole, "healthy": healthy})
 
 
@@ -202,17 +206,20 @@ def is_there(row: Row) -> bool:
 
 
 def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: bool, gone: str | None,
-          details: dict | None) -> dict:
+          can_change: list[str], details: dict | None) -> dict:
     """The left side, and what the right side needs: type and members, or None when nobody can read the agent now.
 
     gone: "provider" or "model", when the agent uses one that is not there any more (agent_model.gone). Then somebody must
     repair it, also when the health check does not see it. fix: {what, text}, the button that goes to the field for it.
+    can_change: what the student can change in this window, as the student knows it.
     next: what is wrong or left to do, and the buttons for it, or None. mine: the buttons of an agent of this project.
     Each button is {text, ask}: ask is the address of its window."""
-    why, fix = agent_model.GONE[gone] if gone else (UNHEALTHY, None)
-    healthy = healthy and not gone
     listed, has_name = row.shown(), row.listed or "not_connected" in row.states
     whole = row.on_platform if is_there(row) else None
+    inside = whole and members(desk, space, rows, whole)
+    why, fix = agent_model.GONE[gone] if gone else (UNHEALTHY + (
+        CHANGE_IT.format("或".join(can_change)) if can_change else LOOK_INSIDE if inside else LOOK_THERE), None)
+    healthy = healthy and not gone
     buttons = [{"text": one["text"], "ask": address(row, one)} for one in listed["buttons"]
                if (one["text"], one["do"]) not in OWN_BUTTONS
                and (one.get("want") != "ready" or healthy)      # 準備好 stops for an agent that is not healthy
@@ -231,7 +238,7 @@ def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: boo
         "use_text": space_agents.use_text(row.name, row.agent_id) if is_there(row) else None,
         "mine": [{"text": OWN_BUTTONS[key], "ask": address(row, one)} for one in listed["buttons"]
                  if (key := (one["text"], one["do"])) in OWN_BUTTONS],
-        "type": whole and ("llm" if space_agents.is_llm(whole) else whole["type"]), "members": whole and members(desk, space, rows, whole),
+        "type": whole and ("llm" if space_agents.is_llm(whole) else whole["type"]), "members": inside,
     }
 
 

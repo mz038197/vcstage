@@ -196,6 +196,19 @@ def test_an_agent_that_is_not_healthy_is_red_and_says_why(space, platform):  # n
         assert next_buttons(agent) == []   # 準備好 cannot work now
 
 
+def test_an_agent_that_is_not_healthy_says_where_somebody_can_repair_it(space, platform):  # noqa: F811
+    for number in (88, 90):
+        health(platform, number, 400, {"agent_id": number})
+    assert look(space, agent_id=88)["unhealthy"].endswith("請先在這個視窗換別的模型或工具。還是不行時，請到 Agent Builder 看。")
+    platform.failures["GET", "/providers"] = (403, {})   # nobody can choose a model here
+    assert "換別的工具。" in look(space, agent_id=88)["unhealthy"]
+    add(platform, 90, "tour")
+    platform.agents[90].update(type="sequential", sub_agent=[88])
+    assert "視窗換" not in (said := look(space, agent_id=90)["unhealthy"]) and "按裡面的 agent 的名字" in said
+    platform.agents[90].pop("sub_agent")   # nobody knows what is in it
+    assert look(space, agent_id=90)["unhealthy"] == "Agent Builder 檢查過，它現在不能聊天。請到 Agent Builder 看。"
+
+
 @pytest.mark.parametrize("status", [429, 500])
 def test_a_health_check_without_an_answer_has_no_light(space, platform, status):  # noqa: F811
     health(platform, 88, status, {"detail": "down"})

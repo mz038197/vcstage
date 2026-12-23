@@ -31,7 +31,7 @@ NOT_SAVED = "平台沒有回答。VCStage 看過了，沒有存進去。請再�
 NOBODY_KNOWS = "登入過期了，所以不知道有沒有存進去。請再登入，再打開它看一次。"
 SAVED_NOT_CHECKED = "存好了，但是登入過期了，所以沒有檢查它能不能聊天。請再登入。"
 CANNOT_CHAT = "換了以後它不能聊天"   # why the old settings go back
-STILL_UNHEALTHY = "存好了，但是它還是不能聊天。請到 Agent Builder 看一下。"
+STILL_UNHEALTHY = "存好了，但是它還是不能聊天。請在這個視窗再換別的試試看。還是不行時，請到 Agent Builder 看一下。"
 PUT_BACK_UNKNOWN = "VCStage 送出了原來的設定，但是現在讀不到這個 agent，所以不知道有沒有放回去"
 # The settings of an agent that can go away, as the student knows them. Each other one is OTHER.
 WORDS = {"name": "名字", "description": "用途", "instruction": "個性", "tools": "工具", "provider_id": "模型", "model_name": "模型",

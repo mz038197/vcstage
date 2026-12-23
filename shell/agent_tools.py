@@ -24,7 +24,7 @@ TOOLS_UNREACHABLE = "它可以聊天，但是現在接不上工具。請等一�
 TOOLS_NOT_STORED = "它可以聊天，但是平台沒有存下工具。請等一下再按「接上工具」。"
 TOOLS_TAKEN_OUT = "它可以聊天，但是沒有工具：接上工具以後平台說它不能聊天，所以 VCStage 拿掉了工具。請等一下再按「接上工具」。"
 TOOLS_PUT_BACK = "它可以聊天，但是工具沒有換：換了以後平台說它不能聊天，所以 VCStage 放回原來的工具。請等一下再按「接上工具」。"
-TOOLS_UNCLEAR = "它在平台上接了 vans-mcp，但是沒有寫是哪些工具，所以 VCStage 沒有改。請到 Agent Builder 看一下。"
+TOOLS_UNCLEAR = "它在平台上接了 vans-mcp，但是沒有寫是哪些工具，所以 VCStage 沒有改。要換的話，請在它的視窗勾要用的工具。"
 # The tools are there.
 NEEDS_CONFIRMATION = "你在平台打開了人工確認，所以網頁不能用它的工具。"
 STILL_UNHEALTHY = "工具接上了，但是平台說它不能聊天。請到 Agent Builder 看一下，或問老師。"

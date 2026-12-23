@@ -330,7 +330,7 @@ def test_old_tools_that_cannot_go_back_are_said(teacher, platform):
 def test_an_agent_that_could_not_chat_before_keeps_the_new_tools(teacher, platform):
     sick_with(platform, "old_tool")
     result = save(teacher, look(teacher), _3=["old_tool", "send_email"])
-    assert result["ok"] and "還是不能聊天" in result["notes"][0]
+    assert result["ok"] and "還是不能聊天。請在這個視窗再換別的試試看。" in result["notes"][0]
     assert filters(platform)[3] == ["old_tool", "send_email"]
     assert save(teacher, look(teacher), _3=["send_email"])["notes"] == []   # and this repairs it
 
