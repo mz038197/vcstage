@@ -99,8 +99,35 @@ const tests = {
   async the_state_is_not_only_a_color() {
     for (const [state, say] of [["ok", "能用"], ["none", "還沒連結"], ["expired", "連結失效"], ["broken", "無法使用"], ["unknown", "無法確認"]]) {
       show(list(tool(state)));
-      assert.match(step(), new RegExp(`class="light \\w+" role="img" tabindex="0" aria-label="${say}"`));   // the keyboard gets there too
+      assert.match(step(), new RegExp(`class="light \\w+" id="light-mcp-20" role="img" tabindex="0" aria-label="${say}"`));   // the keyboard gets there too
     }
+  },
+
+  async the_keyboard_stays_on_the_light_of_its_tool() {
+    const node = id => ({ id, textContent: "", closest: () => null, focus() { document.activeElement = this; } });
+    const [a, b, c, newB, newC] = ["light-mcp-1", "light-mcp-2", "light-mcp-3", "light-mcp-2", "light-mcp-3"].map(node);
+    let now = [a, node(""), b, c];         // the first row has a button, and loses it
+    page.box = { contains: one => now.includes(one), querySelectorAll: () => now, closest: () => null };
+    page.render = () => { now = [node("light-mcp-1"), newB, newC]; };
+    document.activeElement = b;
+    run("keepFocus(box, render)");
+    assert.equal(document.activeElement, newB);
+    page.render = () => { now = [node("light-mcp-1"), newC]; };   // the tool is gone: not the light of another tool
+    run("keepFocus(box, render)");
+    assert.notEqual(document.activeElement, newC);
+  },
+
+  async the_text_of_a_light_goes_away_with_the_step() {
+    show(list(tool("ok")));
+    boxes.tip.hidden = false;
+    run("STATUS = null; renderSettings()");   // the local program stopped
+    assert.equal(boxes.tip.hidden, true);
+  },
+
+  async a_red_row_says_that_it_revokes() {
+    show(list(tool("expired")));
+    run(`linkAgain("mcp", 20)`);
+    assert.match(words(), /vans-mcp 撤銷中…$/);
   },
 
   async all_lights_breathe_together_after_a_render() {

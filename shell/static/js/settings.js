@@ -82,13 +82,14 @@ function keepFocus(box, render){
   render();
   if (at < 0) return;
   const named = all().find(one => id && one.id === id), same = all()[at];
-  const next = named || (same && same.textContent === text ? same : key === undefined ? null : part()?.querySelector(".who"));
+  const next = named || (same && same.textContent === text && same.id === id ? same : key === undefined ? null : part()?.querySelector(".who"));
   next?.focus({preventScroll: !!box.closest("#settings")});   // there keepPlace() scrolls
 }
 
 // The state of one tool, from the server's check (docs/adr/0003), and what the student sees:
 // a light (lights.js), the name, and one button or one short text.
-// ok | none: not linked | expired: the link does not work | broken: the tool's server does not work
+// ok | none: not linked | expired: the link does not work | broken: the check failed, and nothing shows
+// that the authorization is the cause. Most of the time the tool's server does not work
 // | unknown: linked, but the check could not run
 const AUTH_STATE = {
   ok:      {say: "能用", look: "good", revoke: true},
@@ -99,6 +100,8 @@ const AUTH_STATE = {
 };
 const authStateOf = l => l.state || (l.connected ? "unknown" : "none");
 
+const isRevoking = (kind, l) => !!SET.revoke && SET.revoke.busy && SET.revoke.key === `${kind}:${l.id}`;
+
 // 連結 opens the page of the platform. On a red row it revokes the old authorization first (linkAgain).
 function linkButton(kind, l){
   const state = authStateOf(l);
@@ -107,7 +110,7 @@ function linkButton(kind, l){
   const name = `aria-label="連結 ${esc(l.name)}"`;
   if (state === "none") return `<a class="authgo" ${name} href="${esc(l.url)}" target="_blank" rel="noopener">連結</a>`;
   if (state === "broken") return `<span class="cannot" aria-hidden="true">${AUTH_STATE.broken.say}</span>`;   // the light says it too
-  if (state !== "expired") return "";
+  if (state !== "expired" || isRevoking(kind, l)) return "";
   return `<button class="authgo" ${name} onclick="linkAgain('${kind}', ${Number(l.id)})" ${wait ? "disabled" : ""}>連結</button>`;
 }
 
@@ -115,12 +118,12 @@ function linkButton(kind, l){
 // a tool that needs no authorization can check as ok with no record, and there is nothing to revoke.
 // The first click turns the button into 確定撤銷？; the second click revokes.
 function revokeButton(kind, l){
+  if (isRevoking(kind, l)) return `<button class="authrevoke" disabled>撤銷中…</button>`;   // also after 連結 on a red row
   if (!l.connected || !AUTH_STATE[authStateOf(l)].revoke) return "";
   const key = `${kind}:${l.id}`, r = SET.revoke && SET.revoke.key === key ? SET.revoke : null;
   const busy = SET.revoke && SET.revoke.busy;   // one revoke at a time
   if (!r) return `<button class="authrevoke" aria-label="撤銷 ${esc(l.name)}" onclick="askRevoke('${key}')" ${busy ? "disabled" : ""}>撤銷</button>`;
-  return r.busy ? `<button class="authrevoke" disabled>撤銷中…</button>`
-    : `<button class="authrevoke sure" onclick="doRevoke('${kind}', ${Number(l.id)})">確定撤銷？</button>
+  return `<button class="authrevoke sure" onclick="doRevoke('${kind}', ${Number(l.id)})">確定撤銷？</button>
        <button class="authrevoke" onclick="askRevoke(null)">取消</button>`;
 }
 
@@ -129,7 +132,7 @@ function authGroup(title, kind, items){
   if (!items.length) return "";
   return `<div class="authgrp"><div class="authh">${title}</div><ul class="authlist">${items.map(l => {
     const st = AUTH_STATE[authStateOf(l)];
-    return `<li>${light(st.look, st.say)}<span class="authname">${esc(l.name)}</span>${linkButton(kind, l)}${revokeButton(kind, l)}</li>`;
+    return `<li>${light(`${kind}-${Number(l.id)}`, st.look, st.say)}<span class="authname">${esc(l.name)}</span>${linkButton(kind, l)}${revokeButton(kind, l)}</li>`;
   }).join("")}</ul></div>`;
 }
 
@@ -176,13 +179,13 @@ function doneCard(){
 
 function renderSettings(){
   const el = document.getElementById("settings");
+  hideTip();   // its light goes away
   if (!STATUS){
     el.innerHTML = `<div class="card"><p>連不到本機程式。請確認終端機裡的程式還在執行，再按 F5 重新整理。</p></div>`;
     return;
   }
   if (!document.getElementById("set-1"))
     el.innerHTML = [1, 2, 3, 4, 5].map(n => `<div id="set-${n}"></div>`).join("");
-  hideTip();   // its light goes away
   keepPlace(() => [loginStep, selectStep, authStep, testStep, doneCard].forEach((step, n) => {
     const box = document.getElementById("set-" + (n + 1)), now = document.activeElement;
     // Steps 3 and 4 can finish while the student types in the search field of step 2. Do not take that field away.

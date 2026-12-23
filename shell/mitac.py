@@ -233,7 +233,7 @@ def check_from_mcp_health(status: int, body) -> dict:
     error_type = (h.get("metadata") or {}).get("error_type")
     if h.get("status") == "healthy":
         return {"kind": "healthy"}
-    if error_type in ("CredentialRequired", "MCPAuthenticationError"):   # 後者：伺服器不收這個 token，要重新連結
+    if error_type in ("CredentialRequired", "MCPAuthenticationError"):   # 後者：伺服器不收這個 token，要再連結
         return {"kind": "credential_required"}
     if error_type == "OAuthRefreshError":
         return {"kind": "refresh_failed"}
@@ -247,7 +247,7 @@ def check_from_tool_test(status: int, body) -> dict:
         return {"kind": "cannot_check"}
     preview = str(body.get("body_preview") or "")
     if '"CredentialRequired"' in preview or (not body.get("success") and "Status Code: 401" in preview):
-        return {"kind": "credential_required"}   # 401：API 不收這個 token，要重新連結
+        return {"kind": "credential_required"}   # 401：API 不收這個 token，要再連結
     return {"kind": "healthy" if body.get("success") else "upstream_error"}
 
 

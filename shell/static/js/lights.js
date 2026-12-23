@@ -1,7 +1,8 @@
 // The lights: a small dot that shows a state (style.css .light), and its text for the mouse and the keyboard.
 // The text is the aria-label of the light, so a screen reader reads the same words.
 
-const light = (look, say) => `<span class="light ${look}" role="img" tabindex="0" aria-label="${esc(say)}"><i></i></span>`;
+// id: the light keeps it in a new render, so the keyboard stays on the light of the same tool (keepFocus).
+const light = (id, look, say) => `<span class="light ${look}" id="light-${id}" role="img" tabindex="0" aria-label="${esc(say)}"><i></i></span>`;
 
 // Each animation counts from the same moment. So all lights breathe together, and a new render does not start them again.
 function breatheTogether(){

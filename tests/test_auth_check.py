@@ -97,13 +97,13 @@ def test_an_api_with_no_safe_tool_has_no_test_tool():
 
 
 @pytest.mark.parametrize("connected, kind, state", [
-    (True, "healthy", "ok"),                    # 成功
+    (True, "healthy", "ok"),                    # 能用
     (False, "healthy", "ok"),                   # connectable read before the consent ended: trust the check
     (False, "credential_required", "none"),     # 還沒連結
-    (True, "credential_required", "expired"),   # 失敗: the record is there, the token is not usable
-    (True, "refresh_failed", "expired"),        # 失敗 (today's vans-mcp)
-    (True, "upstream_error", "broken"),         # 失敗, 請告訴老師 (today's 社團預約板 after re-authorization)
-    (True, "unreachable", "broken"),            # 失敗, 請告訴老師
+    (True, "credential_required", "expired"),   # 連結失效: the record is there, the token is not usable
+    (True, "refresh_failed", "expired"),        # 連結失效 (today's vans-mcp)
+    (True, "upstream_error", "broken"),         # 無法使用 (today's 社團預約板 after re-authorization)
+    (True, "unreachable", "broken"),            # 無法使用
     (True, "cannot_check", "unknown"),          # 無法確認: only the record is known
     (False, "cannot_check", "none"),            # 還沒連結
 ])
