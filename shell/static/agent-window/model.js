@@ -4,7 +4,8 @@
 const OF_SPACE = "用 Space 的預設";
 
 function makeModel({provider_id, model_name, providers, models, standard, note, details: why}){
-  const begin = {provider_id, model_name: model_name || ""}, now = {...begin};
+  const clean = one => ({provider_id: one.provider_id, model_name: one.model_name || ""});   // null for the default of the Space
+  const begin = clean({provider_id, model_name}), now = {...begin};
   const lists = provider_id === null ? {} : {[provider_id]: {models}};   // a provider: {models} or {reading: true}. models null: nobody can read them
   const part = {canChange: providers !== null, onChange: null};
   const isHere = id => (providers || []).some(one => one.id === id);
@@ -83,15 +84,14 @@ function makeModel({provider_id, model_name, providers, models, standard, note, 
     changed: () => !isSame(begin),
     lacks: () => now.provider_id !== null && !now.model_name.trim() ? "還沒有選模型" : "",
     changes: () => ({provider_id: now.provider_id, model_name: now.model_name.trim() || null}),
-    values: () => ({...now}),
     start: () => ({...begin}),
     // Of an older plan, or from before F5. A provider that is not there any more cannot be chosen again.
     take(values){
       if (!provider || values.provider_id !== null && !isHere(values.provider_id)) return;
-      Object.assign(now, values);
+      Object.assign(now, clean(values));
       draw();
     },
-    sides: values => isSame(values) ? null : [values, now].map(one => [el("p", {}, "模型：\n", el("mark", {}, textOf(one)))]),
+    sides: values => isSame(clean(values)) ? null : [values, now].map(one => [el("p", {}, "模型：\n", el("mark", {}, textOf(one)))]),
     focus: what => (what === "model" && field || provider).focus(),
   });
 }

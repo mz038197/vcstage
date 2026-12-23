@@ -177,12 +177,27 @@ def test_a_change_that_vcstage_does_not_know_sends_nothing(teacher, platform, ch
 
 def test_other_ticks_since_the_window_opened_show_both_versions(teacher, platform):
     plan = look(teacher)
-    platform.agents[88]["tools"]["mcps"][1]["tool_filter"] = ["school_menu"]   # also in a group that the student did not touch
+    platform.agents[88]["tools"]["mcps"][0]["tool_filter"] = ["list_my_tools"]
     result = save(teacher, plan, _3=["send_email"])
     assert (result["ok"], result["code"], platform.sent) == (False, "platform_moved", [])
-    assert group(result["plan"], 5)["ticked"] == ["school_menu"]
+    assert group(result["plan"], 3)["ticked"] == ["list_my_tools"]
     assert save(teacher, result["plan"], _3=["send_email"])["ok"]   # the student chose, and saves once more
+    assert filters(platform) == {3: ["send_email"], 5: ["school_news"]}
+
+
+def test_other_ticks_in_a_group_that_the_student_did_not_touch_are_kept(teacher, platform):
+    plan = look(teacher)
+    platform.agents[88]["tools"]["mcps"][1]["tool_filter"] = ["school_menu"]
+    assert save(teacher, plan, _3=["send_email"])["ok"]
     assert filters(platform) == {3: ["send_email"], 5: ["school_menu"]}
+
+
+def test_a_bad_health_puts_back_only_what_the_student_changed(teacher, platform):
+    plan = look(teacher)
+    platform.agents[88]["tools"]["mcps"][1]["tool_filter"] = ["school_menu"]
+    before = copy.deepcopy(platform.agents[88])
+    sick_with(platform, "send_email")
+    assert save(teacher, plan, _3=["send_email"])["code"] == "put_back" and platform.agents[88] == before
 
 
 def test_other_settings_that_somebody_changed_are_kept(teacher, platform):
@@ -200,6 +215,17 @@ def test_the_same_change_of_somebody_else_is_no_conflict(teacher, platform):
     plan = look(teacher)
     platform.agents[88]["tools"]["mcps"][0]["tool_filter"] = ["send_email"]
     assert save(teacher, plan, _3=["send_email"])["ok"] and not platform.sent
+
+
+def test_the_same_change_of_somebody_else_is_never_put_back(teacher, platform):
+    """VCStage sent nothing, so there is nothing of the student to take back."""
+    plan, agent = look(teacher), platform.agents[88]
+    agent["tools"]["mcps"][0]["tool_filter"] = ["send_email"]
+    agent["tools"].pop("api_servers")
+    before = copy.deepcopy(agent)
+    sick_with(platform, "send_email")
+    assert save(teacher, plan, _3=["send_email"])["ok"]
+    assert platform.agents[88] == before and not platform.sent
 
 
 def test_an_agent_that_is_gone_or_another_type_gets_nothing(teacher, platform):
@@ -229,7 +255,7 @@ def test_a_platform_that_changes_nothing_says_so(teacher, platform):
 
 @pytest.mark.parametrize("lose, word", [
     (lambda tools: tools.pop("api_servers"), "API 工具"), (lambda tools: tools.pop("agents"), "裡面的 agent"),
-    (lambda tools: tools["mcps"][0].pop("require_confirmation"), "MCP 3 的設定"), (lambda tools: tools.pop("x_unknown"), "x_unknown"),
+    (lambda tools: tools["mcps"][0].pop("require_confirmation"), "MCP 3 的設定"), (lambda tools: tools.pop("x_unknown"), "其他設定"),
     (lambda tools: tools["mcps"].pop(1), "school_news"), (lambda tools: tools["mcps"][0]["tool_filter"].remove("old_tool"), "old_tool")])
 def test_something_that_gets_lost_is_put_back(teacher, platform, lose, word):
     before, lost = copy.deepcopy(platform.agents[88]), []
@@ -243,6 +269,7 @@ def test_something_that_gets_lost_is_put_back(teacher, platform, lose, word):
     platform.store = store
     result = save(teacher, look(teacher), _3=["old_tool", "send_email"])
     assert (result["ok"], result["code"]) == (False, "put_back") and word in result["message"]
+    assert "x_unknown" not in result["message"] and "api_servers" not in result["message"]
     assert platform.agents[88] == before
 
 
@@ -251,10 +278,14 @@ def test_another_setting_that_goes_away_is_put_back(teacher, platform):
 
     def refuse(method, _path, _body):
         if method == "PUT" and len(puts(platform)) == 1:
-            platform.agents[88].pop("instruction")
+            for field in ("instruction", "temperature", "x_field"):
+                platform.agents[88].pop(field)
     platform.refuse = refuse
     result = save(teacher, look(teacher), _3=["send_email"])
-    assert result["code"] == "put_back" and "instruction" in result["message"] and platform.agents[88] == before
+    assert result["message"] == "沒有換：平台少了它原來的設定（個性、其他設定），所以放回原來的設定。"
+    assert result["code"] == "put_back" and platform.agents[88] == before
+    assert result["details"]["missing"] == "instruction、temperature、x_field"   # only the names: no value of a setting
+    assert "你會出題" not in json.dumps(result, ensure_ascii=False)
 
 
 # --- the health
@@ -280,9 +311,17 @@ def test_an_agent_that_cannot_chat_after_it_gets_its_old_tools_back(teacher, pla
     assert save(teacher, plan, _3=["old_tool"])["ok"]   # the same window can go on
 
 
-@pytest.mark.parametrize("fails", ["PUT", "GET"])
-def test_old_tools_that_cannot_go_back_are_said(teacher, platform, fails):
-    sick_with(platform, "send_email", lambda method: (500, {}) if method == fails and len(puts(platform)) == 2 else None)
+def test_old_tools_that_nobody_can_read_after_it_are_not_called_lost(teacher, platform):
+    before = copy.deepcopy(platform.agents[88])
+    sick_with(platform, "send_email", lambda method: (500, {}) if method == "GET" and len(puts(platform)) == 2 else None)
+    result = save(teacher, look(teacher), _3=["send_email"])
+    assert (result["ok"], result["code"], result["details"]["status"]) == (False, "stuck", 500)
+    assert "不知道有沒有放回去" in result["message"] and "放不回" not in result["message"]
+    assert platform.agents[88] == before
+
+
+def test_old_tools_that_cannot_go_back_are_said(teacher, platform):
+    sick_with(platform, "send_email", lambda method: (500, {}) if method == "PUT" and len(puts(platform)) == 2 else None)
     result = save(teacher, look(teacher), _3=["send_email"])
     assert (result["ok"], result["code"]) == (False, "stuck")
     assert "不能聊天" in result["message"] and "放不回" in result["message"] and "Agent Builder" in result["message"]
@@ -327,6 +366,35 @@ def test_a_press_after_not_sure_goes_on_with_the_save(teacher, platform):
     sick_with(platform, "send_email")
     assert save(teacher, plan, _3=["send_email"])["code"] == "put_back"   # it was saved, and now the health counts too
     assert platform.agents[88] == before
+
+
+@pytest.mark.parametrize("lose", [lambda agent: agent["tools"].pop("api_servers"), lambda agent: agent["tools"].pop("x_unknown"),
+                                  lambda agent: agent.pop("instruction")])
+def test_a_press_after_not_sure_also_looks_for_what_got_lost(teacher, platform, lose):
+    before, plan, down = copy.deepcopy(platform.agents[88]), look(teacher), [True]
+
+    def refuse(method, _path, _body):
+        if method == "GET" and down and puts(platform):
+            if len(down) == 1:
+                lose(platform.agents[88])   # the first PUT dropped it
+                down.append(True)
+            return 500, {}
+    platform.refuse = refuse
+    assert save(teacher, plan, _3=["send_email"])["code"] == "not_sure"
+    down.clear()
+    result = save(teacher, plan, _3=["send_email"])
+    assert result["code"] == "put_back" and "平台少了它原來的設定" in result["message"]
+    assert platform.agents[88] == before
+
+
+def test_a_press_after_not_sure_says_what_the_platform_did_not_store(teacher, platform):
+    platform.agents[88]["tools"]["mcps"][1]["tool_filter"] = []   # the platform does not say which ones
+    plan, down = look(teacher), [True]
+    platform.refuse = lambda method, _path, _body: (500, {}) if method == "GET" and down and puts(platform) else None
+    assert save(teacher, plan, _3=["send_email"])["code"] == "not_sure"
+    platform.agents[88]["tools"]["mcps"][1]["tool_filter"] = ["school_news"]
+    down.clear()
+    assert save(teacher, plan, _3=["send_email"])["notes"] == ["平台沒有寫它現在用哪些工具。請到 Agent Builder 看一下。"]
 
 
 @pytest.mark.parametrize("status, code, word", [

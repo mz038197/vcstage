@@ -576,8 +576,8 @@ def with_space(listed: dict, place: agent_files.Place, space: int, found: dict |
                answer: space_agents.Answer) -> dict:
     """The one list of step 2: the agents of the project and the other ones of the Space."""
     work = [item for item in agent_files.all_work(place) if item.get("space_id") == space]
-    unhealthy = {number for where, number in STATE.client.unhealthy if where == space} if STATE.client else set()
-    return space_agents.one_list(answer, listed, work, unhealthy)
+    client = STATE.client   # another thread can end the login
+    return space_agents.one_list(answer, listed, work, client.unhealthy_in(space) if client else set())
 
 
 @app.get("/api/project-agents/check")

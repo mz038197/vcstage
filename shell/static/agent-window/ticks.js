@@ -77,8 +77,7 @@ function makeTicks({groups, note, details: why}){
     lock(on){ for (const box of boxes) box.disabled = on; },
     changed: () => Object.keys(now).some(isChanged),
     changes: () => Object.fromEntries(Object.keys(now).filter(isChanged).map(id => [id, now[id]])),
-    values: () => ({...now}),
-    start: () => ({...begin}),
+    start: () => Object.fromEntries(Object.keys(now).filter(isChanged).map(id => [id, begin[id]])),
     // The ticks of an older plan, or from before F5. "Nobody knows" is not a choice, so it changes nothing.
     take(values){
       for (const one of groups){
@@ -90,7 +89,7 @@ function makeTicks({groups, note, details: why}){
       }
     },
     sides(values){
-      const found = groups.map(one => sidesOf(one, values[one.mcp_id] === undefined ? [] : values[one.mcp_id])).filter(Boolean);
+      const found = groups.filter(one => values[one.mcp_id] !== undefined).map(one => sidesOf(one, values[one.mcp_id])).filter(Boolean);
       return found.length ? [found.map(one => one[0]), found.map(one => one[1])] : null;
     },
   });

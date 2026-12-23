@@ -17,7 +17,7 @@ from .space_agents import one_line
 
 AT_ONCE = 8
 ABOUT_CHARS = 60
-NEEDS_AUTH = ("CredentialRequired", "MCPAuthenticationError", "OAuthRefreshError")   # mitac.check_from_mcp_health has the same
+NEEDS_AUTH = ("CredentialRequired", "MCPAuthenticationError", "OAuthRefreshError")   # mitac.check_from_mcp_health knows the same three, but the last one is another state in step 3
 
 # What the student reads about a group, or about all of them.
 AUTHORIZE_FIRST = "請先做第 3 步授權。"
@@ -30,6 +30,7 @@ NOT_UNDERSTOOD = "VCStage 看不懂它的工具設定，所以這裡不能改。
 HALF_MADE = "它還沒有建立完，所以還不能勾工具。"
 
 KINDS = {"api_servers": "API 工具", "agents": "裡面的 agent"}
+OTHER = "其他設定"   # one that VCStage does not know: the student does not read the name of its field
 
 
 # --- what the window shows
@@ -139,33 +140,39 @@ def with_names(entries: list[dict], number: int, names: list[str]) -> list[dict]
     return result
 
 
-def same(agent: dict, other: dict) -> bool:
-    """The same ticks. Other tools, for example an API tool, are not in the window, so they do not count."""
+def same(agent: dict, other: dict, given: dict | None = None) -> bool:
+    """The same ticks. Other tools, for example an API tool, are not in the window, so they do not count.
+    given: the change of the student. Then only its groups count."""
     one, two = ticks_of(agent), ticks_of(other)
     if one is None or two is None:
         return agent.get("tools") == other.get("tools")
-    return {number: names and set(names) for number, names in one.items()} \
-        == {number: names and set(names) for number, names in two.items()}
+    numbers = {*one, *two} if given is None else set(map(int, given))
+    return all(as_set(one.get(number, [])) == as_set(two.get(number, [])) for number in numbers)
 
 
-def lost(before: dict, wanted: dict, after: dict) -> list[str]:
-    """What was there before, what must stay, and what the platform does not have any more."""
+def as_set(names: list[str] | None) -> set[str] | None:
+    return None if names is None else set(names)
+
+
+def lost(before: dict, wanted: dict, after: dict) -> dict[str, str]:
+    """What was there before, what must stay, and what the platform does not have any more: {its name on the platform:
+    what the student reads}."""
     ticks, old, now = ticks_of(wanted) or {}, ticks_of(before) or {}, ticks_of(after)
     if now is None:
-        return ["工具"]
-    gone = []
+        return {"tools": "工具"}
+    gone = {}
     for number, names in ticks.items():
         if number not in old:
             continue
         if names is None or number in now:
             if number not in now or not keeps_settings(wanted, after, number):
-                gone.append(f"MCP {number} 的設定")
+                gone[f"mcp_id {number}"] = f"MCP {number} 的設定"
         if names and now.get(number, []) is not None:
-            gone += [name for name in names if name in (old[number] or []) and name not in now.get(number, [])]
+            gone |= {name: name for name in names if name in (old[number] or []) and name not in now.get(number, [])}
     here = after.get("tools") or {}
     for kind, items in fields(wanted)["tools"].items():
         if kind != "mcps" and items and not covers(items, here.get(kind)):
-            gone.append(KINDS.get(kind, kind))
+            gone[f"tools.{kind}"] = KINDS.get(kind, OTHER)
     return gone
 
 

@@ -13,11 +13,11 @@ function esc(s){
     ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
-// 詳細內容 of a platform error, closed at first (docs/design/make-agent.md, section 8.1). The backend took the
-// secrets out. d: {step, status, error_type, platform_says}, or nothing. open and onToggle keep it open after a new render.
 // The light of each Agent 狀態 and its words (shell/agent_state.py), for the list of step 2 and the window of an agent.
 const AGENT_LIGHTS = {ok: ["good lit", "正常"], failed: ["red", "失敗"], not_ready: ["gray", "還沒好"]};
 
+// 詳細內容 of a platform error, closed at first (docs/design/make-agent.md, section 8.1). The backend took the
+// secrets out. d: {step, status, error_type, platform_says}, or nothing. open and onToggle keep it open after a new render.
 function detailsBox(d, open, onToggle){
   if (!d) return "";
   const lines = [["步驟", d.step], ["狀態碼", d.status === null ? (d.error_type ? "" : "沒有回答") : d.status],

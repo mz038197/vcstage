@@ -200,6 +200,11 @@ def parts_of(client, space: int, agents: list[dict]) -> set[int]:
         return set().union(*pool.map(parts, groups))
 
 
+def is_llm(whole: dict) -> bool:
+    """Not an agent that consists of other agents. The platform can leave the type out."""
+    return (whole.get("type") or "llm") == "llm"
+
+
 def parts_in(whole: dict) -> list[int]:
     """The numbers of the agents in this whole agent of the platform, in their order, each one time."""
     tools = whole.get("tools")

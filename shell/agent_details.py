@@ -33,11 +33,11 @@ def plan(desk: Desk, file: str | None) -> Plan:
     row, details = find(desk, space, rows, file)
     healthy, error = check_health(desk.client, space, row)
     whole = row.on_platform if is_there(row) else None
-    tools, model = settings_of(desk, space, whole) if whole and is_llm(whole) else (None, None)
+    tools, model = settings_of(desk, space, whole) if whole and space_agents.is_llm(whole) else (None, None)
     can_save = tools is not None and (tools["groups"] is not None or model["providers"] is not None)
     gone = agent_model.gone(model) if model and row.answered else None
     if gone:   # the list of step 2 shows the same light (space_agents.one_list)
-        desk.client.unhealthy.add((space, whole["id"]))
+        desk.client.remember_health(space, whole["id"], False)
     show = shown(desk, space, rows, row, healthy, gone, details or error)
     if can_save and show["about"]:
         show["about"] = MADE_ELSEWHERE
@@ -56,10 +56,6 @@ def models(desk: Desk, provider_id: int) -> dict:
     if agents is None:
         raise Stop("space_changed")
     return agent_model.models_of(desk.client, agents["space_id"], provider_id)
-
-
-def is_llm(whole: dict) -> bool:
-    return (whole.get("type") or "llm") == "llm"
 
 
 def settings_of(desk: Desk, space: int, whole: dict) -> tuple[dict, dict]:
@@ -235,7 +231,7 @@ def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: boo
         "use_text": space_agents.use_text(row.name, row.agent_id) if is_there(row) else None,
         "mine": [{"text": OWN_BUTTONS[key], "ask": address(row, one)} for one in listed["buttons"]
                  if (key := (one["text"], one["do"])) in OWN_BUTTONS],
-        "type": whole and (whole.get("type") or "llm"), "members": whole and members(desk, space, rows, whole),
+        "type": whole and ("llm" if space_agents.is_llm(whole) else whole["type"]), "members": whole and members(desk, space, rows, whole),
     }
 
 

@@ -9,7 +9,7 @@ of a provider in plain text together with its models. mitac.read_provider() drop
 from __future__ import annotations
 
 from .agent_work import Stop
-from .mitac import AuthError, MitacClient, MitacError
+from .mitac import AuthError, MitacClient, MitacError, NotFoundError
 
 HALF_MADE = "它還沒有建立完，所以還不能選模型。"
 NOT_UNDERSTOOD = "VCStage 看不懂它的模型設定，所以這裡不能改。請到 Agent Builder 看。"
@@ -39,11 +39,18 @@ def choices(client: MitacClient, space: int, agent: dict) -> dict:
         return cannot_choose(agent, NO_PROVIDERS, error.details)
     number, models = agent.get("provider_id"), None
     if number is not None:
-        mine, _details = read(client, space, number)
-        if mine:
-            models = mine["models"] or None
-            if all(one["id"] != number for one in providers):   # the platform gave only a part of the list
-                providers.append({"id": number, "name": mine["name"]})
+        name = f"編號 {number}"
+        try:
+            mine = client.read_provider(space, number)
+            models, name = mine["models"] or None, mine["name"]
+        except AuthError:
+            raise
+        except NotFoundError:   # only this answer says that it is gone
+            name = None
+        except MitacError:
+            pass
+        if name and all(one["id"] != number for one in providers):   # the platform gave only a part of the list
+            providers.append({"id": number, "name": name})
     return {**cannot_choose(agent, None), "providers": providers, "models": models, "standard": standard(client, space, providers)}
 
 
@@ -58,20 +65,14 @@ def is_understood(agent: dict) -> bool:
     return (number is None or type(number) is int) and (name is None or isinstance(name, str))
 
 
-def read(client: MitacClient, space: int, number: int) -> tuple[dict | None, dict | None]:
-    """The provider with its models, or None and the details of the error."""
+def models_of(client: MitacClient, space: int, number: int) -> dict:
+    """{models, details}. models None: nobody can read them, so the student types the name."""
     try:
-        return client.read_provider(space, number), None
+        return {"models": client.read_provider(space, number)["models"] or None, "details": None}
     except AuthError:
         raise
     except MitacError as error:
-        return None, error.details
-
-
-def models_of(client: MitacClient, space: int, number: int) -> dict:
-    """{models, details}. models None: nobody can read them, so the student types the name."""
-    found, details = read(client, space, number)
-    return {"models": found and found["models"] or None, "details": details}
+        return {"models": None, "details": error.details}
 
 
 def standard(client: MitacClient, space: int, providers: list[dict]) -> dict:
@@ -93,7 +94,8 @@ def default_of(client: MitacClient, space: int) -> tuple[int | None, str | None]
 
 
 def gone(model: dict) -> str | None:
-    """"provider" or "model" when the agent uses one that the Space does not have any more. What nobody can read is not gone."""
+    """"provider" or "model" when the agent uses one that the Space does not have any more. What nobody can read is not gone:
+    choices() leaves the provider of the agent out only after a 404."""
     if model["providers"] is None or model["provider_id"] is None:
         return None
     if all(one["id"] != model["provider_id"] for one in model["providers"]):
@@ -135,13 +137,13 @@ def check(client: MitacClient, space: int, wanted: dict) -> None:
         raise Stop("no_default", f"{NO_DEFAULT}什麼都沒有變。")
 
 
-def same(agent: dict, other: dict) -> bool:
+def same(agent: dict, other: dict, _given=None) -> bool:
     return all((agent.get(key) or None) == (other.get(key) or None) for key in ("provider_id", "model_name"))
 
 
-def lost(_before: dict, _wanted: dict, _after: dict) -> list[str]:
+def lost(_before: dict, _wanted: dict, _after: dict) -> dict[str, str]:
     """Nothing can be gone here that the student did not change: the student always changes both fields."""
-    return []
+    return {}
 
 
 def different(wanted: dict, after: dict) -> list[str]:

@@ -295,10 +295,12 @@ class MockClient:
             raise MitacError("還有人用它。", status=409)
         del self.made.agents[agent_id]
 
-    @property
-    def unhealthy(self) -> set[tuple[int, int]]:
+    def unhealthy_in(self, space_id: int) -> set[int]:
         """從一開始就知道，所以清單馬上有三種燈號。真的平台要等視窗檢查過才知道。"""
-        return {(agent["space"], number) for number, agent in self.made.agents.items() if not self._can_chat(agent)}
+        return {number for number, agent in list(self.made.agents.items()) if agent["space"] == space_id and not self._can_chat(agent)}
+
+    def remember_health(self, space_id: int, agent_id: int, healthy: bool) -> None:
+        """不用記：unhealthy_in() 每次都重新看。"""
 
     @staticmethod
     def _can_chat(agent: dict) -> bool:

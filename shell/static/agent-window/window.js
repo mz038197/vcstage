@@ -51,8 +51,8 @@ let lost = false;     // VCStage did not answer, so the work can still run
 let request = null;   // the name of what the window sent last, to find its answer again
 let pressed = null;   // the body of the last press, to send it again with a new plan
 
-// The only thing that the window tells VCStage. word: pressed, done, close, chat, step3#… (close, and go to this MCP in
-// step 3), or now#… (its address, at each start).
+// The only thing that the window tells VCStage. word: pressed, done, close, chat, checked (after it looked at the health of
+// an agent), step3#… (close, and go to this MCP in step 3), or now#… (its address, at each start).
 function tell(word){ parent.postMessage(`agent-window:${word}`, "*"); }
 
 async function leave(word = "close"){
@@ -279,7 +279,8 @@ function failedBox(result){
 function details(given){
   if (!given) return [];
   const status = given.status ?? (given.error_type ? "" : "沒有回答");
-  const lines = [["步驟", given.step], ["狀態碼", status], ["錯誤種類", given.error_type], ["平台的文字", given.platform_says]];
+  const lines = [["步驟", given.step], ["狀態碼", status], ["錯誤種類", given.error_type], ["平台的文字", given.platform_says],
+                 ["少了的設定", given.missing]];   // their names on the platform (shell/agent_save.py)
   return [el("details", {class: "platform-details"}, el("summary", {}, "詳細內容"),
     el("dl", {}, ...lines.filter(([, text]) => text).flatMap(([label, text]) => [el("dt", {}, label), el("dd", {}, String(text))])))];
 }

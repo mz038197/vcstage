@@ -3,9 +3,9 @@
 // frame. Something that is not in the Space has no right side (agent.type is null).
 //
 // 儲存 sends only the settings that the student changed: {tools: …, model: …}. A setting is one maker in SETTINGS. The object that it
-// makes has: element, lock(on), changed(), changes() for the backend, values() for take() of a newer one, take(values),
-// and sides(values): the difference to these values as two lists of elements, or null. A setting that nobody understands
-// has only its element. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
+// makes has: element, lock(on), changed(), changes() for the backend and for take(changes) of a newer one, start(): the same
+// fields as changes(), as they were when the window opened, and sides(changes): the difference to them as two lists of
+// elements, or null. Only what is in changes counts: all else follows the platform. A setting that nobody understands has only its element. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
 const SETTINGS = {model: a => a.model && makeModel(a.model), tools: a => a.tools && makeTicks(a.tools)};   // null: this agent does not have the setting
@@ -13,8 +13,9 @@ const SETTINGS = {model: a => a.model && makeModel(a.model), tools: a => a.tools
 // All settings of one agent, or null when it has none that the student can change. typed: {tools: …}, from before F5.
 function makeSettings(a, typed = {}){
   const made = Object.entries(SETTINGS).map(([key, make]) => [key, make(a)]).filter(([, part]) => part);
-  const parts = Object.fromEntries(made.filter(([, part]) => part.sides));   // also one that only shows what somebody else changed
-  const all = Object.values(parts), of = give => Object.fromEntries(Object.entries(parts).map(([key, part]) => [key, give(part)]));
+  const parts = Object.fromEntries(made.filter(([, part]) => part.sides));
+  const all = Object.values(parts);
+  const ofChanged = give => Object.fromEntries(Object.entries(parts).filter(([, part]) => part.changed()).map(([key, part]) => [key, give(part)]));
   if (!all.some(part => part.canChange)) return null;
   const settings = {
     parts,
@@ -23,9 +24,8 @@ function makeSettings(a, typed = {}){
     lock: on => all.forEach(part => part.lock(on)),
     changed: () => all.some(part => part.changed()),
     lacks: () => all.map(part => part.changed() && part.lacks ? part.lacks() : "").find(Boolean) || "",
-    changes: () => Object.fromEntries(Object.entries(parts).filter(([, part]) => part.changed()).map(([key, part]) => [key, part.changes()])),
-    values: () => of(part => part.values()),
-    start: () => of(part => part.start()),
+    changes: () => ofChanged(part => part.changes()),
+    start: () => ofChanged(part => part.start()),
     take: values => { for (const key in parts) if (values[key]) parts[key].take(values[key]); },
     sides: values => Object.keys(parts).map(key => values[key] && parts[key].sides(values[key])).filter(Boolean),
   };
@@ -97,8 +97,6 @@ WINDOWS.agent = {
     then ? then() : this.open();
   },
 
-  sameAs: plan => !!plan.agent && !!form && sameStart(form, makeSettings(plan.agent)),
-
   // The save ended. When the platform has other settings now, the window needs them, and the light too.
   async after(result){
     if (result.plan) return this.moved(result.plan);
@@ -111,7 +109,7 @@ WINDOWS.agent = {
     working = false;
     sessionStorage.removeItem(KEEP);
     request = null;
-    SAID = result.ok ? {text: "存好了。", notes: result.notes} : {text: "沒有儲存", bad: result.message, details: result.details};
+    SAID = result.ok ? {text: "存好了。", notes: result.notes} : {text: result.code === "put_back" ? "沒有儲存" : "", bad: result.message, details: result.details};
     form = null;
     if (plan.ok) PLAN = plan;
     else if (result.ok) return showFailure({...plan, message: `存好了，但是現在讀不到它。${plan.message}`}, startAgain);
@@ -119,9 +117,12 @@ WINDOWS.agent = {
     this.open();
   },
 
-  // Somebody changed the same settings after the window opened. Nothing is sent until the student chooses.
+  // The platform has something else now, or the window was open too long. When somebody changed the same settings as the
+  // student, nothing is sent until the student chooses. Else the change of the student goes to what is there now.
   moved(plan){
-    const next = makeSettings(plan.agent), sides = form && next ? next.sides(form.values()) : [];
+    let next = makeSettings(plan.agent);
+    const mine = form ? form.changes() : {}, sides = next ? next.sides(mine) : [];
+    const isLost = !next || Object.keys(mine).some(key => !next.parts[key]);   // nobody can change it here any more
     const use = said => {
       PLAN = plan;
       form = next;
@@ -130,9 +131,21 @@ WINDOWS.agent = {
       request = null;
     };
     if (!sides.length){   // the same as the student wants, or the agent has no such settings any more
-      use({text: next ? "平台上已經是這樣了。" : "沒有儲存", bad: next ? null : "它剛剛改過了，所以沒有儲存。"});
-      if (!next) THEN = null;
+      use({text: isLost ? "沒有儲存" : "平台上已經是這樣了。", bad: isLost ? "它剛剛改過了，所以沒有儲存。" : null});
+      if (isLost) THEN = null;
       return this.goOn();
+    }
+    const again = () => {
+      use(null);
+      form.take(mine);
+    };
+    if (!isLost && !next.sides(form.start()).length){
+      next.take(mine);
+      if (JSON.stringify(next.changes()) === JSON.stringify(mine)){   // all of it is still possible
+        again();
+        return this.save(THEN);
+      }
+      next = makeSettings(plan.agent);   // the student chooses, so it starts without the change
     }
     const back = button("回去繼續改", () => { THEN = null; this.open(); });
     const side = (title, parts) => el("div", {class: "side", tabindex: "0", role: "group", "aria-label": title}, el("b", {}, title), ...parts);
@@ -141,17 +154,13 @@ WINDOWS.agent = {
       el("div", {class: "two"}, side("你改的", sides.flatMap(one => one[0])), side("平台上的", sides.flatMap(one => one[1])))],
       [back, button("用平台上的", () => { use({text: "已經用平台上的設定。"}); this.goOn(); }),
        button("用我改的", () => {
-         const mine = form.values();
-         use(null);
-         form.take(mine);
+         again();
          form.changed() ? this.save(THEN) : this.goOn();
        }, "main")], {focus: back, wide: true});
   },
 
   done(){ startAgain(); },   // after F5, when nobody can read the agent any more
 };
-
-const sameStart = (one, other) => !!other && !other.sides(one.start()).length;
 
 // The student goes to another window. Changes that are not saved would be lost, so the window asks first.
 const goFrom = then => form && form.changed() ? WINDOWS.agent.leaving(then) : then();

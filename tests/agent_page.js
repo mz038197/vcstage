@@ -369,6 +369,17 @@ const tests = {
     assert.equal(told.at(-1), "agent-window:checked");   // after "done": the light in the list is the one of now
   },
 
+  async settings_that_are_maybe_not_back_are_not_called_unsaved(){
+    await show(withTools());
+    tick("send_email");
+    result = { ok: false, code: "stuck", message: "所以不知道有沒有放回去。", retry: false, kind: "look",
+               details: { step: "讀回來核對", status: 200, error_type: null, platform_says: "", missing: "instruction、x_field" } };
+    answer = planOf(GROUPS);
+    await press("儲存");
+    assert.equal(hint(), "");
+    assert.match(text(byClass("failed")[0]), /不知道有沒有放回去。.*少了的設定instruction、x_field/);
+  },
+
   async what_the_platform_did_not_do_is_in_the_window(){
     await show(withTools());
     tick("send_email");
@@ -411,7 +422,7 @@ const tests = {
   },
 
   async a_window_that_was_open_too_long_sends_again_only_when_nothing_changed(){
-    for (const [groups, sent] of [[GROUPS, 2], [ticked(8, ["club_posts"]), 1]]){
+    for (const [groups, sent] of [[GROUPS, 2], [ticked(8, ["club_posts"]), 2], [ticked(3, ["list_my_tools"]), 1]]){   // the student ticks only in 3
       saves.length = 0;
       await show(withTools());
       tick("send_email");
@@ -421,7 +432,34 @@ const tests = {
       await press("儲存");
       assert.equal(saves.length, sent);
       assert.equal(/剛剛有人改過/.test(text()), sent === 1);
+      assert.deepEqual(saves.at(-1).changes, { tools: { 3: ["web_search", "old_tool", "send_email"] } });
     }
+  },
+
+  async both_versions_have_only_the_groups_that_the_student_changed(){
+    await show(withTools());
+    tick("send_email");
+    const theirs = [{ ...GROUPS[0], ticked: ["web_search"] }, { ...GROUPS[1], ticked: ["club_posts"] }];
+    result = { ok: false, code: "platform_moved", message: "…", details: null, retry: false, kind: "look", plan: planOf(theirs) };
+    await press("儲存");
+    assert.doesNotMatch(text(), /社團公告板|club_posts/);
+    [result, answer] = [DONE, planOf(theirs)];
+    await press("用我改的");
+    assert.deepEqual(saves[1].changes, { tools: { 3: ["web_search", "old_tool", "send_email"] } });
+  },
+
+  async a_model_of_somebody_else_is_not_mine_and_does_not_go_back(){
+    await show(withModel());
+    tick("send_email");
+    const theirs = modelPlan({ provider_id: 6, model_name: "qwen3:8b", models: ["qwen3:8b"] }, { tools: { groups: ticked(3, ["web_search"]), note: null, details: null } });
+    result = { ok: false, code: "platform_moved", message: "…", details: null, retry: false, kind: "look", plan: theirs };
+    await press("儲存");
+    assert.match(text(), /^剛剛有人改過/);
+    assert.doesNotMatch(text(), /gpt-5|qwen3|模型/);
+    [result, answer] = [DONE, theirs];
+    await press("用我改的");
+    assert.deepEqual([saves[1].plan_id, Object.keys(saves[1].changes)], ["p2", ["tools"]]);
+    assert.equal(field("model").value, "qwen3:8b");
   },
 
   async changes_that_are_not_saved_ask_before_the_window_closes(){
@@ -700,14 +738,41 @@ const tests = {
     assert.equal(hint(), "存好了。");
   },
 
-  async a_model_that_somebody_changed_also_shows_when_nobody_can_choose_here(){
-    const unread = { providers: null, models: null, standard: null, note: "現在讀不到。" };
-    await show(withModel(unread));
+  async a_change_that_is_not_possible_any_more_is_not_left_out_without_a_word(){
+    await show(withModel());
     tick("send_email");
-    result = { ok: false, code: "platform_moved", message: "…", retry: false, kind: "look", plan: modelPlan({ ...unread, provider_id: null, model_name: null }) };
+    await choose("model", "gpt-5-mini");
+    const theirs = modelPlan({}, { tools: { groups: null, note: "VCStage 看不懂它的工具設定。", details: null } });
+    result = { ok: false, code: "platform_moved", message: "…", retry: false, kind: "look", plan: theirs };
     await press("儲存");
-    assert.match(text(byClass("side")[0]), /模型：\n編號 5，gpt-5/);
-    assert.match(text(byClass("side")[1]), /模型：\n用 Space 的預設/);
+    assert.equal(saves.length, 1);
+    assert.match(text(), /^剛剛有人改過/);
+
+    await show(withModel());
+    lists_of = { 6: { ok: true, models: ["qwen3:8b"], details: null } };
+    tick("send_email");
+    await choose("provider", "6");
+    await choose("model", "qwen3:8b");
+    result = { ...result, plan: modelPlan({ providers: MODEL.providers.slice(0, 1) }) };   // the provider went away
+    await press("儲存");
+    assert.match(text(), /^剛剛有人改過/);
+    await press("用平台上的");
+    assert.deepEqual([boxOf("send_email").checked, field("model").value, button("儲存").disabled], [false, "gpt-5", true]);
+  },
+
+  async after_f5_the_default_of_the_space_can_still_be_saved(){
+    await show(withModel());
+    await choose("provider", "");
+    result = null;
+    await press("儲存");
+    found = { answer: { ok: false, code: "network", message: "沒有存進去。", retry: true, kind: "look" } };
+    await open("#do=agent&agent_id=88", page.storage);
+    await settle();
+    assert.equal(field("provider").value, "");
+    result = DONE;
+    await press("再試一次");
+    assert.deepEqual(saves.at(-1).changes, { model: { provider_id: null, model_name: null } });
+    assert.equal(hint(), "存好了。");
   },
 
   async during_a_save_the_model_is_locked_and_after_f5_it_is_still_there(){

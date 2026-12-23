@@ -9,7 +9,7 @@ import traceback
 import pytest
 import requests
 from fake_platform import PROVIDER_KEY, PROVIDER_URL, provider
-from test_agent_ticks import filters, look, puts, save as save_ticks, teacher  # noqa: F401  (a fixture)
+from test_agent_ticks import filters, light_of_88, look, puts, save as save_ticks, teacher  # noqa: F401  (a fixture)
 from test_connect_agent import add, space  # noqa: F401  (a fixture)
 from window_project import folder, platform, project  # noqa: F401  (fixtures)
 
@@ -171,7 +171,15 @@ def test_tools_that_vcstage_does_not_understand_do_not_stop_the_model(teacher, p
     assert save(teacher, plan, QWEN)["ok"] and platform.agents[88]["tools"] == {"mcps": {"3": []}}
 
 
-@pytest.mark.parametrize("mine", [{"model": QWEN}, {"tools": {"3": ["send_email"]}}])
+def test_a_model_that_somebody_changed_stays_when_the_student_changed_only_the_tools(teacher, platform):  # noqa: F811
+    plan = look(teacher)
+    platform.agents[88].update(QWEN)
+    assert save_ticks(teacher, plan, _3=["send_email"])["ok"]
+    assert now(platform) == (6, "qwen") and filters(platform)[3] == ["send_email"]
+    assert [list(body) for body in puts(platform)] == [["tools"]]
+
+
+@pytest.mark.parametrize("mine", [{"model": QWEN}, {"model": QWEN, "tools": {"3": ["send_email"]}}])
 def test_a_model_that_somebody_changed_shows_both_versions(teacher, platform, mine):  # noqa: F811
     plan = look(teacher)
     platform.agents[88].update(model_name="model-mini")
@@ -216,6 +224,22 @@ def test_a_list_that_does_not_have_the_provider_is_not_enough(teacher, platform)
     platform.failures["GET", "/providers"] = (200, {"providers": [{"id": 6, "name": "教室的模型", "type": "ollama"}]})
     plan = look(teacher)
     assert plan["agent"]["agent_state"] == "ok" and {"id": 5, "name": "學校的模型"} in model_of(plan)["providers"]
+
+
+@pytest.mark.parametrize("answer", [(403, {}), (429, {}), (500, {}), (200, {}), None])
+def test_only_a_404_says_that_the_provider_is_gone(teacher, platform, answer):  # noqa: F811
+    platform.agents[88].update(provider_id=9, model_name="old")
+    if answer:
+        platform.failures["GET", "/providers/9"] = answer
+    else:
+        platform.lose_request = ("GET", "/providers/9")   # no answer
+    plan = look(teacher)
+    assert (plan["agent"]["agent_state"], plan["agent"]["fix"], plan["agent"]["unhealthy"]) == ("ok", None, None)
+    assert {"id": 9, "name": "編號 9"} in model_of(plan)["providers"] and model_of(plan)["models"] is None
+    assert light_of_88() == "ok"
+    platform.failures.clear()
+    platform.lose_request = None
+    assert look(teacher)["agent"]["fix"]["what"] == "provider" and light_of_88() == "failed"
 
 
 def test_models_that_nobody_can_read_are_not_gone(teacher, platform):  # noqa: F811

@@ -327,8 +327,10 @@ def without_provider(client, space: int, agents: list[dict]) -> set[int]:
             client.read_provider(space, number)
         except AuthError:
             raise
-        except MitacError:
+        except NotFoundError:   # only this answer says it
             return True
+        except MitacError:
+            pass
         return False
 
     lost = {number for number in set(used.values()) - known if is_lost(number)}

@@ -11,8 +11,8 @@ The address is url + "#do=create", or with a file: url + "#do=edit&file=agent_k3
 only a text for the student: it does not agree to anything.
 &page=1: the student came from the hint of a page, and at the end the window sends the student back to the page.
 The window asks for a plan, and the button of the student answers it with the plan_id. The window tells VCStage only
-"agent-window:pressed", "agent-window:done", "agent-window:close", "agent-window:step3" and "agent-window:chat"
-(shell/static/agent-window/window.js).
+"agent-window:" and one of these words: pressed, done, close, chat, checked, step3#… and now#…
+(tell() in shell/static/agent-window/window.js).
 
 The same port has the entries for the commands of the Coding Agent, /command/... (agent_command.py). They need the code
 of .vcstage/agent.key and refuse each Origin, so no web page can use them. The code opens nothing under /window/, and it

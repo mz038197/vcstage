@@ -1,6 +1,9 @@
 """The one list of step 2 (docs/adr/0013): which agents it has, their order, their lights, and what it says when the
 platform does not answer. All tests use the HTTP entries and the fake platform."""
 
+import sys
+import threading
+
 import pytest
 from clients import another_computer, this_computer
 from test_project_agents_list import project  # noqa: F401  (a fixture)
@@ -9,6 +12,7 @@ from window_project import folder, platform  # noqa: F401  (fixtures)
 from window_project import project as window_project  # noqa: F401
 
 from shell import agent_files, server
+from shell.mitac import MitacError
 
 OTHER = agent_files.as_text(agent_files.Settings("飲料師傅", "推薦飲料", "你會泡茶"))
 HEALTH = "/agents/88/health"
@@ -227,6 +231,51 @@ def test_a_list_that_cannot_read_the_providers_has_no_red_light_for_it(opened, p
     for answer in ((403, {}), (500, {}), (200, {})):
         platform.failures["GET", "/providers"] = answer
         assert lights()["海盜店長"] == "ok" and check()["note"] is None
+
+
+@pytest.mark.parametrize("answer", [(403, {}), (429, {}), (500, {}), (200, {}), None])
+def test_a_provider_that_the_list_cannot_read_is_not_gone(opened, platform, answer):  # noqa: F811
+    [mine] = [number for number in platform.agents if number > 100]
+    platform.agents[mine].update(provider_id=9, model_name="old")
+    if answer:
+        platform.failures["GET", "/providers/9"] = answer
+    else:
+        platform.lose_request = ("GET", "/providers/9")   # no answer
+    assert lights()["海盜店長"] == "ok"
+    platform.failures.clear()
+    platform.lose_request = None
+    assert lights()["海盜店長"] == "failed"   # a 404
+
+
+def test_the_list_can_be_read_while_a_window_checks_the_health(opened, monkeypatch):  # noqa: F811
+    check()   # from now on the list knows the Space
+    client, sick, stop = server.STATE.client, [True], threading.Event()
+    request = client._request
+
+    def answer(method, path, *args, **more):
+        if not path.endswith("/health"):
+            return request(method, path, *args, **more)
+        if sick:
+            raise MitacError("bad", status=400)
+    monkeypatch.setattr(client, "_request", answer)
+    for number in range(1000, 5000):
+        client.agent_is_healthy(2, number)
+
+    def check_health():
+        while not stop.is_set():
+            for number in range(5000, 5400):
+                client.agent_is_healthy(2, number)
+            sick.clear() if sick else sick.append(True)
+    checks, before = threading.Thread(target=check_health), sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    checks.start()
+    try:
+        for _ in range(60):
+            assert this_computer().get("/api/project-agents").status_code == 200
+    finally:
+        stop.set()
+        checks.join(30)
+        sys.setswitchinterval(before)
 
 
 def test_another_login_does_not_know_the_health(opened, platform, monkeypatch):  # noqa: F811
