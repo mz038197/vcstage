@@ -27,7 +27,7 @@ class Element {
   get textContent(){ return this.children.map(one => one.textContent).join(""); }
   set textContent(text){ this.children = [new Text(text)]; }
   get all(){ return this.children.flatMap(one => one instanceof Element ? [one, ...one.all] : []); }
-  querySelectorAll(){ return this.all.filter(one => ["button", "summary", "input", "select", "textarea"].includes(one.tag)); }
+  querySelectorAll(){ return this.all.filter(one => ["button", "summary", "input", "select", "textarea"].includes(one.tag)); }   // for each selector
   contains(one){ return one === this || this.all.includes(one); }
   focus(){ page.document.activeElement = this; }
 }
@@ -37,12 +37,17 @@ const plans = [];        // the body of each question for a plan
 const told = [];         // what the window told VCStage
 let answer = {};         // the answer to the next question for a plan: {ok, …}
 let running = null;      // the work of another window
+const saves = [];        // the body of each 儲存
+let result = {};         // the answer to the next 儲存. null: it does not arrive
+let found = null;        // what VCStage says about the last 儲存, when the window looks for it
+let onSave = null;       // runs when a 儲存 arrives. It can give a promise, and then the save waits for it
 let copies = true;       // the browser gives the clipboard
 let reloads = 0;
 let page;
 
-function open(hash){
-  const win = new Element("div"), listeners = {}, kept = {};
+// kept: the sessionStorage. The one of the page before it makes this an F5.
+function open(hash, kept = {}){
+  const win = new Element("div"), listeners = {};
   page = {
     console, setTimeout, URLSearchParams, Date, Math, JSON, page: null,
     location: { get hash(){ return hash; }, set hash(to){ hash = `#${to}`; }, reload: () => { reloads += 1; } },
@@ -51,18 +56,25 @@ function open(hash){
     parent: { postMessage: word => told.push(word) },
     document: {
       activeElement: null, body: new Element("body"), createElement: tag => new Element(tag), execCommand: () => false,
-      getElementById: () => win, addEventListener: (name, run) => { listeners[name] = run; },
+      getElementById: id => id === "win" ? win : win.all.find(one => one.attributes.id === id), addEventListener: (name, run) => { listeners[name] = run; },
     },
     fetch: async (url, { body }) => {
       if (url === "/window/plan") plans.push(JSON.parse(body));
-      return { ok: true, status: 200, json: async () => url === "/window/plan" ? answer : { running, last: null } };
+      if (url === "/window/answer"){
+        saves.push(JSON.parse(body));
+        const now = result;
+        if (onSave) await onSave();
+        if (now === null) throw new Error("no answer");
+        return { ok: true, status: 200, json: async () => now };
+      }
+      return { ok: true, status: 200, json: async () => url === "/window/plan" ? answer : { running, last: null, request: found } };
     },
   };
   vm.createContext(page);
   const html = fs.readFileSync(path.join(STATIC, "agent-window", "index.html"), "utf-8");
   for (const [, file] of html.matchAll(/<script src="\/static\/([^"]+)"/g))   // in the order of the page
     vm.runInContext(fs.readFileSync(path.join(STATIC, file), "utf-8"), page, { filename: file });
-  Object.assign(page, { win, press: (key, more = {}) => listeners.keydown({ key, preventDefault() {}, ...more }) });
+  Object.assign(page, { win, storage: kept, press: (key, more = {}) => listeners.keydown({ key, preventDefault() {}, ...more }) });
   listeners.DOMContentLoaded();
   return settle();
 }
@@ -77,6 +89,22 @@ const show = (changes = {}, hash = "#do=agent&agent_id=88") => {
   answer = { ok: true, do: "agent", plan_id: "p", window: "agent", kind: "look", my_tool: null, agent: { ...AGENT, ...changes } };
   return open(hash);
 };
+// ---------- the tools
+const GROUPS = [
+  { mcp_id: 3, name: "vans-mcp", ticked: ["web_search", "old_tool"], note: null, careful: true, details: null,
+    tools: [{ name: "list_my_tools", about: "" }, { name: "web_search", about: "上網找資料" }, { name: "send_email", about: "寄信" }] },
+  { mcp_id: 8, name: "社團公告板", ticked: [], note: null, careful: false, details: null, tools: [{ name: "club_posts", about: "" }] },
+];
+const withTools = (changes = {}, tools = {}) => ({ tools: { groups: GROUPS, note: null, details: null, ...tools }, ...changes });
+const ticked = (id, names) => GROUPS.map(one => one.mcp_id === id ? { ...one, ticked: names } : one);
+const planOf = (groups, plan_id = "p2") => ({ ...answer, plan_id, agent: { ...AGENT, ...withTools({}, { groups }) } });
+const boxOf = name => page.win.all.find(one => one.tag === "label" && one.all[1].children[0].textContent === name).all[0];
+const boxes = () => page.win.all.filter(one => one.tag === "label").map(one => [one.all[1].children[0].textContent, one.all[0].checked]);
+const tick = (name, on = true) => { boxOf(name).checked = on; boxOf(name).onchange(); };
+const hint = () => page.win.all.find(one => one.attributes.id === "hint").textContent;
+const press = async name => { button(name).onclick(); await settle(); await settle(); };
+const DONE = { ok: true, name: "出題老師", notes: [], kind: "look" };
+
 const text = (element = page.win) => element.textContent;
 const byClass = name => page.win.all.filter(one => (one.attributes.class || "").split(" ").includes(name));
 const button = name => page.win.querySelectorAll().find(one => one.tag === "button" && one.textContent === name);
@@ -222,6 +250,218 @@ const tests = {
     assert.match(text(byClass("right")[0]), /裡面的 agent.*導遊美食家/);
     button("美食家").onclick();
     assert.deepEqual([address(), reloads], [{ do: "agent", agent_id: "85", name: "美食家" }, 1]);
+  },
+
+  // ---------- the tools, and 儲存
+  async the_tools_are_in_groups_and_the_ticked_ones_come_first(){
+    await show(withTools());
+    assert.deepEqual(boxes(), [["old_tool", true], ["web_search", true], ["list_my_tools", false], ["send_email", false], ["club_posts", false]]);
+    const [vans, club] = byClass("group").map(text);
+    assert.match(vans, /^vans-mcp勾了 2 個日曆、寄信和 Discord 的工具，不會先問你。old_tool現在讀不到web_search上網找資料/);
+    assert.match(club, /^社團公告板沒有勾club_posts/);
+    assert.doesNotMatch(text(), /同組|組員|請告訴老師|App/);
+  },
+
+  async a_group_says_what_is_wrong_with_it(){
+    await show(withTools({}, { groups: [{ ...GROUPS[0], tools: [], note: "請先做第 3 步授權。" }, GROUPS[1]] }));
+    assert.match(text(byClass("group")[0]), /請先做第 3 步授權。web_search現在讀不到old_tool現在讀不到/);
+    assert.deepEqual(boxes().map(([name]) => name), ["web_search", "old_tool", "club_posts"]);
+    await show(withTools({}, { groups: null, note: "VCStage 看不懂它的工具設定。" }));
+    assert.match(text(byClass("right")[0]), /工具VCStage 看不懂它的工具設定。/);
+    assert.equal(button("儲存"), undefined);
+  },
+
+  async only_a_change_can_be_saved(){
+    await show(withTools());
+    assert.deepEqual([button("儲存").disabled, hint()], [true, "沒有修改"]);
+    tick("send_email");
+    assert.deepEqual([button("儲存").disabled, hint()], [false, "有修改，還沒儲存"]);
+    assert.match(text(byClass("group")[0]), /勾了 3 個/);
+    tick("send_email", false);
+    tick("web_search", false);
+    tick("web_search");   // the order does not count
+    assert.equal(button("儲存").disabled, true);
+  },
+
+  async the_save_sends_only_the_changed_groups(){
+    await show(withTools());
+    tick("send_email");
+    tick("old_tool", false);
+    [result, answer] = [DONE, planOf(ticked(3, ["web_search", "send_email"]))];
+    await press("儲存");
+    assert.deepEqual([saves.length, saves[0].plan_id, saves[0].choice, saves[0].changes], [1, "p", "save", { tools: { 3: ["web_search", "send_email"] } }]);
+    assert.ok(told.includes("agent-window:done"));
+    assert.deepEqual([hint(), button("儲存").disabled], ["存好了。", true]);
+    assert.ok(!boxes().some(([name]) => name === "old_tool"));   // the plan is new
+    tick("club_posts");
+    await press("儲存");
+    assert.deepEqual([saves[1].plan_id, saves[1].changes], ["p2", { tools: { 8: ["club_posts"] } }]);
+  },
+
+  async during_a_save_nothing_can_be_pressed(){
+    await show(withTools({ mine: MINE }));
+    let go;
+    onSave = () => new Promise(done => { go = done; });
+    result = DONE;
+    tick("send_email");
+    await press("儲存");
+    assert.equal(hint(), "儲存中…");
+    assert.ok(page.win.querySelectorAll().filter(one => one.tag !== "summary").every(one => one.disabled));
+    assert.match(text(), /用在哪幾頁/);   // the window stays as it is
+    page.press("Escape");
+    assert.ok(!told.includes("agent-window:close"));
+    answer = planOf(ticked(3, ["web_search", "old_tool", "send_email"]));
+    answer.agent.mine = MINE;
+    go();
+    await settle();
+    assert.equal(hint(), "存好了。");
+    assert.equal(button("修改個性").disabled, false);
+    assert.equal(saves.length, 1);
+  },
+
+  async a_group_that_nobody_knows_says_so_and_changes_only_with_a_tick(){
+    await show(withTools({}, { groups: ticked(3, null) }));
+    assert.match(text(byClass("group")[0]), /平台沒有寫是哪些。你不勾，就不會動它。你勾了，就只用你勾的。/);
+    assert.doesNotMatch(text(byClass("group")[0]), /沒有勾/);
+    tick("send_email");
+    tick("send_email", false);
+    assert.equal(button("儲存").disabled, true);
+    tick("club_posts");
+    result = DONE;
+    await press("儲存");
+    assert.deepEqual(saves[0].changes, { tools: { 8: ["club_posts"] } });
+  },
+
+  async a_failed_save_keeps_the_ticks(){
+    await show(withTools());
+    tick("send_email");
+    result = { ok: false, code: "no_right", message: "你的帳號不能改這個 agent。什麼都沒有變。", details: { step: "更新 agent", status: 403 }, retry: false, kind: "look" };
+    await press("儲存");
+    assert.match(text(byClass("failed")[0]), /你的帳號不能改這個 agent。什麼都沒有變。.*403/);
+    assert.deepEqual([boxOf("send_email").checked, boxOf("send_email").disabled, button("儲存").disabled], [true, false, false]);
+    result = { ...result, code: "network", message: "沒有存進去。", retry: true };
+    await press("儲存");
+    await press("再試一次");
+    assert.deepEqual(saves.map(one => one.plan_id), ["p", "p", "p"]);
+  },
+
+  async after_the_old_tools_are_back_the_window_shows_them(){
+    await show(withTools());
+    tick("send_email");
+    result = { ok: false, code: "put_back", message: "沒有換：換了以後它不能聊天，所以放回原來的設定。", details: null, retry: false, kind: "look" };
+    answer = planOf(GROUPS);
+    await press("儲存");
+    assert.match(text(byClass("failed")[0]), /沒有換：換了以後它不能聊天/);
+    assert.deepEqual([boxOf("send_email").checked, button("儲存").disabled, hint()], [false, true, "沒有儲存"]);
+  },
+
+  async what_the_platform_did_not_do_is_in_the_window(){
+    await show(withTools());
+    tick("send_email");
+    [result, answer] = [{ ...DONE, notes: ["平台沒有存下這些工具：send_email。"] }, planOf(GROUPS)];
+    await press("儲存");
+    assert.match(text(byClass("right")[0]), /^平台沒有存下這些工具：send_email。/);
+  },
+
+  async when_somebody_changed_it_the_student_sees_both(){
+    await show(withTools());
+    tick("send_email");
+    tick("old_tool", false);
+    const theirs = planOf(ticked(3, ["web_search", "old_tool", "list_my_tools"]));
+    result = { ok: false, code: "platform_moved", message: "…", details: null, retry: false, kind: "look", plan: theirs };
+    await press("儲存");
+    assert.match(text(), /^剛剛有人改過/);
+    const sides = byClass("side").map(text);
+    assert.match(sides[0], /^你改的vans-mcp：\n有 send_email\n沒有 old_tool\n沒有 list_my_tools\n其他 1 個一樣/);
+    assert.match(sides[1], /^平台上的vans-mcp：\n沒有 send_email\n有 old_tool\n有 list_my_tools\n其他 1 個一樣/);
+    assert.deepEqual(buttons(), ["回去繼續改", "用平台上的", "用我改的"]);
+
+    await press("回去繼續改");
+    assert.deepEqual([boxOf("send_email").checked, button("儲存").disabled], [true, false]);
+    await press("儲存");   // nobody chose yet, so the backend says it again
+    assert.equal(saves[1].plan_id, "p");
+    [result, answer] = [DONE, planOf(ticked(3, ["web_search", "send_email"]))];
+    await press("用我改的");
+    assert.deepEqual([saves[2].plan_id, saves[2].changes], ["p2", { tools: { 3: ["web_search", "send_email"] } }]);
+    assert.equal(hint(), "存好了。");
+  },
+
+  async the_student_can_take_the_version_of_the_platform(){
+    await show(withTools());
+    tick("send_email");
+    result = { ok: false, code: "platform_moved", message: "…", retry: false, kind: "look", plan: planOf(ticked(3, ["list_my_tools"])) };
+    await press("儲存");
+    await press("用平台上的");
+    assert.deepEqual(boxes().filter(([, on]) => on), [["list_my_tools", true]]);
+    assert.deepEqual([hint(), button("儲存").disabled, saves.length], ["已經用平台上的設定。", true, 1]);
+  },
+
+  async a_window_that_was_open_too_long_sends_again_only_when_nothing_changed(){
+    for (const [groups, sent] of [[GROUPS, 2], [ticked(8, ["club_posts"]), 1]]){
+      saves.length = 0;
+      await show(withTools());
+      tick("send_email");
+      const old = { ok: false, code: "plan_old", message: "這個視窗開太久了。", retry: false, kind: "look" };
+      [result, answer] = [old, planOf(groups)];
+      onSave = () => { result = DONE; };
+      await press("儲存");
+      assert.equal(saves.length, sent);
+      assert.equal(/剛剛有人改過/.test(text()), sent === 1);
+    }
+  },
+
+  async changes_that_are_not_saved_ask_before_the_window_closes(){
+    await show(withTools({ mine: MINE }));
+    tick("send_email");
+    for (const leave of [() => page.press("Escape"), () => button("關閉").onclick(), () => button("修改個性").onclick()]){
+      leave();
+      assert.match(text(), /你改的還沒有儲存。/);
+      await press("回去繼續改");
+      assert.deepEqual([boxOf("send_email").checked, hint(), reloads], [true, "有修改，還沒儲存", 0]);
+    }
+    assert.ok(!told.includes("agent-window:close"));
+    button("修改個性").onclick();
+    await press("不要了");
+    assert.deepEqual([address(), reloads], [{ do: "edit", file: "snack" }, 1]);
+    await show(withTools());
+    tick("send_email");
+    page.press("Escape");
+    await press("不要了");
+    assert.equal(told.at(-1), "agent-window:close");
+    await show(withTools());
+    told.length = 0;
+    await press("關閉");   // nothing changed
+    assert.ok(told.includes("agent-window:close"));
+  },
+
+  async after_f5_the_window_follows_its_own_save(){
+    await show(withTools());
+    onSave = () => new Promise(() => {});
+    tick("send_email");
+    await press("儲存");
+    [found, answer] = [{ answer: null }, planOf(ticked(3, ["web_search", "old_tool", "send_email"]))];   // it is half done on the platform
+    onSave = null;
+    await open("#do=agent&agent_id=88", page.storage);
+    assert.deepEqual([hint(), boxOf("send_email").checked], ["儲存中…", true]);
+    found = { answer: { ok: false, code: "network", message: "沒有存進去。", retry: true, kind: "look" } };
+    await new Promise(done => setTimeout(done, 1100));
+    assert.match(text(byClass("failed")[0]), /沒有存進去。/);
+    result = DONE;
+    await press("再試一次");
+    assert.deepEqual([saves.length, saves[1].plan_id, saves[1].changes], [2, "p", { tools: { 3: ["web_search", "old_tool", "send_email"] } }]);
+    assert.equal(hint(), "存好了。");
+  },
+
+  async without_an_answer_of_vcstage_the_same_save_is_looked_up(){
+    await show(withTools());
+    tick("send_email");
+    result = null;
+    await press("儲存");
+    assert.match(text(byClass("failed")[0]), /VCStage 沒有回答/);
+    assert.equal(boxOf("send_email").disabled, true);   // 再試一次 is for the same ticks
+    [found, answer] = [{ answer: DONE }, planOf(ticked(3, ["web_search", "old_tool", "send_email"]))];
+    await press("再試一次");
+    assert.deepEqual([saves.length, hint(), boxOf("send_email").disabled], [1, "存好了。", false]);
   },
 
   // ---------- the address, the keyboard and the end

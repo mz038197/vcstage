@@ -45,7 +45,7 @@ class FakePlatform:
         self.agents: dict[int, dict] = {}
         self.apps: dict[int, dict] = {81: {"id": 81, "name": "quiz_teacher"}}
         self.mcp_servers: list[dict] = []
-        self.mcp_tools: dict[int, list[str]] = {}        # the id of an MCP server: the names of its tools
+        self.mcp_tools: dict[int, list] = {}     # the id of an MCP server: its tools, each a name or a dict
         self.chats: dict[int, list[dict]] = {}   # the id of an App: the Sessions that its list has
         self._last_number = 100                  # the platform never gives the number of a deleted one again
         self._doing = threading.Lock()           # two calls at the same moment must not get the same number
@@ -94,7 +94,7 @@ class FakePlatform:
         if kind == "mcp_servers":
             if not number:
                 return 200, self.mcp_servers
-            return 200, {"tools": [{"name": name} for name in self.mcp_tools.get(int(number), [])]}
+            return 200, {"tools": [one if isinstance(one, dict) else {"name": one} for one in self.mcp_tools.get(int(number), [])]}
         items = self.agents if kind == "agents" else self.apps
         if not number:
             if method == "GET":

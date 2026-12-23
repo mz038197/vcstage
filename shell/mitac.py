@@ -504,12 +504,17 @@ class MitacClient:
 
     def list_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[str]:
         """這個帳號現在用得到的工具名字。還沒有授權時是 status 428 的 MitacError。"""
+        return [tool["name"] for tool in self.read_mcp_tools(space_id, mcp_id, step)]
+
+    def read_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[dict]:
+        """同一份清單，每一個是 {"name", "about"}。about 是 MCP Server 寫的說明，可以是空的。"""
         resp = self._request("GET", f"/api/v1/spaces/{space_id}/mcp_servers/{mcp_id}/tools", step)
         data = json_body(resp)
         tools = data.get("tools") if isinstance(data, dict) else None
         if not isinstance(tools, list) or not all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in tools):
             raise self._bad_answer("平台回傳的工具清單格式不對。", step, resp)
-        return [tool["name"] for tool in tools]
+        return [{"name": tool["name"], "about": tool["description"] if isinstance(tool.get("description"), str) else ""}
+                for tool in tools]
 
     # --- Ch.8：這個 Space 裡要使用者自己授權的 MCP Server 和 API 工具，以及這個帳號授權過沒有。
     # 回應：{"w1": [{"server_id", "server_name", "connected"}], "mcp": [...]}

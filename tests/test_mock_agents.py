@@ -276,3 +276,24 @@ def test_the_group_names_the_agent_in_it(start):
     project = start()
     group = project.plan("agent", agent_id=found("tour_group")["agent_id"])["agent"]
     assert group["members"] == [{"agent_id": found("city_guide")["agent_id"], "name": "city_guide"}]
+
+
+def test_the_tools_can_be_ticked_and_saved_and_no_file_of_the_project_changes(start):
+    project = start()
+    before = project.files()
+    for name in ("quiz_teacher", OLD):   # one with no tools, and one with 我的工具
+        number = found(name)["agent_id"]
+        plan = project.plan("agent", agent_id=number)
+        vans, other = plan["agent"]["tools"]["groups"]
+        assert {"name": "send_email", "about": "寄信"} in vans["tools"] and "第 3 步" in other["note"]
+        result = project.answer(plan, "save", changes={"tools": {str(vans["mcp_id"]): ["send_email"]}})
+        assert (result["ok"], result["notes"]) == (True, [])
+        assert project.plan("agent", agent_id=number)["agent"]["tools"]["groups"][0]["ticked"] == ["send_email"]
+    assert project.files() == before
+
+
+def test_an_account_with_no_right_cannot_save_the_tools(start):
+    project = start("no_right")
+    plan = project.plan("agent", agent_id=found("quiz_teacher")["agent_id"])
+    result = project.answer(plan, "save", changes={"tools": {"3": ["send_email"]}})
+    assert result["code"] == "no_right" and "什麼都沒有變" in result["message"]

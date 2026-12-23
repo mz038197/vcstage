@@ -57,6 +57,8 @@ FIRST_NUMBER = 1000   # 建立的 agent 和 App 從這裡開始，不會和上�
 CASES = ("changed", "no_right", "no_list", "many", "need_auth", "no_model", "not_sure", "used")
 MANY = 60             # MITAC_MOCK_CASE=many：Space 裡全部的 agent
 VANS_MCP = 3          # 假的 vans-mcp 的編號
+MCP_TOOLS = [*zip(MY_TOOL_NAMES, ("看有哪些「我的工具」", "使用「我的工具」")), ("create_event", "新增日曆活動"),
+             ("send_email", "寄信")]   # 假的 vans-mcp 的工具：(名字, 說明)
 GROUP = "tour_group"  # 有子代理的那一個。MITAC_MOCK_CASE=used 時，它也用這裡建立的 agent
 WITH_MY_TOOLS = {"mcps": [{"mcp_id": VANS_MCP, "tool_filter": list(MY_TOOL_NAMES)}]}
 # 每個 Space 一開始就有的 agent：(平台名字, 說明, 有沒有 App, 其他欄位)。兩個點心師傅是同名的
@@ -329,9 +331,12 @@ class MockClient:
                 {"id": 4, "mcp_name": "stage-files（模擬）", "url": "http://mock.local/mcp"}]
 
     def list_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[str]:
+        return [tool["name"] for tool in self.read_mcp_tools(space_id, mcp_id, step)]
+
+    def read_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[dict]:
         if not self._connected(space_id, "mcp", mcp_id):
             raise MitacError("還沒有授權。", status=428, details=details(step, 428, "authorization required"))
-        return [*MY_TOOL_NAMES, "create_event", "send_email"]
+        return [{"name": name, "about": about} for name, about in MCP_TOOLS]
 
     def list_connectable(self, space_id: int) -> dict:
         data = {"w1": [{"server_id": 5, "server_name": "Google Calendar API（模擬）", "connected": False}],

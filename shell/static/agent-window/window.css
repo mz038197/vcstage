@@ -99,6 +99,22 @@ body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays
 .members{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
 .members .save{max-width:100%;text-align:left;overflow-wrap:anywhere}
 
+/* the tools of an agent (ticks.js) */
+.win .group{border:1px solid var(--line);border-radius:8px;margin-top:8px;padding:9px 12px}
+.grouphead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.win .grouphead h3{font-size:13.5px;font-weight:650;margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.grouphead .no{white-space:nowrap;font-size:12.5px;color:var(--ink2)}
+.win .group p{font-size:12.5px;margin:4px 0 0}
+.win .group p.small{font-size:12px;margin-top:2px}
+.ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:2px 14px;margin-top:6px}
+.ticks:empty{display:none}
+.ticks .tool{cursor:pointer;min-width:0}
+.ticks .tool span{min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.4}
+.ticks .tool input{margin-top:3px;flex:none}
+.tool input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.win .right > .failed:first-child,.win .right > .note:first-child{margin-top:0}
+.win .right > :is(.failed,.note) + .part{margin-top:14px}
+
 .failed{background:var(--bad-soft);border-radius:8px;padding:9px 12px;margin-top:14px}
 .failed p{color:var(--ink);margin:0;white-space:pre-line}
 .failed .platform-details,.failed .platform-details dt{color:var(--ink)}

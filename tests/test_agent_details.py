@@ -59,6 +59,7 @@ def test_an_agent_of_somewhere_else_has_no_edit_and_no_delete(space):  # noqa: F
     agent = look(space, agent_id=88)
     assert (agent["name"], agent["purpose"], agent["agent_state"], agent["type"]) == ("quiz_teacher", "quiz_teacher 的說明", "ok", "llm")
     assert (agent["mine"], agent["next"], agent["pages"]) == ([], None, [])
+    assert "這裡可以換它的工具" in agent["about"] and "只能用" not in agent["about"]
     assert "編號 88" in agent["use_text"]
 
 
@@ -312,7 +313,8 @@ def test_only_the_window_itself_can_ask_for_an_agent(space, platform, headers): 
     assert (allowed.status_code, allowed.json()["agent"]["name"]) == (200, "quiz_teacher")
 
 
-def test_the_window_has_no_button_that_changes_the_agent(space):  # noqa: F811
+def test_the_window_of_a_group_has_nothing_to_save(space, platform):  # noqa: F811
+    platform.agents[88].update(type="parallel", sub_agent=[86])
     plan = space.plan("agent", agent_id=88)
     refused = space.ask_window("window/answer", plan_id=plan["plan_id"], choice="save")
     assert (refused["ok"], refused["code"]) == (False, "wrong_choice")
