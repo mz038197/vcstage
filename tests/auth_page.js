@@ -218,6 +218,22 @@ const tests = {
     assert.match(words(), /vans-mcp 成功 撤銷$/);
   },
 
+  async the_reason_stays_until_the_tool_is_revoked() {
+    for (const before of ["unknown", "ok"]) {
+      show(list(tool(before)));
+      run(`doRevoke("mcp", 20)`);
+      last().answer({ error: "平台出錯了。" }, 502);
+      await settle();
+      last().answer(list(tool(before === "ok" ? "expired" : "ok")));   // the record is still there
+      await settle();
+      assert.match(words(), /平台出錯了。$/);
+      leave(); comeBack();                 // they revoked it in Agent Builder
+      last().answer(list(tool("none")));
+      await settle();
+      assert.match(words(), /vans-mcp 連結$/);
+    }
+  },
+
   async a_late_revoke_answer_does_not_count_in_a_new_space() {
     show(list(tool("expired")));
     run(`linkAgain("mcp", 20)`);

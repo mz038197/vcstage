@@ -272,7 +272,10 @@ async function loadAuth(){
   if (r.status === 401) return handleAuthFail(r);
   SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};
   const of = SET.revokeOf, l = of && authTool(of.kind, of.id);
-  if (l && ![of.state, "unknown"].includes(authStateOf(l))) SET.revokeMsg = "";   // the student solved it somewhere else
+  // These states do not tell that the student solved it somewhere else. unknown: the check could not run.
+  // When the tool was not expired, the student wanted to revoke it. Then only none tells that it is solved.
+  const open = of && (of.state === "expired" ? ["expired", "unknown"] : ["ok", "expired", "broken", "unknown"]);
+  if (l && !open.includes(authStateOf(l))) SET.revokeMsg = "";
   renderSettings();
 }
 
