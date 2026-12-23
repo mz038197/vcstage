@@ -17,6 +17,13 @@ from shell import mitac
 SILENT = "silent"       # the agent thinks: the platform sends not even a header
 HALF = "half"           # the platform sends the first text, and then nothing
 COMPLETE = "complete"   # the platform sends the whole answer
+PROVIDER_KEY = "room-7b-only-teacher"   # the key of each provider. No rule of platform_errors.py knows it by its form
+PROVIDER_URL = "http://models.school.example:11434/v1"
+
+
+def provider(name, models):
+    return {"name": name, "type": "hosted_vllm", "space_id": 2, "base_url": PROVIDER_URL, "api_key": PROVIDER_KEY,
+            "available_models": models}
 
 
 class FakePlatform:
@@ -44,6 +51,7 @@ class FakePlatform:
         self.space = {"id": 2, "name": "Space", "default_llm_provider_id": 5, "default_llm_model_name": "model"}
         self.agents: dict[int, dict] = {}
         self.apps: dict[int, dict] = {81: {"id": 81, "name": "quiz_teacher"}}
+        self.providers: dict[int, dict] = {5: provider("學校的模型", ["model", "model-mini"]), 6: provider("教室的模型", ["qwen", "gemma"])}
         self.mcp_servers: list[dict] = []
         self.mcp_tools: dict[int, list] = {}     # the id of an MCP server: its tools, each a name or a dict
         self.chats: dict[int, list[dict]] = {}   # the id of an App: the Sessions that its list has
@@ -95,6 +103,13 @@ class FakePlatform:
             if not number:
                 return 200, self.mcp_servers
             return 200, {"tools": [one if isinstance(one, dict) else {"name": one} for one in self.mcp_tools.get(int(number), [])]}
+        if kind == "providers":   # the list has no key and no models (Ch.13). The answer for one provider has both
+            if not number:
+                return 200, {"providers": [{"id": key, **{name: one[name] for name in ("name", "type", "base_url")}}
+                                           for key, one in self.providers.items()]}
+            if int(number) not in self.providers:
+                return 404, {"detail": f"provider {number} not found", "error_type": "ResourceNotFound"}
+            return 200, {"id": int(number), **self.providers[int(number)]}
         items = self.agents if kind == "agents" else self.apps
         if not number:
             if method == "GET":
@@ -121,7 +136,15 @@ class FakePlatform:
         if item is None or more == "parent_agent" and parent is None:
             return 404, {"detail": f"{kind} {number} not found", "error_type": "ResourceNotFound"}
         if method == "PUT":
+            model = [body.get(key) for key in ("provider_id", "model_name")]
+            if (model[0] is None) != (model[1] is None):
+                return 422, {"detail": "provider_id and model_name must be set together"}
+            if model[0] is not None and model[0] not in self.providers:
+                return 409, {"detail": "provider not found", "error_type": "InvalidRelationshipError"}
             item.update(self.store(body))
+            for key in ("provider_id", "model_name"):   # a field with no value is not in the answer
+                if item.get(key, "") is None:
+                    del item[key]
         elif more == "attach_agent":
             if body["agent_id"] not in self.agents:
                 return 404, {"detail": "agent not found", "error_type": "ResourceNotFound"}

@@ -4,54 +4,72 @@ The address says which one: a file of agents/, the name that a page writes, or t
 account that cannot list the agents knows only the App. The window opens for each of them, also when the platform does
 not answer: then there is no Agent 狀態. The rules of the light are in agent_state.py, and the detailed states and their
 buttons in project_agents_list.py, so the window and the list say the same.
-The only choice of this plan is save: the tools of an llm agent (agent_save.py). Each other button opens the window that
-its own action has.
+The only choice of this plan is save: the tools and the model of an llm agent (agent_save.py). Each other button opens
+the window that its own action has.
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
-from . import agent_files, agent_save, agent_state, agent_ticks, my_tools, project_agents_list, space_agents
+from . import agent_files, agent_model, agent_save, agent_state, agent_ticks, my_tools, project_agents_list, space_agents
 from .agent_work import Desk, Plan, Stop, no_such_file
 from .mitac import AuthError, ForbiddenError, MitacError, NotFoundError
 from .platform_errors import CHECK_AGENT
 from .project_agents_list import CONNECTED_STATES, DELETE, EDIT, NO_ANSWER, Row
 
 OWN_BUTTONS = {EDIT: "修改個性", DELETE: "刪除"}   # the others repair something, or send a change
-MADE_ELSEWHERE = "別的地方做的。這裡可以換它的工具，其他的請到 Agent Builder 改。"
+MADE_ELSEWHERE = "別的地方做的。這裡可以換它的工具和模型，其他的請到 Agent Builder 改。"
 UNHEALTHY = "Agent Builder 檢查過，它現在不能聊天。請到 Agent Builder 看它的模型和工具。"
 
 
 def plan(desk: Desk, file: str | None) -> Plan:
     """Look at one agent. It changes nothing."""
-    # Without its first 名單, an old project still opens this window: its agent is one of the Space.
-    agents = replace(desk, asked=replace(desk.asked, without_old=True)).list_in_space()
+    agents = agents_of(desk)
     rows = project_agents_list.with_pages(project_agents_list.read_rows(desk.place, agents), agents, desk.pages())
     space = agents["space_id"] if agents else None
     row, details = find(desk, space, rows, file)
     healthy, error = check_health(desk.client, space, row)
     whole = row.on_platform if is_there(row) else None
-    tools = tools_of(desk, space, whole) if whole and is_llm(whole) else None
-    can_save = tools is not None and tools["groups"] is not None
-    show = shown(desk, space, rows, row, healthy, details or error)
+    tools, model = settings_of(desk, space, whole) if whole and is_llm(whole) else (None, None)
+    can_save = tools is not None and (tools["groups"] is not None or model["providers"] is not None)
+    gone = agent_model.gone(model) if model and row.answered else None
+    show = shown(desk, space, rows, row, healthy, gone, details or error)
     if can_save and show["about"]:
         show["about"] = MADE_ELSEWHERE
-    return Plan("agent", {"agent": {**show, "tools": tools}}, {"save": agent_save.save} if can_save else {}, "agent", "look",
+    return Plan("agent", {"agent": {**show, "tools": tools, "model": model}}, {"save": agent_save.save} if can_save else {}, "agent", "look",
                 desk.place, file, row.name, {"space_id": space, "app_id": row.app_id, "agent": whole, "healthy": healthy})
+
+
+def agents_of(desk: Desk) -> dict | None:
+    """Without its first 名單, an old project still opens this window: its agent is one of the Space."""
+    return replace(desk, asked=replace(desk.asked, without_old=True)).list_in_space()
+
+
+def models(desk: Desk, provider_id: int) -> dict:
+    """The models of the provider that the student just chose in the window (agent_model.models_of)."""
+    agents = agents_of(desk)
+    if agents is None:
+        raise Stop("space_changed")
+    return agent_model.models_of(desk.client, agents["space_id"], provider_id)
 
 
 def is_llm(whole: dict) -> bool:
     return (whole.get("type") or "llm") == "llm"
 
 
-def tools_of(desk: Desk, space: int, whole: dict) -> dict:
-    """The groups of agent_ticks.py. While the 建立 is half done, 繼續 still sends the first tools, so nobody ticks others."""
+def settings_of(desk: Desk, space: int, whole: dict) -> tuple[dict, dict]:
+    """The groups of agent_ticks.py, and the choices of agent_model.py. While the 建立 is half done, 繼續 still sends the
+    first tools and compares the agent, so nobody changes it here."""
     if any(work.get("kind") == "make" and (work.get("space_id"), work.get("agent_id")) == (space, whole["id"])
            for work in agent_files.all_work(desk.place)):
-        return {"groups": None, "note": agent_ticks.HALF_MADE, "details": None}
-    return agent_ticks.groups(desk.client, space, whole)
+        return ({"groups": None, "note": agent_ticks.HALF_MADE, "details": None},
+                agent_model.cannot_choose(whole, agent_model.HALF_MADE))
+    with ThreadPoolExecutor(max_workers=2) as pool:   # the platform asks the MCP servers and the model service, so both can be slow
+        model = pool.submit(agent_model.choices, desk.client, space, whole)
+        return agent_ticks.groups(desk.client, space, whole), model.result()
 
 
 # --- which one
@@ -185,11 +203,16 @@ def is_there(row: Row) -> bool:
 # --- what the window shows
 
 
-def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: bool, details: dict | None) -> dict:
+def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: bool, gone: str | None,
+          details: dict | None) -> dict:
     """The left side, and what the right side needs: type and members, or None when nobody can read the agent now.
 
+    gone: "provider" or "model", when the agent uses one that is not there any more (agent_model.gone). Then somebody must
+    repair it, also when the health check does not see it. fix: {what, text}, the button that goes to the field for it.
     next: what is wrong or left to do, and the buttons for it, or None. mine: the buttons of an agent of this project.
     Each button is {text, ask}: ask is the address of its window."""
+    why, fix = agent_model.GONE[gone] if gone else (UNHEALTHY, None)
+    healthy = healthy and not gone
     listed, has_name = row.shown(), row.listed or "not_connected" in row.states
     whole = row.on_platform if is_there(row) else None
     buttons = [{"text": one["text"], "ask": address(row, one)} for one in listed["buttons"]
@@ -201,7 +224,7 @@ def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: boo
     return {
         "name": row.name, "purpose": row.purpose, "agent_id": row.agent_id, "file": row.file,
         "agent_state": agent_state.of(listed["state"], row.answered, healthy),
-        "unhealthy": None if healthy else UNHEALTHY,
+        "unhealthy": None if healthy else why, "fix": fix and {"what": gone, "text": fix},
         "next": None if is_fine else {"label": listed["label"], "text": listed["text"], "buttons": buttons},
         "about": CONNECTED_STATES["ready"][1] if row.file is None and is_there(row) else None,
         "notes": [note for note in row.notes if note != NO_ANSWER],

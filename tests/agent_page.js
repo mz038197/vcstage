@@ -41,6 +41,9 @@ const saves = [];        // the body of each 儲存
 let result = {};         // the answer to the next 儲存. null: it does not arrive
 let found = null;        // what VCStage says about the last 儲存, when the window looks for it
 let onSave = null;       // runs when a 儲存 arrives. It can give a promise, and then the save waits for it
+const asked = [];        // each provider whose models the window asked for
+let lists_of = {};       // the answer for each of them
+let holdModels = null;   // a promise: the models wait for it
 let copies = true;       // the browser gives the clipboard
 let reloads = 0;
 let page;
@@ -60,6 +63,12 @@ function open(hash, kept = {}){
     },
     fetch: async (url, { body }) => {
       if (url === "/window/plan") plans.push(JSON.parse(body));
+      if (url === "/window/models"){
+        const { provider_id } = JSON.parse(body);
+        asked.push(provider_id);
+        if (holdModels) await holdModels;
+        return { ok: true, status: 200, json: async () => lists_of[provider_id] };
+      }
       if (url === "/window/answer"){
         saves.push(JSON.parse(body));
         const now = result;
@@ -104,6 +113,16 @@ const tick = (name, on = true) => { boxOf(name).checked = on; boxOf(name).onchan
 const hint = () => page.win.all.find(one => one.attributes.id === "hint").textContent;
 const press = async name => { button(name).onclick(); await settle(); await settle(); };
 const DONE = { ok: true, name: "出題老師", notes: [], kind: "look" };
+
+// ---------- the provider and the model
+const MODEL = { provider_id: 5, model_name: "gpt-5", providers: [{ id: 5, name: "學校的 OpenAI" }, { id: 6, name: "教室的 Ollama" }],
+                models: ["gpt-5-mini", "gpt-5"], standard: { can: true, text: "現在是：學校的 OpenAI，gpt-5-mini" }, note: null, details: null };
+const withModel = (model = {}, changes = {}) => ({ ...withTools(changes), model: { ...MODEL, ...model } });
+const modelPlan = (model, changes, plan_id = "p2") => ({ ...answer, plan_id, agent: { ...AGENT, ...withModel(model, changes) } });
+const field = name => page.win.all.find(one => one.attributes.id === name);
+const options = name => field(name).all.map(one => `${one.textContent}${one.disabled ? " (x)" : ""}`);
+const choose = async (name, value) => { field(name).value = value; field(name).onchange(); await settle(); };
+const type = words => { field("model").value = words; field("model").oninput(); };
 
 const text = (element = page.win) => element.textContent;
 const byClass = name => page.win.all.filter(one => (one.attributes.class || "").split(" ").includes(name));
@@ -553,6 +572,164 @@ const tests = {
     [found, answer] = [{ answer: DONE }, planOf(ticked(3, ["web_search", "old_tool", "send_email"]))];
     await press("再試一次");
     assert.deepEqual([saves.length, hint(), boxOf("send_email").disabled], [1, "存好了。", false]);
+  },
+
+  // ---------- the provider and the model
+  async the_model_comes_before_the_tools_and_shows_what_the_agent_has(){
+    await show(withModel());
+    assert.deepEqual(byClass("part").map(one => one.all[0].textContent).slice(-2), ["模型", "工具"]);
+    assert.deepEqual([options("provider"), field("provider").value], [["用 Space 的預設", "學校的 OpenAI", "教室的 Ollama"], "5"]);
+    assert.deepEqual([options("model"), field("model").value], [["請選一個 (x)", "gpt-5-mini", "gpt-5"], "gpt-5"]);
+    assert.deepEqual([asked, hint(), button("儲存").disabled], [[], "沒有修改", true]);
+    assert.doesNotMatch(text(), /金鑰|網址|現在是/);
+  },
+
+  async the_default_says_which_one_it_is(){
+    await show(withModel({ provider_id: null, model_name: null, models: null }));
+    assert.equal(field("provider").value, "");
+    assert.match(text(), /現在是：學校的 OpenAI，gpt-5-mini/);
+    assert.equal(field("model"), undefined);
+    await show(withModel());
+    await choose("provider", "");
+    result = DONE;
+    await press("儲存");
+    assert.deepEqual(saves[0].changes, { model: { provider_id: null, model_name: null } });
+  },
+
+  async a_space_without_a_default_cannot_give_it(){
+    await show(withModel({ standard: { can: false, text: "這個 Space 沒有預設模型。" } }));
+    assert.equal(options("provider")[0], "用 Space 的預設 (x)");
+    assert.match(text(), /這個 Space 沒有預設模型。/);
+  },
+
+  async another_provider_reads_its_models_and_needs_one_of_them(){
+    await show(withModel());
+    lists_of = { 6: { ok: true, models: ["qwen3:8b", "gemma3:4b"], details: null } };
+    await choose("provider", "6");
+    assert.deepEqual([asked, options("model").slice(1), field("model").value], [[6], ["qwen3:8b", "gemma3:4b"], ""]);
+    assert.deepEqual([hint(), button("儲存").disabled], ["還沒有選模型", true]);
+    page.press("Escape");
+    assert.match(text(), /模型還沒有選，所以現在不能儲存。/);
+    assert.deepEqual(buttons(), ["回去繼續改", "不要儲存"]);
+    await press("回去繼續改");
+    await choose("model", "qwen3:8b");
+    assert.deepEqual([hint(), button("儲存").disabled], ["有修改，還沒儲存", false]);
+    [result, answer] = [DONE, modelPlan({ provider_id: 6, model_name: "qwen3:8b", models: ["qwen3:8b", "gemma3:4b"] })];
+    await press("儲存");
+    assert.deepEqual(saves[0].changes, { model: { provider_id: 6, model_name: "qwen3:8b" } });
+    assert.deepEqual([hint(), field("model").value], ["存好了。", "qwen3:8b"]);
+  },
+
+  async the_provider_of_before_brings_its_model_back(){
+    await show(withModel());
+    lists_of = { 6: { ok: true, models: ["qwen3:8b"], details: null } };
+    await choose("provider", "6");
+    await choose("provider", "5");
+    assert.deepEqual([field("model").value, hint(), asked], ["gpt-5", "沒有修改", [6]]);
+  },
+
+  async a_late_list_is_not_the_list_of_another_provider(){
+    await show(withModel());
+    let go;
+    holdModels = new Promise(done => { go = done; });
+    lists_of = { 6: { ok: true, models: ["qwen3:8b"], details: null } };
+    await choose("provider", "6");
+    assert.match(text(), /讀取中/);
+    assert.equal(button("儲存").disabled, true);
+    await choose("provider", "5");
+    go();
+    await settle();
+    assert.deepEqual(options("model").slice(1), ["gpt-5-mini", "gpt-5"]);
+  },
+
+  async a_name_can_be_typed_only_when_nobody_can_read_the_models(){
+    await show(withModel());
+    lists_of = { 6: { ok: true, models: null, details: { step: "讀 provider", status: 500 } } };
+    await choose("provider", "6");
+    assert.deepEqual([field("model").tag, button("儲存").disabled], ["input", true]);
+    assert.match(text(), /讀不到有哪些模型，請自己打名字。/);
+    const input = field("model");
+    type("  ");
+    assert.equal(button("儲存").disabled, true);
+    type(" llama3:8b ");
+    assert.equal(field("model"), input);   // the field stays while the student types
+    result = DONE;
+    await press("儲存");
+    assert.deepEqual(saves[0].changes, { model: { provider_id: 6, model_name: "llama3:8b" } });
+    await show(withModel({ models: null }));
+    assert.deepEqual([field("model").tag, field("model").value], ["input", "gpt-5"]);
+  },
+
+  async without_the_providers_only_the_tools_can_change(){
+    await show(withModel({ providers: null, models: null, standard: null, note: "現在讀不到這個 Space 有哪些 provider。", details: { step: "讀 provider", status: 403 } }));
+    assert.match(text(), /模型現在讀不到這個 Space 有哪些 provider。.*403/);
+    assert.equal(field("provider"), undefined);
+    tick("send_email");
+    result = DONE;
+    await press("儲存");
+    assert.deepEqual(Object.keys(saves[0].changes), ["tools"]);
+    await show({ ...withModel(), tools: { groups: null, note: "VCStage 看不懂它的工具設定。", details: null } });
+    assert.match(text(), /VCStage 看不懂它的工具設定。/);   // and the other way
+    assert.ok(button("儲存") && field("provider"));
+  },
+
+  async something_that_is_gone_has_a_button_to_its_field(){
+    const red = what => ({ agent_state: "failed", unhealthy: "它用的不見了，所以不能聊天。", fix: { what, text: `選別的 ${what}` } });
+    await show(withModel({ provider_id: 9, model_name: "old", models: null }, red("provider")));
+    assert.deepEqual([field("provider").value, options("provider")[1]], ["gone", "原來的不見了，請選一個 (x)"]);
+    assert.equal(field("model"), undefined);
+    assert.match(text(byClass("bad")[0]), /所以不能聊天。選別的 provider/);
+    button("選別的 provider").onclick();
+    assert.equal(page.document.activeElement, field("provider"));
+    lists_of = { 6: { ok: true, models: ["qwen3:8b"], details: null } };
+    await choose("provider", "6");
+    await choose("model", "qwen3:8b");
+    [result, answer] = [DONE, modelPlan({ provider_id: 6, model_name: "qwen3:8b", models: ["qwen3:8b"] })];
+    await press("儲存");
+    assert.deepEqual([lamp(), button("選別的 provider")], [["light good lit"], undefined]);
+
+    await show(withModel({ model_name: "old" }, red("model")));
+    assert.deepEqual([field("model").value, options("model")[1]], ["old", "old（找不到了）"]);
+    button("選別的 model").onclick();
+    assert.equal(page.document.activeElement, field("model"));
+  },
+
+  async when_somebody_changed_the_model_the_student_sees_both(){
+    await show(withModel());
+    await choose("model", "gpt-5-mini");
+    const theirs = modelPlan({ provider_id: 6, model_name: "qwen3:8b", models: ["qwen3:8b"] });
+    result = { ok: false, code: "platform_moved", message: "…", retry: false, kind: "look", plan: theirs };
+    await press("儲存");
+    assert.deepEqual(byClass("side").map(text), ["你改的模型：\n學校的 OpenAI，gpt-5-mini", "平台上的模型：\n教室的 Ollama，qwen3:8b"]);
+    lists_of = { 5: { ok: true, models: MODEL.models, details: null } };
+    [result, answer] = [DONE, modelPlan({ model_name: "gpt-5-mini" })];
+    await press("用我改的");
+    assert.deepEqual([saves[1].plan_id, saves[1].changes], ["p2", { model: { provider_id: 5, model_name: "gpt-5-mini" } }]);
+    assert.equal(hint(), "存好了。");
+  },
+
+  async a_model_that_somebody_changed_also_shows_when_nobody_can_choose_here(){
+    const unread = { providers: null, models: null, standard: null, note: "現在讀不到。" };
+    await show(withModel(unread));
+    tick("send_email");
+    result = { ok: false, code: "platform_moved", message: "…", retry: false, kind: "look", plan: modelPlan({ ...unread, provider_id: null, model_name: null }) };
+    await press("儲存");
+    assert.match(text(byClass("side")[0]), /模型：\n編號 5，gpt-5/);
+    assert.match(text(byClass("side")[1]), /模型：\n用 Space 的預設/);
+  },
+
+  async during_a_save_the_model_is_locked_and_after_f5_it_is_still_there(){
+    await show(withModel());
+    onSave = () => new Promise(() => {});
+    await choose("model", "gpt-5-mini");
+    await press("儲存");
+    assert.ok(field("provider").disabled && field("model").disabled);
+    found = { answer: null };
+    await open("#do=agent&agent_id=88", page.storage);
+    assert.deepEqual([hint(), field("model").value, field("model").disabled], ["儲存中…", "gpt-5-mini", true]);
+    [found, answer] = [{ answer: DONE }, modelPlan({ model_name: "gpt-5-mini" })];
+    await new Promise(done => setTimeout(done, 1100));
+    assert.deepEqual([hint(), field("model").value, field("model").disabled], ["存好了。", "gpt-5-mini", false]);
   },
 
   // ---------- the address, the keyboard and the end

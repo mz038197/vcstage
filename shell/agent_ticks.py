@@ -110,9 +110,10 @@ def change(agent: dict, given) -> dict:
 
     The other fields of an entry stay, for example its 人工確認. An entry with no names goes away: an empty
     tool_filter can mean all tools. A group that nobody knows stays as it is until the student ticks something."""
-    if not isinstance(given, dict) or not given or not all(key.isdecimal() and is_names(names) for key, names in given.items()):
+    ticks = ticks_of(agent)
+    if ticks is None or not isinstance(given, dict) or not given or not all(key.isdecimal() and is_names(names) for key, names in given.items()):
         raise Stop("wrong_choice")
-    ticks, tools = ticks_of(agent) or {}, fields(agent)["tools"]
+    tools = fields(agent)["tools"]
     entries = tools["mcps"]
     for key, names in given.items():
         number = int(key)

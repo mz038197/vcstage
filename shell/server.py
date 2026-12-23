@@ -824,7 +824,7 @@ def start_agent_window(stage_port: int):
     try:
         # ROOT, not the copy of 模擬模式: the commands look for agent.key in the project
         STATE.agent_window = agent_window.start(ROOT, stage_port, agent_window.AgentWork(
-            plan=agents.plan, answer=agents.answer, work=agents.work), commands)
+            plan=agents.plan, answer=agents.answer, models=agents.models, work=agents.work), commands)
         STATE.commands = commands
     except agent_window.AlreadyOpen as error:
         STATE.agent_window_problem = str(error)

@@ -20,7 +20,8 @@
     agent_link.py     接上: a name of a page gets an agent of the Space. Also 是同一個, and the rules of the command use
     agent_ready.py    準備好: an agent of the Space that cannot chat yet gets its App
     agent_details.py  the window of one agent. Its buttons open the windows of the others
-    agent_save.py     儲存 in that window, for each agent of the Space. agent_ticks.py: the tools that the student ticks
+    agent_save.py     儲存 in that window, for each agent of the Space. agent_ticks.py: the tools that the student ticks.
+                      agent_model.py: the provider and the model
     agent_space.py    選 Space, 換 Space and 重新建立名單. They have no window
     agent_command.py  the commands of the Coding Agent. It stands on top of this module
 
@@ -116,6 +117,13 @@ class ProjectAgents:
             pressed = {"create": MAKE, "edit": EDIT}.get(do)   # a plan changes nothing
             return self._with_next_step(stop.result(None), file, True, pressed)
         return self._shown(plan)
+
+    def models(self, provider_id: int) -> dict:
+        """The models of a provider that the student chose in the window of an agent. It changes nothing."""
+        try:
+            return {"ok": True, **self._run(lambda desk: agent_details.models(desk, provider_id))}
+        except Stop as stop:
+            return stop.result(None)
 
     def _shown(self, plan: Plan) -> dict:
         return {"ok": True, "do": plan.do, "plan_id": self._remember(plan), "window": plan.window, "kind": plan.kind,

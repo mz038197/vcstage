@@ -2,24 +2,28 @@
 // plan.agent comes from shell/agent_details.py. Each button of it has the address of its own window, which opens in this
 // frame. Something that is not in the Space has no right side (agent.type is null).
 //
-// 儲存 sends only the settings that the student changed: {tools: …}. A setting is one maker in SETTINGS. The object that it
+// 儲存 sends only the settings that the student changed: {tools: …, model: …}. A setting is one maker in SETTINGS. The object that it
 // makes has: element, lock(on), changed(), changes() for the backend, values() for take() of a newer one, take(values),
-// and sides(values): the difference to these values as two lists of elements, or null.
+// and sides(values): the difference to these values as two lists of elements, or null. A setting that nobody understands
+// has only its element. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
 const AGENT_LIGHTS = {ok: ["good lit", "正常"], failed: ["red", "失敗"], not_ready: ["gray", "還沒好"]};
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
-const SETTINGS = {tools: a => a.tools && makeTicks(a.tools)};   // null: this agent does not have the setting
+const SETTINGS = {model: a => a.model && makeModel(a.model), tools: a => a.tools && makeTicks(a.tools)};   // null: this agent does not have the setting
 
 // All settings of one agent, or null when it has none that the student can change. typed: {tools: …}, from before F5.
 function makeSettings(a, typed = {}){
-  const parts = Object.fromEntries(Object.entries(SETTINGS).map(([key, make]) => [key, make(a)]).filter(([, part]) => part && part.canChange));
+  const made = Object.entries(SETTINGS).map(([key, make]) => [key, make(a)]).filter(([, part]) => part);
+  const parts = Object.fromEntries(made.filter(([, part]) => part.sides));   // also one that only shows what somebody else changed
   const all = Object.values(parts), of = give => Object.fromEntries(Object.entries(parts).map(([key, part]) => [key, give(part)]));
-  if (!all.length) return null;
+  if (!all.some(part => part.canChange)) return null;
   const settings = {
     parts,
+    elements: made.map(([, part]) => part.element),
     onType: null,
     lock: on => all.forEach(part => part.lock(on)),
     changed: () => all.some(part => part.changed()),
+    lacks: () => all.map(part => part.changed() && part.lacks ? part.lacks() : "").find(Boolean) || "",
     changes: () => Object.fromEntries(Object.entries(parts).filter(([, part]) => part.changed()).map(([key, part]) => [key, part.changes()])),
     values: () => of(part => part.values()),
     start: () => of(part => part.start()),
@@ -53,10 +57,10 @@ WINDOWS.agent = {
   open(failure = null){
     const a = PLAN.agent, close = button("關閉", askClose);
     const go = form && button(failure && failure.retry ? "再試一次" : "儲存", () => this.save(), "main");
-    const hint = () => working ? this.working : form && form.changed() ? "有修改，還沒儲存" : SAID ? SAID.text : form ? "沒有修改" : "";
+    const hint = () => working ? this.working : form && form.changed() ? form.lacks() || "有修改，還沒儲存" : SAID ? SAID.text : form ? "沒有修改" : "";
     const draw = () => {
       document.getElementById("hint").textContent = hint();
-      go.disabled = working || !form.changed();
+      go.disabled = working || !form.changed() || !!form.lacks();
     };
     const bad = failure || SAID && SAID.bad && {message: SAID.bad, details: SAID.details};
     const notes = !failure && SAID && SAID.notes || [];
@@ -84,8 +88,8 @@ WINDOWS.agent = {
   leaving(then){
     asking = true;
     const back = button("回去繼續改", goBack), choose = (label, run, kind) => button(label, () => { asking = false; run(); }, kind);
-    show("還沒有儲存", [el("p", {}, `你改了「${PLAN.agent.name}」的設定，還沒有儲存。`)],
-         [back, choose("不要儲存", then), choose("儲存", () => this.save(then), "main")], {focus: back, role: "alertdialog"});
+    show("還沒有儲存", [el("p", {}, `你改了「${PLAN.agent.name}」的設定，還沒有儲存。${form.lacks() ? "模型還沒有選，所以現在不能儲存。" : ""}`)],
+         [back, choose("不要儲存", then), ...(form.lacks() ? [] : [choose("儲存", () => this.save(then), "main")])], {focus: back, role: "alertdialog"});
   },
 
   goOn(){
@@ -166,7 +170,8 @@ function agentTexts(a){
   return el("div", {}, state,
     ...(a.purpose ? [el("p", {}, a.purpose)] : []),
     ...(look ? [] : [box("wait", [NOT_READ], button("再試一次", () => goFrom(startAgain), "ghost small"))]),
-    ...(a.unhealthy ? [box("bad", [a.unhealthy])] : []),
+    ...(a.unhealthy ? [box("bad", [a.unhealthy],
+      ...(a.fix && form ? [button(a.fix.text, () => form.parts.model.focus(a.fix.what), "small")] : []))] : []),
     ...(a.next ? [box(isReason ? "bad" : "wait", [...(a.next.label ? [el("b", {}, a.next.label), "　"] : []), a.next.text],
       ...a.next.buttons.map((one, n) => agentButton(one, n ? "ghost" : "")),
       ...(a.to_copy ? [copyButton("複製給 Coding Agent", a.to_copy)] : []))] : []),
@@ -196,7 +201,7 @@ function agentPages(a){
 
 // The right side. Each setting of an agent has its own title.
 function agentInside(a){
-  const settings = form ? Object.values(form.parts).map(part => part.element) : a.tools ? [makeTicks(a.tools).element] : [];
+  const settings = form ? form.elements : Object.values(SETTINGS).map(make => make(a)).filter(Boolean).map(part => part.element);
   if (!a.members) return a.type === "llm" ? settings : [el("p", {}, "這裡看不到它裡面有哪些 agent。請到 Agent Builder 看。")];
   return [...settings, el("div", {class: "part"}, el("h2", {}, "裡面的 agent"), el("p", {}, "它由幾個 agent 組成。按名字，就會打開那一個。"),
     el("div", {class: "members"}, ...a.members.map(one =>

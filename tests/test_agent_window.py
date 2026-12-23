@@ -45,6 +45,10 @@ class FakeAgents:
         self.running, self.last = None, {**MADE, "do": "create"}
         return MADE
 
+    def models(self, provider_id):
+        self.asked.append(("models", provider_id))
+        return {"ok": True, "models": ["gpt"], "details": None}
+
     def work(self):
         return {"running": self.running, "last": self.last}
 
@@ -57,7 +61,7 @@ def agents():
 
 
 def as_work(fake):
-    return agent_window.AgentWork(plan=fake.plan, answer=fake.answer, work=fake.work)
+    return agent_window.AgentWork(plan=fake.plan, answer=fake.answer, work=fake.work, models=fake.models)
 
 
 @pytest.fixture
@@ -233,7 +237,7 @@ def ask(agents, commands):
 
     def ask_window(method="GET", path="/window/work", host="127.0.0.1:50123", source="127.0.0.1", **headers):
         sent = {"host": host} | {name.replace("_", "-"): value for name, value in headers.items()}
-        body = {"choice": "go_on", "do": "create"} if method == "POST" else None
+        body = {"choice": "go_on", "do": "create", "provider_id": 5} if method == "POST" else None
         return TestClient(app, base_url=WINDOW, client=(source, 50000)).request(
             method, path, headers=sent, json=body).status_code
 
@@ -254,7 +258,14 @@ def test_the_source_address_is_this_computer(ask):
     assert ask(source="192.168.1.35") == 403
 
 
-@pytest.mark.parametrize("path", ["/window/plan", "/window/answer"])
+def test_the_models_of_one_provider(window, agents):
+    assert post(window, "window/models", {"provider_id": 5}).json()["models"] == ["gpt"]
+    for wrong in ("5", True, None, {}):
+        assert post(window, "window/models", {"provider_id": wrong}).json()["code"] == "wrong_choice"
+    assert agents.asked == [("models", 5)]
+
+
+@pytest.mark.parametrize("path", ["/window/plan", "/window/answer", "/window/models"])
 def test_a_post_needs_the_origin_of_the_window(ask, agents, path):
     assert ask("POST", path, origin=WINDOW) == 200
     assert len(agents.asked) == 1

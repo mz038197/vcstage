@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from . import agent_ticks
+from . import agent_model, agent_ticks
 from .agent_work import Desk, Plan, Stop, explain, stops
 from .mitac import AuthError, ForbiddenError, MitacClient, MitacError, NetworkError, NotFoundError, TooManyError
 from .platform_errors import UPDATE_AGENT
@@ -40,11 +40,14 @@ class Part:
     same: Callable[[dict, dict], bool]      # same(agent, other): does the window show the same for both?
     lost: Callable[[dict, dict, dict], list[str]]       # lost(before, wanted, after): what is gone, and nobody wanted that
     different: Callable[[dict, dict], list[str]]        # different(wanted, after): what the platform did not store
+    check: Callable[[MitacClient, int, dict], None] = lambda _client, _space, _wanted: None     # a Stop: it cannot work
     saved: Callable[[Desk, int, int], None] = lambda _desk, _space, _agent: None    # the platform has it now
 
 
 PARTS = {"tools": Part(agent_ticks.fields, agent_ticks.change, agent_ticks.same, agent_ticks.lost, agent_ticks.different,
-                       agent_ticks.saved)}
+                       saved=agent_ticks.saved),
+         "model": Part(agent_model.fields, agent_model.change, agent_model.same, agent_model.lost, agent_model.different,
+                       check=agent_model.check)}
 
 
 def save(desk: Desk, plan: Plan, given: dict) -> dict:
@@ -64,8 +67,10 @@ def save(desk: Desk, plan: Plan, given: dict) -> dict:
         elif not all(part.same(seen, now) for part in PARTS.values()):
             raise Stop("platform_moved")
         else:
-            before, could_chat = now, work.could_chat()
-            after, notes = work.send(before, work.changed(before, changes))
+            before, wanted = now, work.changed(now, changes)
+            work.check(wanted)
+            could_chat = work.could_chat()
+            after, notes = work.send(before, wanted)
         return work.finish(desk, plan, before, after, could_chat, notes)
 
 
@@ -105,6 +110,13 @@ class Saving:
         if (now.get("type") or "llm") != "llm":
             raise Stop("platform_moved")
         return now
+
+    def check(self, wanted: dict) -> None:
+        try:
+            for part in self.parts.values():
+                part.check(self.client, self.space, wanted)
+        except AuthError as error:
+            raise self.refused(error)
 
     def send(self, before: dict, wanted: dict) -> tuple[dict, list[str]]:
         """The agent after the PUT, and what the student must know. A Stop when the save did not work."""

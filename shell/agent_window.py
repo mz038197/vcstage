@@ -51,6 +51,7 @@ class AgentWork:
     """What the window can ask for. Each function blocks, gives a dict, and does not raise for an expected failure."""
     plan: Callable[..., dict]     # plan(do, file=None, name=, agent_id=, want=, app_id=): what to show, and its plan_id. It changes nothing
     answer: Callable[..., dict]   # answer(plan_id, choice, given): the button that the student pressed
+    models: Callable[[int], dict]   # models(provider_id): the models of a provider of the Space. It changes nothing
     work: Callable[[], dict]      # {"running": ..., "last": ...}: the window shows it after F5
 
 
@@ -142,6 +143,14 @@ def make_app(agents: AgentWork, commands: Commands | None = None) -> FastAPI:
         if given.get("without_old") is True:
             asked["without_old"] = True
         return await anyio.to_thread.run_sync(lambda: agents.plan(text(given.get("do")), file, **asked))
+
+    @app.post("/window/models")
+    async def models(request: Request):
+        """The models of the provider that the student just chose: {"provider_id"}. A POST, as /window/plan."""
+        number = (await read_object(request)).get("provider_id")
+        if type(number) is not int:
+            return wrong_choice()
+        return await anyio.to_thread.run_sync(agents.models, number)
 
     @app.post("/window/answer")
     async def answer(request: Request):

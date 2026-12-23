@@ -292,6 +292,28 @@ def test_the_tools_can_be_ticked_and_saved_and_no_file_of_the_project_changes(st
     assert project.files() == before
 
 
+def test_an_agent_whose_provider_is_gone_can_be_repaired(start):
+    project = start()
+    asked = {"agent_id": found(mock.LOST_PROVIDER)["agent_id"]}
+    plan = project.plan("agent", **asked)
+    assert (plan["agent"]["agent_state"], plan["agent"]["fix"]["what"]) == ("failed", "provider")
+    first, second = plan["agent"]["model"]["providers"]
+    assert project.ask_window("window/models", provider_id=second["id"])["models"] is None   # the student types the name
+    name = project.ask_window("window/models", provider_id=first["id"])["models"][0]
+    result = project.answer(plan, "save", changes={"model": {"provider_id": first["id"], "model_name": name}})
+    assert (result["ok"], result["notes"]) == (True, [])
+    after = project.plan("agent", **asked)
+    assert (after["agent"]["agent_state"], after["agent"]["fix"], after["agent"]["model"]["model_name"]) == ("ok", None, name)
+    assert project.answer(after, "save", changes={"model": {"provider_id": None, "model_name": None}})["ok"]
+    assert "mock-model" in project.plan("agent", **asked)["agent"]["model"]["standard"]["text"]
+
+
+def test_without_a_default_model_the_default_cannot_be_chosen(start):
+    project = start("no_model")
+    plan = project.plan("agent", agent_id=found("quiz_teacher")["agent_id"])
+    assert plan["agent"]["model"]["standard"]["can"] is False
+
+
 def test_an_account_with_no_right_cannot_save_the_tools(start):
     project = start("no_right")
     plan = project.plan("agent", agent_id=found("quiz_teacher")["agent_id"])

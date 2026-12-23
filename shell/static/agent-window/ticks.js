@@ -71,6 +71,7 @@ function makeTicks({groups, note, details: why}){
       : [...only.flatMap(name => [`\n${names.includes(name) ? "有" : "沒有"} `, el("mark", {}, name)]), both ? `\n其他 ${both} 個一樣` : ""])));
   }
 
+  if (!groups) return Object.assign(part, {element});
   return Object.assign(part, {
     element,
     lock(on){ for (const box of boxes) box.disabled = on; },
