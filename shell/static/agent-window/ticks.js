@@ -1,0 +1,88 @@
+// The tools of an agent, one group for each MCP server of the Space (shell/agent_ticks.py). The student ticks single tools.
+// A setting of agent.js. The ticks of a group are a list of names, or null: the platform does not say which tools it has.
+const UNCLEAR = "平台沒有寫是哪些。";
+const sameNames = (one, other) => one === null || other === null ? one === other
+  : one.length === other.length && one.every(name => other.includes(name));
+
+function makeTicks({groups, note, details: why}){
+  const begin = {}, now = {}, boxes = [], counts = {}, lists = {};
+  const part = {canChange: groups !== null, onChange: null};
+  for (const one of groups || []) begin[one.mcp_id] = now[one.mcp_id] = one.ticked;
+
+  function count(id){
+    counts[id].textContent = now[id] === null ? "" : now[id].length ? `勾了 ${now[id].length} 個` : "沒有勾";
+  }
+
+  function tick(id, name, on){
+    const names = (now[id] || []).filter(one => one !== name);
+    if (on) names.push(name);
+    now[id] = !names.length && begin[id] === null ? null : names;   // no tick again: the group stays as it is
+    count(id);
+    if (part.onChange) part.onChange();
+  }
+
+  // The ticked tools come first, as they were when the window opened. So no tool moves while the student ticks.
+  function drawTools(one){
+    const id = one.mcp_id, first = begin[id] || [], can = one.tools.map(tool => tool.name);
+    const lost = [...new Set([...first, ...(now[id] || [])])].filter(name => !can.includes(name)).map(name => ({name, about: "現在讀不到", lost: true}));
+    const isFirst = tool => first.includes(tool.name);
+    const all = [...lost, ...one.tools.filter(isFirst), ...one.tools.filter(tool => !isFirst(tool))];
+    lists[id].replaceChildren(...all.map(tool => {
+      const box = el("input", {type: "checkbox", onchange: () => tick(id, tool.name, box.checked)});
+      box.checked = (now[id] || []).includes(tool.name);
+      boxes.push(box);
+      return el("label", {class: "tool"}, box, el("span", {}, tool.name, ...(tool.about ? [el("small", {class: tool.lost ? "lost" : ""}, tool.about)] : [])));
+    }));
+  }
+
+  function drawGroup(one){
+    const id = one.mcp_id;
+    counts[id] = el("span", {class: "no"});
+    lists[id] = el("div", {class: "ticks"});
+    count(id);
+    drawTools(one);
+    return el("div", {class: "group", role: "group", "aria-label": one.name},
+      el("div", {class: "grouphead"}, el("h3", {}, one.name), counts[id]),
+      ...(one.careful ? [el("p", {class: "small"}, "日曆、寄信和 Discord 的工具，不會先問你。")] : []),
+      ...(one.ticked === null ? [el("p", {}, el("b", {}, UNCLEAR), "你不勾，就不會動它。你勾了，就只用你勾的。")] : []),
+      ...(one.note ? [el("p", {}, one.note)] : []), ...details(one.details), lists[id]);
+  }
+
+  const nothing = groups && !groups.length && !note ? "這個 Space 還沒有 MCP 工具。" : note;
+  const element = el("div", {class: "part"}, el("h2", {}, "工具"), ...(nothing ? [el("p", {}, nothing)] : []), ...details(why),
+    ...(groups || []).map(drawGroup));
+  const isChanged = id => !sameNames(now[id], begin[id]);
+
+  // What two versions of one group say, for the names that are not in both.
+  function sidesOf(one, mine){
+    const theirs = now[one.mcp_id];
+    if (sameNames(mine, theirs)) return null;
+    const only = [...new Set([...(mine || []), ...(theirs || [])])].filter(name => !(mine && theirs) || mine.includes(name) !== theirs.includes(name));
+    const both = mine && theirs ? mine.filter(name => theirs.includes(name)).length : 0;
+    return [mine, theirs].map(names => el("p", {}, `${one.name}：`, ...(names === null ? ["\n", UNCLEAR]
+      : [...only.flatMap(name => [`\n${names.includes(name) ? "有" : "沒有"} `, el("mark", {}, name)]), both ? `\n其他 ${both} 個一樣` : ""])));
+  }
+
+  return Object.assign(part, {
+    element,
+    lock(on){ for (const box of boxes) box.disabled = on; },
+    changed: () => Object.keys(now).some(isChanged),
+    changes: () => Object.fromEntries(Object.keys(now).filter(isChanged).map(id => [id, now[id]])),
+    values: () => ({...now}),
+    start: () => ({...begin}),
+    // The ticks of an older plan, or from before F5. "Nobody knows" is not a choice, so it changes nothing.
+    take(values){
+      for (const one of groups){
+        const id = one.mcp_id, names = values[id];
+        if (!names || !names.length && begin[id] === null) continue;
+        now[id] = [...names];
+        count(id);
+        drawTools(one);
+      }
+    },
+    sides(values){
+      const found = groups.map(one => sidesOf(one, values[one.mcp_id] === undefined ? [] : values[one.mcp_id])).filter(Boolean);
+      return found.length ? [found.map(one => one[0]), found.map(one => one[1])] : null;
+    },
+  });
+}

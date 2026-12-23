@@ -50,7 +50,7 @@ CONNECTED_STATES = {
     "not_ready": ("現在不能聊天", "要先準備好才能聊天。"),
     "other_agent": ("名字不一樣", ""),   # the text has the name on the platform
     "unknown": ("無法確認", "現在連不到平台。"),
-    "ready": ("", "別的地方做的，只能用。要改請到 Agent Builder。"),
+    "ready": ("", "別的地方做的。它的個性請到 Agent Builder 改。"),
 }
 # state: the buttons of a row, as (text, the "do" of the window). "send" is the main button of a row.
 # A state that is not here has no button that changes the agent. Only an agent with a 建立記錄 has 修改 and 刪除.

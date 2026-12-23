@@ -146,7 +146,7 @@ def make_app(agents: AgentWork, commands: Commands | None = None) -> FastAPI:
     @app.post("/window/answer")
     async def answer(request: Request):
         """The button that the student pressed: {"plan_id", "choice"}, and for some choices "fields", "space_id",
-        "agent_id" or "app_id". The plan knows the agent and what each choice does. agent: the number in the address.
+        "agent_id", "app_id" or "changes". The plan knows the agent and what each choice does. agent: the number in the address.
         request: a name that the window chose, to find the answer again when it did not arrive.
         The work goes on when the student closes the window."""
         given = await read_object(request)
@@ -177,6 +177,8 @@ def make_app(agents: AgentWork, commands: Commands | None = None) -> FastAPI:
             return wrong_choice()
         fields = given.get("fields") if isinstance(given.get("fields"), dict) else {}
         chosen["fields"] = {key: text(value) for key, value in fields.items()}
+        if "changes" in given:   # of the window of an agent. agent_save.py checks what is in it
+            chosen["changes"] = given["changes"]
         return await anyio.to_thread.run_sync(agents.answer, text(given.get("plan_id")), text(given.get("choice")), chosen)
 
     @app.get("/window/work")

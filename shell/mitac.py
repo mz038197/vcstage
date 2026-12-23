@@ -455,6 +455,7 @@ class MitacClient:
     def update_agent(self, space_id: int, agent_id: int, step: str = UPDATE_AGENT, **fields) -> None:
         """只送給的欄位，例如 instruction="…" 或 tools={…}。其他的設定不變。"""
         self._request("PUT", f"/api/v1/spaces/{space_id}/agents/{agent_id}", step, json=fields)
+        self.unhealthy.discard((space_id, agent_id))   # 以前的檢查結果是舊設定的
 
     def delete_agent(self, space_id: int, agent_id: int, step: str = DELETE_AGENT) -> None:
         """刪掉 agent，救不回來。先用 agent_delete_check.py 確定它是這個專案做的，而且沒有別的地方在用它。"""
@@ -507,12 +508,17 @@ class MitacClient:
 
     def list_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[str]:
         """這個帳號現在用得到的工具名字。還沒有授權時是 status 428 的 MitacError。"""
+        return [tool["name"] for tool in self.read_mcp_tools(space_id, mcp_id, step)]
+
+    def read_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[dict]:
+        """同一份清單，每一個是 {"name", "about"}。about 是 MCP Server 寫的說明，可以是空的。"""
         resp = self._request("GET", f"/api/v1/spaces/{space_id}/mcp_servers/{mcp_id}/tools", step)
         data = json_body(resp)
         tools = data.get("tools") if isinstance(data, dict) else None
         if not isinstance(tools, list) or not all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in tools):
             raise self._bad_answer("平台回傳的工具清單格式不對。", step, resp)
-        return [tool["name"] for tool in tools]
+        return [{"name": tool["name"], "about": tool["description"] if isinstance(tool.get("description"), str) else ""}
+                for tool in tools]
 
     # --- Ch.8：這個 Space 裡要使用者自己授權的 MCP Server 和 API 工具，以及這個帳號授權過沒有。
     # 回應：{"w1": [{"server_id", "server_name", "connected"}], "mcp": [...]}
