@@ -149,9 +149,22 @@ def same(agent: dict, other: dict) -> bool:
         == {number: names and set(names) for number, names in two.items()}
 
 
-def lost(before: dict, wanted: dict, after: dict) -> dict[str, str]:
+def in_words(number: int, name: str, groups: list[dict], *agents: dict) -> str:
+    """The tool as the student reads it, with its MCP when another MCP has a tool of the same name, ticked or not."""
+    ticked = {mcp for agent in agents for mcp, names in (ticks_of(agent) or {}).items() if name in (names or [])}
+    offered = {one["mcp_id"] for one in groups if any(tool["name"] == name for tool in one["tools"])}
+    return f"{title_of(number, groups)}的 {name}" if ticked | offered > {number} else name
+
+
+def title_of(number: int, groups: list[dict]) -> str:
+    """The name of the MCP in the window. Its number when it has none there, or when another one has the same."""
+    names = [one["name"] for one in groups]
+    return next((f"「{one['name']}」" for one in groups if one["mcp_id"] == number and names.count(one["name"]) == 1), f"MCP {number} ")
+
+
+def lost(before: dict, wanted: dict, after: dict, groups: list[dict]) -> dict[str, str]:
     """What was there before, what must stay, and what the platform does not have any more: {its name on the platform:
-    what the student reads}."""
+    what the student reads}. A tool name that is in more than one MCP has its MCP in both. groups: of the window."""
     ticks, old, now = ticks_of(wanted) or {}, ticks_of(before) or {}, ticks_of(after)
     if now is None:
         return {} if after.get("tools") == before.get("tools") else {"tools": "工具"}
@@ -163,7 +176,8 @@ def lost(before: dict, wanted: dict, after: dict) -> dict[str, str]:
             if number not in now or not keeps_settings(wanted, after, number):
                 gone[f"mcp_id {number}"] = f"MCP {number} 的設定"
         if names and now.get(number, []) is not None:
-            gone |= {name: name for name in names if name in (old[number] or []) and name not in now.get(number, [])}
+            tools = [name for name in names if name in (old[number] or []) and name not in now.get(number, [])]
+            gone |= {text: text for text in (in_words(number, name, groups, before, wanted, after) for name in tools)}
     here = after.get("tools") or {}
     for kind, items in fields(wanted)["tools"].items():
         if kind != "mcps" and items and not covers(items, here.get(kind)):
@@ -218,16 +232,22 @@ def adds(new, old: list) -> bool:
     return new not in old
 
 
-def in_window(agent: dict) -> set[str]:
-    """The names of the ticked tools."""
-    return {name for names in (ticks_of(agent) or {}).values() for name in names or []}
+def in_window(agent: dict, groups: list[dict]) -> set[str]:
+    """The names of the ticked tools, without and with their MCP: lost() has one of the two."""
+    return {text for number, names in (ticks_of(agent) or {}).items() for name in names or []
+            for text in (name, f"{title_of(number, groups)}的 {name}")}
 
 
-def old(before: dict, now: dict) -> list[str]:
-    """The ticks of before that are not the ones of now, in words."""
-    ticks, there = in_window(before), in_window(now)
-    return [*([f"有勾 {'、'.join(sorted(ticks - there))}"] if ticks - there else []),
-            *([f"沒有勾 {'、'.join(sorted(there - ticks))}"] if there - ticks else [])]
+def old(before: dict, now: dict, groups: list[dict]) -> list[str]:
+    """The ticks of before that are not the ones of now, in words. Each MCP counts for itself."""
+    ticks, there = ticks_of(before) or {}, ticks_of(now) or {}
+
+    def only(one: dict, other: dict) -> list[str]:
+        return sorted(in_words(number, name, groups, before, now) for number, names in one.items() for name in names or []
+                      if name not in (other.get(number) or []))
+    gone, new = only(ticks, there), only(there, ticks)
+    new += [f"{title_of(number, groups)}的工具" for number, names in there.items() if names is None and number not in ticks]
+    return [*([f"有勾 {'、'.join(gone)}"] if gone else []), *([f"沒有勾 {'、'.join(new)}"] if new else [])]
 
 
 def different(wanted: dict, after: dict) -> list[str]:

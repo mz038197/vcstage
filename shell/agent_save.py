@@ -8,9 +8,10 @@ A setting is a Part. The student changes one or more of them, and save() sends a
     4. Check the health. When the agent could chat before and cannot now, put the old settings back.
 
 Only 3 and 4 can put something back, and they look at the platform again after it. No step asks who made the agent.
-When nobody knows how a PUT ended, VCStage remembers it (Sent, in desk.unsettled): one for each agent and account.
+VCStage remembers a PUT (Sent, in desk.unsettled) in three cases: nobody knows if it arrived, VCStage did not see the old
+settings back after it, or the login ended before the health check. It keeps one for each agent and account.
 The next press of the same window ends it first, with 3 and 4 (Saving.settle). Each other window undoes nothing.
-It says which old settings are missing now (note_of_unknown_save), when it opens or before it saves. Then its save is a usual one.
+It says which old settings are missing or different now (note_of_unknown_save), when it opens or before it saves. Then its save is a usual one.
 A new setting is a new Part in PARTS. The steps do not change.
 """
 
@@ -26,9 +27,11 @@ from .platform_errors import READ_BACK, UPDATE_AGENT
 from .space_agents import is_llm
 
 UNCHANGED = "什麼都沒有變。"
-NO_RIGHT = f"你的帳號不能改這個 agent。{UNCHANGED}"
-LOGIN_ENDED = f"登入過期了，{UNCHANGED}請再登入，再改一次。"
-NOT_SAVED = "平台沒有回答。VCStage 看過了，沒有存進去。請再按一次。"
+ONLY_EARLIER = "這次改的沒有存進去，上次存好的設定還在。"   # instead of UNCHANGED, when an earlier change of this window is on the platform
+NO_RIGHT = "你的帳號不能改這個 agent。{}"
+LOGIN_ENDED = "登入過期了，{}請再登入，再改一次。"
+NOT_SAVED = "平台沒有回答。VCStage 看過了，{}請再按一次。"
+NOT_APPLIED = f"平台說收到了，但是{ONLY_EARLIER}請等一下再按一次。"
 NOBODY_KNOWS = "登入過期了，所以不知道有沒有存進去。請再登入，再打開這個 agent 看一次。"
 NOT_BACK_LOGIN = "登入過期了，所以還沒有放回原來的設定。請再登入，再打開這個 agent 看一次。"
 BACK_UNKNOWN_LOGIN = "登入過期了，所以不知道有沒有放回原來的設定。請再登入，再打開這個 agent 看一次。"
@@ -55,13 +58,14 @@ class Part:
     fields: Callable[[dict], dict]          # fields(agent): the fields of the PUT, as the agent has them
     change: Callable[[dict, object], dict]  # change(agent, given): the same fields with the change of the student
     same: Callable[[dict, dict], bool]      # same(agent, other): does the window show the same for both?
-    # lost(before, wanted, after): what is gone, and nobody wanted that. {name on the platform: what the student reads}
-    lost: Callable[[dict, dict, dict], dict[str, str]]
+    # lost(before, wanted, after, groups): what is gone, and nobody wanted that. {name on the platform: what the student reads}
+    # groups, here and below: groups_of() the window, for the name of an MCP
+    lost: Callable[[dict, dict, dict, list[dict]], dict[str, str]]
     different: Callable[[dict, dict], list[str]]        # different(wanted, after): what the platform did not store
     # is_from(before, wanted, now): is all that is there now from one of the two? A tool can be missing.
     is_from: Callable[[dict, dict, dict], bool]
-    in_window: Callable[[dict], set[str]]   # in_window(agent): the names in lost() that the student can choose again here
-    old: Callable[[dict, dict], list[str]]  # old(before, now): what was different before, in words
+    in_window: Callable[[dict, list[dict]], set[str]]   # in_window(agent, groups): the names in lost() that the student can choose again here
+    old: Callable[[dict, dict, list[dict]], list[str]]  # old(before, now, groups): what was different before, in words
     check: Callable[[MitacClient, int, dict], None] = lambda _client, _space, _wanted: None     # a Stop: it cannot work
     saved: Callable[[Desk, int, int], None] = lambda _desk, _space, _agent: None    # the platform has it now
 
@@ -74,13 +78,15 @@ PARTS = {"tools": Part(agent_ticks.fields, agent_ticks.change, agent_ticks.same,
 
 @dataclass(frozen=True)
 class Sent:
-    """A PUT whose end nobody knows."""
+    """A PUT that did not come to a known good end: nobody knows if it arrived, VCStage did not see the old settings back
+    after it (not_back), or the login ended before its health check."""
     plan: Plan        # of the window that sent it
     base: dict        # the agent from which the changes of this window count
     before: dict
     wanted: dict
     could_chat: bool
     parts: dict[str, Part]
+    has_earlier: bool       # is an earlier change of this window in before?
     not_back: str = ""      # why the old settings should go back, when VCStage did not see them there
 
     def is_from_it(self, now: dict) -> bool:
@@ -94,6 +100,7 @@ class Known:
     base: dict      # as in Sent
     agent: dict     # what the platform had then
     parts: dict[str, Part]
+    has_earlier: bool   # is a change of this window in agent?
 
     def is_still(self, now: dict) -> bool:
         """Has the platform the same tools and model, also the ones that the window does not show?"""
@@ -110,20 +117,27 @@ def is_same_in_window(one: dict, other: dict) -> bool:
     return all(part.same(one, other) for part in PARTS.values())
 
 
+def groups_of(plan: Plan) -> list[dict]:
+    """The MCP groups that the window shows (agent_ticks.groups)."""
+    return (plan.show["agent"].get("tools") or {}).get("groups") or []
+
+
 def note_of_unknown_save(desk: Desk, space: int, now: dict) -> str | None:
-    """What a window says when it opens after a save whose end nobody knows. None: nothing of the old settings is missing.
-    It does not say who took something away, because nobody knows that. Old settings that are back need no note any more."""
+    """What a window says about the save in desk.unsettled, when it opens and before it saves. None: there is nothing to say.
+    It does not say who took something away, because nobody knows that. After a put-back that VCStage did not see, it also says
+    what is different. When all the old settings are back then, it forgets the save."""
     sent = desk.unsettled.get(key_of(desk, space, now["id"]))
     if sent is None:
         return None
     kept = sent.before if sent.not_back else sent.wanted   # what the agent should have now
-    gone = lost_of(sent.parts, sent.before, kept, now)
-    in_window = {name for part in PARTS.values() for name in part.in_window(sent.before)}
+    groups = groups_of(sent.plan)
+    gone = lost_of(sent.parts, sent.before, kept, now, groups)
+    in_window = {name for part in PARTS.values() for name in part.in_window(sent.before, groups)}
     here = {name: text for name, text in gone.items() if name in in_window}
     there = {name: text for name, text in gone.items() if name not in here}
-    old = [text for part in PARTS.values() for text in part.old(sent.before, now)] if sent.not_back else []
+    old = [text for part in PARTS.values() for text in part.old(sent.before, now, groups)] if sent.not_back else []
     if not gone and not old:
-        if sent.not_back:
+        if sent.not_back and is_same_in_window(sent.before, now):
             del desk.unsettled[key_of(desk, space, now["id"])]
         return None
     again = [OLD_ONES.format("，".join(old))] if old else [CHOOSE_AGAIN.format(texts_of(here))] if here else []
@@ -133,7 +147,7 @@ def note_of_unknown_save(desk: Desk, space: int, now: dict) -> str | None:
 
 def save(desk: Desk, plan: Plan, given: dict) -> dict:
     """given["changes"]: {name of a Part: its change}, only for what the student changed.
-    plan.seen: space_id, app_id, agent (the whole one, as the window showed it) and healthy."""
+    plan.seen: space_id, app_id, agent (the whole one, as the window showed it) and healthy. save() adds known (Known)."""
     changes = given.get("changes")
     if not isinstance(changes, dict) or not changes or not changes.keys() <= PARTS.keys():
         raise Stop("wrong_choice")
@@ -163,6 +177,15 @@ class Saving:
     plan: Plan
     parts: dict[str, Part]      # the ones that the student changed
     open_put: Sent | None = None    # the PUT that VCStage works on now
+    has_earlier: bool = False       # is an earlier change of this window on the platform?
+
+    def __post_init__(self) -> None:
+        self.has_earlier = "known" in self.plan.seen and self.plan.seen["known"].has_earlier
+
+    @property
+    def unchanged(self) -> str:
+        """What a press that saved nothing left on the platform."""
+        return ONLY_EARLIER if self.has_earlier else UNCHANGED
 
     @property
     def client(self) -> MitacClient:
@@ -181,7 +204,7 @@ class Saving:
         return key_of(self.desk, self.space, self.number)
 
     def remember(self, not_back: str = "") -> None:
-        """Nobody knows how the open PUT ended. It takes the place of an older one."""
+        """The open PUT has no known good end (Sent). It takes the place of an older one. not_back: see Sent."""
         if self.open_put:
             self.desk.unsettled[self.key] = replace(self.open_put, not_back=not_back)
 
@@ -197,19 +220,21 @@ class Saving:
         self.parts = {**sent.parts, **self.parts}   # the student can also take back a part of the earlier change
         wanted = self.changed(sent.base, changes)
         is_stored = self.settle(sent, now, wanted)
+        self.has_earlier = sent.has_earlier or is_stored
         wanted = now | self.fields(wanted)   # what somebody changed outside of the window stays
         if is_stored and is_same_in_window(wanted, sent.wanted):   # the same press once more
             return self.finish(sent.before, now, sent.could_chat, self.different(wanted, now))
         if is_stored:
             self.end_well(sent)
-        self.know(sent.base, now)
+        self.know(sent.base, now, self.has_earlier)
         return self.save_from(self.plan.seen["known"], now, changes)
 
-    def know(self, base: dict, now: dict) -> None:
-        self.plan.seen["known"] = Known(base, now, self.parts)
+    def know(self, base: dict, now: dict, has_earlier: bool) -> None:
+        self.plan.seen["known"] = Known(base, now, self.parts, has_earlier)
 
     def save_from(self, known: Known, now: dict, changes: dict) -> dict:
         """A press after the earlier PUT of this window ended."""
+        self.open_put = None
         self.parts = {**known.parts, **self.parts}
         wanted = now | self.fields(self.changed(known.base, changes))
         if is_same_in_window(wanted, now):
@@ -246,7 +271,7 @@ class Saving:
 
     def lost(self, before: dict, wanted: dict, after: dict) -> dict[str, str]:
         """All that is gone and must stay: {name on the platform: what the student reads}."""
-        return lost_of(self.parts, before, wanted, after)
+        return lost_of(self.parts, before, wanted, after, groups_of(self.plan))
 
     def missing(self, before: dict, after: dict) -> dict:
         """The other settings that the platform does not have any more."""
@@ -274,10 +299,11 @@ class Saving:
                 part.check(self.client, self.space, wanted)
         except AuthError as error:
             raise self.refused(error)
+        except Stop as stop:
+            raise Stop(stop.code, f"{stop}{self.unchanged}", stop.details)
 
     def send(self, base: dict, before: dict, wanted: dict) -> dict:
         """The PUT, and all that comes after it. base: see Sent. A Stop when the save did not work."""
-        self.open_put = None
         self.check(wanted)
         could_chat, problem = self.could_chat(), None
         try:
@@ -286,7 +312,7 @@ class Saving:
             raise self.refused(error)
         except MitacError as error:   # maybe the platform did it. Look before the student reads anything
             problem = error
-        self.open_put = Sent(self.plan, base, before, wanted, could_chat, self.parts)
+        self.open_put = Sent(self.plan, base, before, wanted, could_chat, self.parts, self.has_earlier)
         try:
             after = self.client.get_agent(self.space, self.number)
         except AuthError as error:
@@ -297,35 +323,38 @@ class Saving:
             raise Stop("not_sure", details=error.details)
         self.look_for_lost(before, wanted, after)
         if self.is_same(before, after):
-            raise self.refused(problem) if problem else Stop("not_applied")
+            raise self.refused(problem) if problem else Stop("not_applied", NOT_APPLIED if self.has_earlier else None)
         return self.finish(before, after, could_chat, self.different(wanted, after))
 
     def look_for_lost(self, before: dict, wanted: dict, after: dict) -> None:
         lost = self.lost(before, wanted, after)
         if lost:
-            more = {name: value for part in PARTS.values() if part.lost(before, wanted, after) for name, value in part.fields(before).items()}
+            more = {name: value for part in PARTS.values() if part.lost(before, wanted, after, groups_of(self.plan))
+                    for name, value in part.fields(before).items()}
             self.put_back(before, f"平台少了它原來的設定（{texts_of(lost)}）", more | self.missing(before, after), lost)
 
     def refused(self, error: MitacError) -> Stop:
-        """Nothing changed, and why."""
+        """This press changed nothing, and why."""
         if isinstance(error, AuthError):
-            return Stop("login_ended", LOGIN_ENDED, error.details)
+            return Stop("login_ended", LOGIN_ENDED.format(self.unchanged), error.details)
         if isinstance(error, NetworkError):
-            return Stop("network", NOT_SAVED, error.details)
+            return Stop("network", NOT_SAVED.format(ONLY_EARLIER if self.has_earlier else "沒有存進去。"), error.details)
         if isinstance(error, ForbiddenError):
-            return Stop("no_right", NO_RIGHT, error.details)
+            return Stop("no_right", NO_RIGHT.format(self.unchanged), error.details)
         if isinstance(error, TooManyError):
-            return Stop("too_many", f"{UNCHANGED}{error}", error.details)
+            return Stop("too_many", f"{self.unchanged}{error}", error.details)
         stop = explain(self.client, self.space, error)
-        return Stop(stop.code, f"{UNCHANGED}{stop}", error.details)
+        return Stop(stop.code, f"{self.unchanged}{stop}", error.details)
 
     def is_healthy(self) -> bool | None:
-        """None: the platform does not say it."""
+        """None: the platform does not say it. When VCStage knew that it cannot chat with the open PUT, no answer changes nothing."""
         try:
             return self.client.agent_is_healthy(self.space, self.number, UPDATE_AGENT)
-        except AuthError:
-            raise
-        except MitacError:
+        except MitacError as error:
+            if self.open_put and self.open_put.not_back == CANNOT_CHAT:
+                return False
+            if isinstance(error, AuthError):
+                raise
             return None
 
     def could_chat(self) -> bool:
@@ -374,8 +403,9 @@ class Saving:
         left = self.lost(before, before, now) if now else {}
         if now and not left and self.is_same(before, now):
             if self.open_put.base is not before:   # the window showed something older
-                self.know(self.open_put.base, now)
-            raise Stop("put_back", f"沒有換：{why}，所以放回原來的設定。", with_names(None, lost))
+                self.know(self.open_put.base, now, self.open_put.has_earlier)
+            said = f"這次沒有換：{why}，所以放回上次存好的設定。" if self.open_put.has_earlier else f"沒有換：{why}，所以放回原來的設定。"
+            raise Stop("put_back", said, with_names(None, lost))
         details = with_names((problem or unread).details if problem or unread else None, left or lost)
         self.remember(why)
         if isinstance(problem, AuthError):
@@ -391,9 +421,9 @@ class Saving:
         raise Stop("stuck", f"{why}，而且 VCStage 放不回原來的設定。{still}請到 Agent Builder 看一下。", details)
 
 
-def lost_of(parts: dict[str, Part], before: dict, wanted: dict, after: dict) -> dict[str, str]:
+def lost_of(parts: dict[str, Part], before: dict, wanted: dict, after: dict, groups: list[dict]) -> dict[str, str]:
     """parts: the ones of the save. A save of the model can lose tools too."""
-    found = {name: text for part in PARTS.values() for name, text in part.lost(before, wanted, after).items()}
+    found = {name: text for part in PARTS.values() for name, text in part.lost(before, wanted, after, groups).items()}
     return found | {name: WORDS.get(name, agent_ticks.OTHER) for name in missing_of(parts, before, after)}
 
 

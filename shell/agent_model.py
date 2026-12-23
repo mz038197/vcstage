@@ -124,7 +124,7 @@ def change(_agent: dict, given) -> dict:
 
 
 def check(client: MitacClient, space: int, wanted: dict) -> None:
-    """Without a default model in the Space, an agent that uses the default cannot answer."""
+    """Without a default model in the Space, an agent that uses the default cannot answer. agent_save.py adds what is saved."""
     if wanted["provider_id"] is not None:
         return
     try:
@@ -134,14 +134,14 @@ def check(client: MitacClient, space: int, wanted: dict) -> None:
     except MitacError:   # nobody knows it. The health check after the PUT still looks
         return
     if not has_default:
-        raise Stop("no_default", f"{NO_DEFAULT}什麼都沒有變。")
+        raise Stop("no_default", NO_DEFAULT)
 
 
 def same(agent: dict, other: dict) -> bool:
     return all((agent.get(key) or None) == (other.get(key) or None) for key in ("provider_id", "model_name"))
 
 
-def lost(_before: dict, _wanted: dict, _after: dict) -> dict[str, str]:
+def lost(_before: dict, _wanted: dict, _after: dict, _groups: list[dict]) -> dict[str, str]:
     """Nothing can be gone here that the student did not change: the student always changes both fields."""
     return {}
 
@@ -151,11 +151,11 @@ def is_from(before: dict, wanted: dict, now: dict) -> bool:
     return any(same(agent, now) for agent in (before, wanted))
 
 
-def in_window(agent: dict) -> set[str]:
+def in_window(agent: dict, _groups: list[dict]) -> set[str]:
     return set(fields(agent))
 
 
-def old(before: dict, now: dict) -> list[str]:
+def old(before: dict, now: dict, _groups: list[dict]) -> list[str]:
     """The model of before when the agent has another one now, in words."""
     return [] if same(before, now) else [f"模型 {before['model_name']}" if before.get("model_name") else "模型用 Space 的預設"]
 
