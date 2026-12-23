@@ -123,6 +123,10 @@ const tests = {
   async two_agents_with_one_name_show_their_numbers(){
     await show([row(), row({ agent_id: 89, app_id: 1089 }), row({ agent_id: 90, app_id: 1090, name: "other" })]);
     assert.deepEqual(rowsOf().map(one => one.words), ["quiz_teacher 編號 88 和它聊", "quiz_teacher 編號 89 和它聊", "other 和它聊"]);
+    const spoken = () => rowsOf().map(one => buttonsOf(one.body)[1].attributes.match(/aria-label="([^"]*)"/)[1]);
+    assert.deepEqual(spoken(), ["和它聊 quiz_teacher 編號 88", "和它聊 quiz_teacher 編號 89", "和它聊 other"]);
+    await show([row({ agent_state: "failed" }), row({ agent_id: 89, app_id: 1089, agent_state: null }), row({ agent_id: 90, app_id: 1090, name: "other", agent_state: "failed" })]);
+    assert.deepEqual(spoken(), ["查看 quiz_teacher 編號 88", "查看 quiz_teacher 編號 89", "查看 other"]);
   },
 
   // ---------- 和它聊

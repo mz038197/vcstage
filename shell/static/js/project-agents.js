@@ -3,9 +3,14 @@
 // Two agents with the same name show their numbers, in the list and in the menu of the chat (docs/design/make-agent.md,
 // sections 3.3 and 7.8). It gives HTML.
 function numberOf(a){
+  const text = numberText(a);
+  return text ? ` <span class="no">${text}</span>` : "";
+}
+// The same without HTML around it, for an aria-label.
+function numberText(a){
   const all = [...(SET.project || []), ...PARTNER.agents, ...(PARTNER.partner ? [PARTNER.partner] : [])];
   const isTwo = isNumber(a.agent_id) && all.some(other => other.name === a.name && isNumber(other.agent_id) && other.agent_id !== a.agent_id);
-  return isTwo ? ` <span class="no">編號 ${esc(a.agent_id)}</span>` : "";
+  return isTwo ? `編號 ${esc(a.agent_id)}` : "";
 }
 const isNumber = value => typeof value === "number";   // an old 名單 has no number of the agent
 

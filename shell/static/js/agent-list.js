@@ -96,13 +96,14 @@ const rowKey = a => a.file !== null ? `file:${a.file}` : a.in_space ? `space:${a
 // 「查看」 does the same as the name, so Tab goes only to the name. 「和它聊」 has the same id: the focus stays when one becomes the other.
 function agentRow(a, i){
   const [look, say] = AGENT_LIGHTS[a.agent_state] || ["off", noLight()], key = esc(rowKey(a)), name = esc(a.name);
+  const spoken = [name, numberText(a)].filter(Boolean).join(" ");   // the label of a button takes the place of its text
   const pages = new Set([...a.pages, ...a.unnamed_pages].map(page => page.file)).size;
   return `<li data-row="${key}">${light(key, look, say, false)}
     <button type="button" class="who" id="who-${key}" aria-haspopup="dialog" aria-describedby="light-${key}" onclick="openAgent(${i})">${name}${numberOf(a)}</button>
     <span class="no">${pages ? `用在 ${pages} 頁` : ""}</span>
     ${a.agent_state === "ok"
-      ? `<button type="button" class="save ghost small do talk" id="do-${key}" aria-label="和它聊 ${name}" onclick="talkToAgent(SET.project[${i}])" ${busy() ? "disabled" : ""}>和它聊</button>`
-      : `<button type="button" class="save ghost small do nologin" id="do-${key}" aria-label="查看 ${name}" aria-haspopup="dialog" tabindex="-1" onclick="openAgent(${i})">查看</button>`}</li>`;
+      ? `<button type="button" class="save ghost small do talk" id="do-${key}" aria-label="和它聊 ${spoken}" onclick="talkToAgent(SET.project[${i}])" ${busy() ? "disabled" : ""}>和它聊</button>`
+      : `<button type="button" class="save ghost small do nologin" id="do-${key}" aria-label="查看 ${spoken}" aria-haspopup="dialog" tabindex="-1" onclick="openAgent(${i})">查看</button>`}</li>`;
 }
 const noLight = () => !STATUS.logged_in ? "還沒登入，所以不知道" : SET.checked ? "現在讀不到" : "讀取中…";
 
