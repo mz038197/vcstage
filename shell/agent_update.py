@@ -8,11 +8,11 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
 
-from . import agent_app, agent_files, agent_names
-from .agent_compare import TITLES, last_sent, lost_names, platform_texts, texts_now, was_changed
+from . import agent_app, agent_files, agent_first_tools, agent_names
+from .agent_compare import TITLES, last_sent, platform_texts, texts_now, was_changed
 from .agent_files import Settings, same_text
 from .agent_tools import Found, find_tools
-from .agent_tools_send import Sending, Sent, check_tools
+from .agent_tools_send import Sending, Sent
 from .agent_work import (CHOOSE_FIRST, Desk, Plan, Stop, check_file_name, default_model, no_such_file,
                          stops, success, write_agent)
 from .mitac import AuthError, MitacClient, MitacError, NetworkError, NotFoundError
@@ -95,15 +95,13 @@ def read_mine(desk: Desk, mine: Mine) -> tuple[Mine, dict]:
 
 def update(desk: Desk, file: str, record: dict, settings: Settings, agent: dict) -> dict:
     """Send what is different, read it back, and write the files. agent: what the platform has now.
+    It sends tools only while the first ones wait. After that, sent.tools stays what these were.
 
     Without a difference it sends nothing and only writes the files, for example after a PUT with no answer."""
     client, target, found = desk.client, platform_texts(settings), None
-    lost = lost_names(agent, record, agent_files.find_work(desk.place, file, record["space_id"]))
-    if lost:   # somebody took them out on the platform, so they wait again
-        record = {**record, "tools_waiting": True}
-    if settings.tools != record["sent"]["tools"]:   # before the first PUT: it can stop the work
-        found = check_tools(client, record["space_id"], settings.tools, record["mcp_id"])
-    elif record["tools_waiting"]:
+    if agent_first_tools.are_connected(record):
+        settings = replace(settings, tools=record["sent"]["tools"])
+    else:
         found = find_tools(client, record["space_id"], settings.tools, record["mcp_id"])
     changes = changed_texts(record, target, texts_now(agent))
     after = agent
@@ -201,7 +199,7 @@ def retry(desk: Desk, file: str, agreed: str = "") -> dict:
     try:
         with stops(desk.client, mine.record["space_id"]):
             mine, agent = read_mine(desk, mine)
-            if was_changed(agent, mine.record, mine.settings, mine.work):
+            if was_changed(agent, mine.record, mine.settings):
                 raise Stop("platform_moved")
             return update(desk, file, mine.record, mine.settings, agent)
     except Stop as stop:

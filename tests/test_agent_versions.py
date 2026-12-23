@@ -13,6 +13,7 @@ MEMBER = "你是一位很兇的海盜。"
 SEE_AND_MAKE = {"text": "看內容並建立", "do": "send"}
 SEE_AND_UPDATE = {"text": "看差別並更新", "do": "send"}
 ALL = "vans-mcp 全部"
+SHOWN = {key: text for key, text in FIELDS.items() if key != "tools"}   # the platform holds the tools (ADR 0013)
 SEE = {"text": "看差別", "do": "send"}
 DELETE = {"text": "刪除", "do": "delete"}
 
@@ -144,7 +145,7 @@ def test_only_the_file_changed(made):
     shown = row()
     assert (shown["state"], shown["buttons"]) == ("changed", [SEE_AND_UPDATE, {"text": "修改", "do": "edit"}, DELETE])
     plan = made.nothing_changed(lambda: open_row(made))
-    assert (plan["window"], plan["kind"], plan["before"], plan["fields"]) == ("review", "update", FIELDS, {**FIELDS, **NEW})
+    assert (plan["window"], plan["kind"], plan["before"], plan["fields"]) == ("review", "update", SHOWN, {**SHOWN, **NEW})
     assert made.is_updated(press(made, plan, "send"))
     assert len(made.puts()) == 1
 
@@ -156,7 +157,7 @@ def test_the_platform_changed(made, file):
     assert (row()["state"], row()["buttons"]) == ("platform_changed", [SEE, DELETE])
     plan = made.nothing_changed(lambda: open_row(made))
     assert (plan["window"], plan["fields"], plan["platform"]) == (
-        "different", {**FIELDS, **file}, {**FIELDS, "personality": MEMBER})
+        "different", {**SHOWN, **file}, {**SHOWN, "personality": MEMBER})
 
 
 def test_both_changed_to_the_same_text(made):
@@ -311,50 +312,22 @@ def test_a_file_that_is_in_use(made, monkeypatch):
     assert press(made, plan, "use_platform")["ok"]
 
 
-# --- a tool that somebody took out on the platform
+# --- the student chooses the first tools in the preview (sections 2.3 and 7.1)
 
 
-@pytest.mark.parametrize("left", [["use_my_tool", "calendar"], None], ids=["one", "all"])
-def test_use_the_platform_with_fewer_tools(made, left):
-    made.agent["tools"] = {"mcps": [{"mcp_id": 3, "tool_filter": left}] if left else []}
-    assert row()["state"] == "platform_changed"
-    plan, text = open_row(made), made.path.read_bytes()
-    assert plan["platform"]["tools"].startswith("少了 list_my_tools")
-    result = press(made, plan, "use_platform")
-    assert (result["ok"], result["previous"], made.path.read_bytes()) == (True, None, text)
-    assert made.record["tool_names"] == (["use_my_tool"] if left else []) and made.puts() == []
-    assert (row()["state"], row()["notes"]) == ("latest", [])
-
-
-def test_use_the_project_puts_the_tools_back(made):
-    tools = made.agent["tools"]
-    made.agent.update(tools={"mcps": []}, instruction=MEMBER)
-    assert press(made, open_row(made), "use_project")["ok"]
-    assert made.agent["tools"] == tools and made.agent["instruction"] == FIELDS["personality"]
-    assert is_latest(made)
-
-
-def test_the_tools_that_vcstage_changes_itself_are_not_a_change_of_a_member(made, platform):
-    assert made.save(tools=ALL)["ok"] and made.agent["tools"]["mcps"][0]["tool_filter"][-1] == "calendar"
-
-    def refuse(method, path, body):
-        if method == "PUT":
-            platform.failures["GET", f"/agents/{made.number}"] = (500, {})
-    platform.refuse = refuse   # the tools change, and nobody can read it back
-    assert not made.save()["ok"]
-    platform.failures.clear()
-    platform.refuse = lambda *_: None
-    assert made.agent["tools"]["mcps"][0]["tool_filter"] == ["list_my_tools", "use_my_tool"]
-    assert row()["state"] == "half_updated" and open_row(made)["window"] == "continue"
-    assert made.again()["ok"] and is_latest(made)
-
-
-# --- the student chooses other tools in the preview (sections 2.3 and 7.1)
+def tools_wait(made):
+    """The first tools are not connected yet, in the project and on this computer."""
+    record = {**made.record, "tools_waiting": True, "mcp_id": None, "tool_names": [], "made_mcp_entry": False,
+              "first_tools": "waiting"}
+    agent_files.write_record(made.project.root, made.file, record)
+    agent_files.put_made(server.this_place(), made.file, record)
+    made.agent["tools"] = {}
 
 
 def test_other_tools_change_only_their_line_of_the_file(made):
     text = "---\r\n工具 : 我的工具\r\n用途：新的\r\n\r\n名字：海盜店長\r\n---\r\n\r\n你是一位海盜。\r\n"
     made.path.write_bytes(text.encode())
+    tools_wait(made)
     plan = open_row(made)
     assert press(made, plan, "send", fields={"tools": ALL})["ok"]
     assert made.path.read_bytes() == text.replace("工具 : 我的工具", f"工具：{ALL}").encode()
@@ -376,6 +349,7 @@ def test_a_file_without_the_line_gets_it_under_the_purpose(project, platform):
 
 @pytest.mark.parametrize("tools, code", [(ALL, "need_auth"), ("別的", "fields_wrong")])
 def test_tools_that_cannot_be_used_change_nothing(made, platform, tools, code):
+    tools_wait(made)
     made.write(**NEW)
     plan = open_row(made)
     platform.failures["GET", "/mcp_servers/3/tools"] = (428, {})
@@ -383,18 +357,18 @@ def test_tools_that_cannot_be_used_change_nothing(made, platform, tools, code):
 
 
 def test_the_tools_of_a_new_file_wait_when_the_student_uses_the_platform(made):
+    tools_wait(made)
     plan = differ(made, tools=ALL)
     assert press(made, plan, "use_platform")["ok"]
-    assert (made.text().tools, made.record["sent"]["tools"], row()["state"]) == (ALL, FIELDS["tools"], "changed")
+    assert (made.text().tools, made.record["sent"]["tools"], row()["state"]) == (ALL, FIELDS["tools"], "tools_waiting")
 
 
 # --- the tools wait, and somebody changed the platform
 
 
 def test_the_tools_wait_until_the_student_chose_a_version(made):
-    path = agent_files.record_path(made.project.root, made.file)
-    agent_files.write_record(made.project.root, made.file, {**made.record, "tools_waiting": True})
-    assert path.exists() and open_row(made)["window"] == "connect"
+    tools_wait(made)
+    assert open_row(made)["window"] == "connect"
     old = open_row(made)
     made.agent["instruction"] = MEMBER
     assert open_row(made)["window"] == "different"
@@ -600,12 +574,3 @@ def test_the_name_and_the_purpose_of_a_description(description, platform_name, n
     found = agent_compare.from_platform({"description": description, "instruction": "個性"},
                                         {**RECORD, "platform_name": platform_name}, SETTINGS)
     assert (found.name, found.purpose, found.personality) == (name, purpose, "個性")
-
-
-@pytest.mark.parametrize("agent, lost", [
-    ({}, []), ({"tools": {"mcps": [{"mcp_id": 3}]}}, []),   # nobody knows
-    ({"tools": None}, ["list_my_tools", "use_my_tool"]),
-    ({"tools": {"mcps": [{"mcp_id": 4, "tool_filter": ["use_my_tool"]}]}}, ["list_my_tools", "use_my_tool"]),
-    ({"tools": {"mcps": [{"mcp_id": 3, "tool_filter": ["use_my_tool", "more"]}]}}, ["list_my_tools"])])
-def test_which_tools_are_lost(agent, lost):
-    assert agent_compare.lost_names(agent, RECORD) == lost

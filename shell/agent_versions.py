@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from dataclasses import asdict, replace
 
-from . import agent_app, agent_connect, agent_files, agent_names, agent_repair
-from .agent_compare import (from_platform, has_settings, lost_names, not_usable_reason, same_settings, same_texts,
-                            texts_now, was_changed)
+from . import agent_app, agent_connect, agent_files, agent_first_tools, agent_names, agent_repair
+from .agent_compare import (from_platform, has_settings, is_sent, not_usable_reason, same_texts, texts_now,
+                            tools_are_sent, was_changed)
 from .agent_tools_send import check_tools
 from .agent_update import Mine, find_mine, plan_retry, read_mine, update
 from .agent_work import CHOOSE_FIRST, Desk, Plan, Stop, stops, success, with_chosen_tools, write_agent, write_tools
@@ -19,10 +19,9 @@ from .agent_work import CHOOSE_FIRST, Desk, Plan, Stop, stops, success, with_cho
 def plan(desk: Desk, file: str) -> Plan:
     mine = find_mine(desk, file)
     half = agent_files.is_saved_version(mine.work, mine.version)
-    fields, sent = asdict(mine.settings), {key: mine.record["sent"][key] for key in agent_files.FIELD_NAMES}
     # 接上工具 sends only the tools, so a file that changed gets 看差別 (section 4.2)
     go_on = plan_retry(desk, mine) if half else agent_connect.plan(desk, file) \
-        if mine.record["tools_waiting"] and same_settings(fields, sent) else None
+        if not agent_first_tools.are_connected(mine.record) and is_sent(mine.settings, mine.record) else None
     try:
         with stops(desk.client, mine.record["space_id"]):
             mine, agent = read_mine(desk, mine)
@@ -33,18 +32,26 @@ def plan(desk: Desk, file: str) -> Plan:
     repair = agent_repair.plan(desk, mine)
     if repair:
         return repair
-    if was_changed(agent, mine.record, mine.settings, mine.work):
+    if was_changed(agent, mine.record, mine.settings):
         return plan_different(desk, mine, agent, "send")
     if go_on:
         return go_on
     sent = {key: mine.record["sent"][key] for key in agent_files.FIELD_NAMES}   # maybe of the copy now
+    # only the first tools can be chosen here
+    fields, sent = (texts_of(one) if agent_first_tools.are_connected(mine.record) else one
+                    for one in (asdict(mine.settings), sent))
     show = {"file": file, "name": mine.settings.name, "fields": fields}
-    if same_settings(fields, sent) and not is_listed(desk, mine.record):
+    if is_sent(mine.settings, mine.record) and not is_listed(desk, mine.record):
         return agent_repair.plan_join(desk, mine)
-    same_text_on_both = has_settings(agent, mine.record, mine.settings) and fields["tools"] == sent["tools"]
-    if same_settings(fields, sent) or same_text_on_both:
+    same_text_on_both = has_settings(agent, mine.record, mine.settings) and tools_are_sent(mine.settings, mine.record)
+    if is_sent(mine.settings, mine.record) or same_text_on_both:
         return new_plan(desk, mine, agent, "send", "equal", show, {"go_on": keep_both})
     return new_plan(desk, mine, agent, "send", "review", {**show, "before": sent}, {"send": send_reviewed})
+
+
+def texts_of(fields: dict) -> dict:
+    """The fields without the tools, for a window that says nothing about them."""
+    return {key: text for key, text in fields.items() if key != "tools"}
 
 
 def is_listed(desk: Desk, record: dict) -> bool:
@@ -53,12 +60,8 @@ def is_listed(desk: Desk, record: dict) -> bool:
 
 def plan_different(desk: Desk, mine: Mine, agent: dict, do: str, more: dict | None = None) -> Plan:
     """The two versions. more: other choices, for the words that the student typed."""
-    platform = asdict(from_platform(agent, mine.record, mine.settings))
-    lost = lost_names(agent, mine.record, mine.work)
-    if lost:
-        platform["tools"] = f"少了 {'、'.join(lost)}"
-    show = {"file": mine.file, "name": mine.settings.name, "fields": asdict(mine.settings), "platform": platform,
-            "unsent": is_unsent(mine)}
+    show = {"file": mine.file, "name": mine.settings.name, "fields": texts_of(asdict(mine.settings)),
+            "platform": texts_of(asdict(from_platform(agent, mine.record, mine.settings))), "unsent": is_unsent(mine)}
     return new_plan(desk, mine, agent, do, "different", show,
                     {"use_project": use_project, "use_platform": use_platform, **(more or {})})
 
@@ -68,12 +71,12 @@ def new_plan(desk: Desk, mine: Mine, agent: dict, do: str, window: str, show: di
     show = {**agent_names.for_window(desk, mine.record, mine.settings.name), **show}
     return Plan(window, show, choices, do=do, kind="update", place=desk.place, file=mine.file, name=mine.settings.name,
                 seen={"file": mine.version, "settings": mine.settings, "agent_id": mine.record["agent_id"],
-                      "platform": texts_now(agent), "lost": lost_names(agent, mine.record, mine.work)})
+                      "platform": texts_now(agent)})
 
 
 def is_unsent(mine: Mine) -> bool:
     """Does the file have something that the platform did not get yet?"""
-    return mine.work is not None or not same_settings(asdict(mine.settings), mine.record["sent"])
+    return mine.work is not None or not is_sent(mine.settings, mine.record)
 
 
 # --- the choices
@@ -88,8 +91,7 @@ def look_again(desk: Desk, plan: Plan) -> tuple[Mine, dict]:
         raise Stop("platform_moved")
     with stops(desk.client, mine.record["space_id"]):
         mine, agent = read_mine(desk, mine)
-    if not same_texts(texts_now(agent), plan.seen["platform"]) \
-            or lost_names(agent, mine.record, mine.work) != plan.seen["lost"]:
+    if not same_texts(texts_now(agent), plan.seen["platform"]):
         raise Stop("platform_moved")
     return mine, agent
 
@@ -107,11 +109,13 @@ def use_project(desk: Desk, plan: Plan, given: dict, agreed: str = "") -> dict:
 
 
 def send_reviewed(desk: Desk, plan: Plan, given: dict, agreed: str = "") -> dict:
-    """送出 of 看差別並更新. The student can choose other tools in this window: they go into the file first."""
+    """送出 of 看差別並更新. While the first tools wait, the student can choose other ones in this
+    window: they go into the file first."""
     mine, agent = look_again(desk, plan)
-    settings = with_chosen_tools(mine.settings, given)
+    may_choose = not agent_first_tools.are_connected(mine.record)
+    settings = with_chosen_tools(mine.settings, given) if may_choose else mine.settings
     check_name(desk, send_reviewed, plan, given, mine, settings.name, agreed)
-    if settings.tools != mine.record["sent"]["tools"]:
+    if may_choose and settings.tools != mine.record["sent"]["tools"]:
         with stops(desk.client, mine.record["space_id"]):
             check_tools(desk.client, mine.record["space_id"], settings.tools, mine.record["mcp_id"])
     write_tools(desk, mine.file, mine, settings)
@@ -150,13 +154,10 @@ def keep_both(desk: Desk, plan: Plan, _given: dict) -> dict:
 
 
 def write_as_it_is(desk: Desk, mine: Mine, settings: agent_files.Settings, agent: dict) -> dict:
-    """The 建立記錄 of what the platform has now. The next update does not add a tool that somebody took out.
-    The 工具 of the file were maybe never sent, so sent.tools stays."""
+    """The 建立記錄 of what the platform has now. The 工具 of the file were maybe never sent, so sent.tools stays."""
     old = mine.record
-    lost = lost_names(agent, old, mine.work)
-    left = [name for name in old["tool_names"] if name not in lost]
     record = {**old, "sent": {**old["sent"], **asdict(settings), "tools": old["sent"]["tools"]},
-              "platform": texts_now(agent), "tool_names": left, "made_mcp_entry": old["made_mcp_entry"] and (bool(left) or not lost)}
+              "platform": texts_now(agent)}
     name = agent_names.listed_name(desk, record)
     record, notes, app_name = agent_app.with_app(desk, record)
     write_agent(desk.client, desk.place, mine.file, record, app_name=app_name)

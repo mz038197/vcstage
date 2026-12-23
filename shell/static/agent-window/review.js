@@ -1,5 +1,6 @@
 // The window 看內容並建立 and 看差別並更新 (docs/design/make-agent.md, section 7.1). plan.kind: make or update.
 // plan.fields: the file. plan.before: what was sent last, or null. Only the 工具 and the Space can be chosen here.
+// Without tools in plan.fields, the first tools are connected already, and nothing here changes them.
 const isMake = () => !!PLAN && PLAN.kind === "make";   // no plan: F5, and VCStage cannot give one now
 
 WINDOWS.review = {
@@ -19,11 +20,12 @@ WINDOWS.review = {
 
   open(failure, why){
     const {fields, before, kind, spaces} = PLAN;
-    const go = button("送出", () => send({choice: "send", fields: {tools: this.tools}, space_id: this.space}), "main");
+    const hasTools = "tools" in fields;
+    const go = button("送出", () => send({choice: "send", ...(hasTools ? {fields: {tools: this.tools}} : {}), space_id: this.space}), "main");
     const check = () => { go.disabled = !!(spaces && spaces.length > 1 && this.space === null); };
     const rows = ["name", "purpose", "personality"].map(key =>
       el("div", {}, el("dt", {}, FIELD_TITLES[key]), reviewed(key, fields[key], before && before[key])));
-    const wasTools = before && before.tools !== fields.tools ? [el("p", {}, `工具原來是：${before.tools}`)] : [];
+    const wasTools = hasTools && before && before.tools !== fields.tools ? [el("p", {}, `工具原來是：${before.tools}`)] : [];
     const same = kind === "make" || before && before.name !== fields.name ? sameInSpace(PLAN, fields.name) : [];
     const about = [renameText(PLAN, fields.name),
                    same.length ? sameText(same) + (kind === "make" ? "送出會再做一個。" : "") : ""].filter(Boolean);
@@ -33,7 +35,8 @@ WINDOWS.review = {
         : el("p", {}, "檔案改過了。", el("mark", {}, "有底色的"), "是這次改的，其他都一樣。"),
       ...about.map(text => el("p", {class: "note"}, text)),
       ...this.spaceParts(spaces || [], check), el("dl", {class: "review"}, ...rows),
-      el("div", {class: "form"}, toolsField({chosen: this.tools, myTool: PLAN.my_tool, onChoose: value => { this.tools = value; }})),
+      ...(hasTools ? [el("div", {class: "form"},
+        toolsField({chosen: this.tools, myTool: PLAN.my_tool, onChoose: value => { this.tools = value; }}))] : []),
       ...wasTools, ...(failure ? [failedBox(failure)] : [])],
       [button("取消", askClose), go], {hint: "想改內容時，請按「取消」，再請 Coding Agent 改檔案。"});
     check();

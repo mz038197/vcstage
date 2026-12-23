@@ -90,7 +90,8 @@ CHANGES = {
 
 
 def tools_wait(made):
-    record = {**made.record, "tools_waiting": True, "mcp_id": None, "tool_names": [], "made_mcp_entry": False}
+    record = {**made.record, "tools_waiting": True, "mcp_id": None, "tool_names": [], "made_mcp_entry": False,
+              "first_tools": "waiting"}
     agent_files.write_record(made.project.root, made.file, record)
     made.agent["tools"] = {}
 

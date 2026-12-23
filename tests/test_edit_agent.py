@@ -93,7 +93,7 @@ def made(project, platform):
 def test_the_window_shows_the_file_and_changes_nothing(made):
     plan = made.nothing_changed(made.plan)
     assert (plan["ok"], plan["window"], plan["name"], plan["fields"], plan["unsent"]) == (
-        True, "edit", "海盜店長", FIELDS, False)
+        True, "edit", "海盜店長", {key: FIELDS[key] for key in ("name", "purpose", "personality")}, False)
 
 
 def test_a_file_with_changes_that_are_not_sent_can_be_saved_at_once(made):

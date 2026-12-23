@@ -262,8 +262,10 @@ def test_a_new_app_is_a_choice_and_the_old_one_is_not(student, platform):
     assert student.open(student.waits("send", "pirate_shop"))["window"] == "repair"
 
 
-def test_the_first_time_with_all_tools_is_a_choice(student, vans_mcp):
+def test_the_first_time_with_all_tools_is_a_choice(student, vans_mcp, platform):
+    platform.mcp_servers, servers = [], platform.mcp_servers
     student.made()
+    platform.mcp_servers = servers
     student.write(tools=ALL)
     request = student.waits("send", "pirate_shop")
     plan = student.open(request)
@@ -271,6 +273,18 @@ def test_the_first_time_with_all_tools_is_a_choice(student, vans_mcp):
     assert student.press(request, plan, "send")["ok"]
     student.write(tools=ALL, personality="新的")   # the student agreed already
     assert student.send()[1]["result"] == "updated"
+
+
+@pytest.mark.parametrize("change, result", [({}, "unchanged"), ({"personality": "新的"}, "updated")])
+def test_another_line_of_the_tools_after_the_first_ones_sends_no_tools(student, vans_mcp, platform, change, result):
+    tools = json.dumps(student.made()["tools"])
+    platform.sent.clear()
+    student.write(tools=ALL, **change)
+    code, answer = student.send()
+    assert (code, answer["result"]) == (0, result) and "請學生在「連線設定」點這個 agent 的名字，在視窗裡勾。" in answer["message"]
+    assert [body for _, _, body in platform.sent] == [{"instruction": text} for text in change.values()]
+    [agent] = platform.agents.values()
+    assert json.dumps(agent["tools"]) == tools
 
 
 def test_a_new_agent_with_all_tools_is_a_choice(student, vans_mcp):
