@@ -207,6 +207,28 @@ def test_a_provider_that_is_gone_is_red_in_the_list_until_the_student_chooses_an
     assert lights("")["quiz_teacher"] == "ok"
 
 
+def test_the_list_knows_a_gone_provider_of_an_agent_of_the_project_without_its_window(opened, platform):  # noqa: F811
+    """VCStage reads these agents anyway. The list of the Space does not say the provider of the other ones (Ch.12)."""
+    [mine] = [number for number in platform.agents if number > 100]
+    platform.agents[mine].update(provider_id=9, model_name="old")
+    platform.agents[88].update(provider_id=9, model_name="old")
+    platform.reads.clear()
+    assert (lights()["海盜店長"], lights("")["quiz_teacher"]) == ("failed", "ok")
+    assert not any("health" in path for path in platform.reads)
+    assert len([path for path in platform.reads if "/providers" in path]) == 2   # the list, and the one that is not in it
+    plan = opened.plan("agent", agent_id=mine)
+    assert opened.answer(plan, "save", changes={"model": {"provider_id": None, "model_name": None}})["ok"]
+    assert lights("")["海盜店長"] == "ok"
+
+
+def test_a_list_that_cannot_read_the_providers_has_no_red_light_for_it(opened, platform):  # noqa: F811
+    [mine] = [number for number in platform.agents if number > 100]
+    platform.agents[mine].update(provider_id=9, model_name="old")
+    for answer in ((403, {}), (500, {}), (200, {})):
+        platform.failures["GET", "/providers"] = answer
+        assert lights()["海盜店長"] == "ok" and check()["note"] is None
+
+
 def test_another_login_does_not_know_the_health(opened, platform, monkeypatch):  # noqa: F811
     health(platform, 400)
     opened.plan("agent", agent_id=88)

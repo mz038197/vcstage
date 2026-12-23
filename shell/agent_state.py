@@ -17,7 +17,8 @@ LIGHTS = {
 
 
 def of(state: str, answered: bool = True, healthy: bool = True) -> str | None:
-    """answered: the platform answered, also about this agent. healthy: False only when the health check said no."""
+    """answered: the platform answered, also about this agent. healthy: False only when the health check said no,
+    or when its provider or its model is gone (agent_model.py)."""
     if not answered or LIGHTS[state] is None:
         return None
     return LIGHTS[state] if healthy else FAILED

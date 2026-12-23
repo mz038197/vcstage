@@ -37,7 +37,7 @@ NOT_ALL = "還有沒讀到的。"
 class KeptReads:
     """The client of one login, but each question goes to the platform one time, and at most AT_ONCE at a time."""
 
-    KEPT = {"list_apps", "list_all_agents", "get_agent", "parent_agent", "list_sessions"}
+    KEPT = {"list_apps", "list_all_agents", "get_agent", "parent_agent", "list_sessions", "list_providers", "read_provider"}
 
     def __init__(self, client):
         self._client, self.since = client, time.monotonic()

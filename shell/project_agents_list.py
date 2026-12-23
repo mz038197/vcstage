@@ -119,6 +119,7 @@ class Row:
     unloaded_files: tuple[str, ...] = ()   # they write its name, and no page loads them
     answered: bool = False     # the platform answered, also about this agent. Without it there is no Agent 狀態
     on_platform: dict | None = None   # the whole agent, when this account could read it
+    provider_gone: bool = False       # it uses a provider that is not in the Space any more, so it cannot chat
     in_space: bool = False     # it is only an agent of the Space: the project has no name and no file for it
     rename: dict | None = None             # {text, say}: pages still write another name of it (page_agents.to_change)
 
@@ -142,7 +143,7 @@ class Row:
         buttons = [{"text": text, "do": do} for text, do in BUTTONS.get(code, []) if self.allows(code, do)] if self.file is not None \
             else [{"text": text, "do": do, "want": want} for text, do, want in CONNECTED_BUTTONS.get(code, [])]
         return {"file": self.file, "name": self.name, "purpose": self.purpose, "agent_id": self.agent_id,
-                "app_id": self.app_id, "state": code, "agent_state": agent_state.of(code, self.answered),
+                "app_id": self.app_id, "state": code, "agent_state": agent_state.of(code, self.answered, not self.provider_gone),
                 "label": label, "text": text or self.text, "notes": self.notes, "details": self.details,
                 "can_chat": self.reachable and self.app_id is not None and not self.states & CANNOT_CHAT,
                 "other_project": self.other_project, "platform_name": self.platform_name,
@@ -302,7 +303,36 @@ def with_platform(client, place: Place, agents: dict, why_missing: Callable[[obj
     my_tools: the names of the 我的工具 of this project that work, or None when nobody knows."""
     rows, space = with_pages(read_rows(place, agents), agents, found), agents["space_id"]
     note, details = ask_platform(client, space, rows, why_missing, my_tools)
+    gone = without_provider(client, space, [row.on_platform for row in rows if row.on_platform])
+    for row in rows:
+        row.provider_gone = row.on_platform is not None and row.on_platform["id"] in gone
     return {"agents": ordered([row.shown() for row in rows]), "note": note, "details": details, "no_answer": note == NO_ANSWER}
+
+
+def without_provider(client, space: int, agents: list[dict]) -> set[int]:
+    """The numbers of these agents whose provider is not in the Space any more. Without an own provider in them, it asks
+    nothing. It does not look at the models: that is a slow question for each provider. The window does (agent_model.gone)."""
+    used = {agent["id"]: agent["provider_id"] for agent in agents if type(agent.get("provider_id")) is int}
+    if not used:
+        return set()
+    try:
+        known = {one["id"] for one in client.list_providers(space)}
+    except AuthError:
+        raise
+    except MitacError:   # nobody knows it
+        return set()
+
+    def is_lost(number: int) -> bool:   # the list can be only a part
+        try:
+            client.read_provider(space, number)
+        except AuthError:
+            raise
+        except MitacError:
+            return True
+        return False
+
+    lost = {number for number in set(used.values()) - known if is_lost(number)}
+    return {agent for agent, number in used.items() if number in lost}
 
 
 def ask_platform(client, space: int, rows: list[Row], why_missing: Callable[[object, int, int], str],
