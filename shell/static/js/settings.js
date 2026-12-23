@@ -100,10 +100,12 @@ const authStateOf = l => l.state || (l.connected ? "unknown" : "none");
 
 // 連結 opens the page of the platform. 重新連結 revokes the old authorization first (linkAgain).
 function linkButton(kind, l){
-  const state = authStateOf(l), busy = SET.revoke && SET.revoke.busy;
+  const state = authStateOf(l);
+  // While a check runs, this row can be old: the student can have a new authorization, and 重新連結 would revoke it.
+  const wait = SET.authBusy || (SET.revoke && SET.revoke.busy);
   if (state === "none") return `<a class="authgo" href="${esc(l.url)}" target="_blank" rel="noopener">連結</a>`;
   if (state !== "expired") return "";
-  return `<button class="authgo" onclick="linkAgain('${kind}', ${Number(l.id)})" ${busy ? "disabled" : ""}>重新連結</button>`;
+  return `<button class="authgo" onclick="linkAgain('${kind}', ${Number(l.id)})" ${wait ? "disabled" : ""}>重新連結</button>`;
 }
 
 // 撤銷, for a tool with an authorization record (connected). The state is not enough:
@@ -202,7 +204,10 @@ async function refreshSettings(opened){
     SET.spaces = r.data.spaces;
   }
   renderSettings();
-  if (STATUS.space_id && (opened || !SET.auth)) await loadAuth();
+  if (STATUS.space_id && (opened || !SET.auth)){
+    SET.revokeMsg = "";
+    await loadAuth();
+  }
 }
 
 function handleAuthFail(r){
@@ -210,7 +215,8 @@ function handleAuthFail(r){
   refreshSettings();
 }
 function resetLoginData(){
-  Object.assign(SET, {spaces: null, auth: null, move: null, spaceBusy: false, rebuild: false,
+  forgetAuth();
+  Object.assign(SET, {spaces: null, move: null, spaceBusy: false, rebuild: false,
                       selMsg: "", selDetails: null,
                       project: null, projectNote: "", projectFiles: [], pages: null,
                       space: undefined, spaceFind: "", spaceSaid: null, reading: false, noAnswer: false});
@@ -256,7 +262,7 @@ async function doLogout(){
 // The server checks each one on the platform, so this takes a few seconds. The old list stays until the answer is here.
 async function loadAuth(){
   const mine = ++AUTH_ASKED;
-  SET.revoke = null; SET.revokeMsg = ""; SET.authBusy = true;
+  SET.revoke = null; SET.authBusy = true;
   renderSettings();
   const r = await getJSON("/api/oauth_links");
   if (mine !== AUTH_ASKED) return;   // a newer check or a revoke started: this answer can be from before it
@@ -264,6 +270,12 @@ async function loadAuth(){
   if (r.status === 401) return handleAuthFail(r);
   SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};
   renderSettings();
+}
+
+// Another Space or another login: the list, and a check that runs now, are about the old one.
+function forgetAuth(){
+  AUTH_ASKED++;
+  Object.assign(SET, {auth: null, authBusy: false, revoke: null, revokeMsg: ""});
 }
 
 // The student links a tool in another tab or window. When they come back to VCStage, step 3 checks again.
@@ -289,12 +301,12 @@ function askRevoke(key){
   renderSettings();
 }
 
-// Revoke one authorization on the platform, then check every tool again. then(ok) runs before that check.
-async function doRevoke(kind, id, then = () => {}){
+// Revoke one authorization on the platform, then check every tool again. onAnswer(ok) runs before that check.
+async function doRevoke(kind, id, onAnswer = () => {}){
   AUTH_ASKED++; SET.authBusy = false;   // a check that runs now is too old
   SET.revoke = {key: `${kind}:${id}`, busy: true}; SET.revokeMsg = ""; renderSettings();
   const r = await postJSON("/api/oauth_revoke", {kind, id});
-  then(r.ok);
+  onAnswer(r.ok);
   SET.revoke = null;
   if (r.status === 401) return handleAuthFail(r);
   if (r.ok){
@@ -304,7 +316,7 @@ async function doRevoke(kind, id, then = () => {}){
     return loadAuth();
   }
   SET.revokeMsg = r.data.error || "撤銷失敗，請再試一次。";
-  renderSettings();
+  return loadAuth();
 }
 
 // 重新連結: revoke the old authorization, then open the page of the platform. The tab opens in the click itself,

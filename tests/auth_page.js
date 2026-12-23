@@ -125,10 +125,14 @@ const tests = {
   async a_failed_revoke_closes_the_page_and_says_why() {
     show(list(tool("expired")));
     run(`linkAgain("mcp", 20)`);
+    leave();                               // the new tab hides VCStage
     last().answer({ error: "平台出錯了。" }, 502);
     await settle();
     assert.equal(tabs[0].closed, true);
     assert.equal(tabs[0].url, "");
+    comeBack();                            // the check of the way back keeps the reason
+    last().answer(list(tool("expired")));
+    await settle();
     assert.match(words(), /失敗 重新連結 平台出錯了。$/);
   },
 
@@ -184,6 +188,25 @@ const tests = {
     old.answer(list(tool("none")));
     await settle();
     assert.match(words(), /vans-mcp 成功/);
+  },
+
+  async an_answer_about_the_old_space_does_not_count() {
+    show(list(tool("none")));
+    leave(); comeBack();
+    run("forgetAuth()");                   // another Space or another login
+    last().answer(list(tool("ok")));
+    await settle();
+    assert.equal(run("SET.auth"), null);
+    assert.equal(run("SET.authBusy"), false);
+  },
+
+  async link_again_waits_for_the_check() {
+    show(list(tool("expired")));
+    leave(); comeBack();                   // they linked it somewhere else: a click now would revoke that
+    assert.match(step(), /disabled>重新連結/);
+    last().answer(list(tool("expired")));
+    await settle();
+    assert.doesNotMatch(step(), /disabled/);
   },
 
   async a_way_back_while_it_revokes_waits_for_the_revoke() {

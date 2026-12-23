@@ -184,7 +184,7 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .authbadge.unknown{color:var(--ink2);background:var(--line)}
 .authsay{flex-basis:100%;font-size:12px;color:var(--ink2);margin-top:-2px}
 .msgline.meta{color:var(--ink2)}
-.authgo{font-size:12px;font-weight:600;color:#fff;background:var(--accent-fill);border:0;border-radius:6px;padding:3px 11px;text-decoration:none;cursor:pointer}
+.authgo{font-family:inherit;font-size:12px;font-weight:600;color:#fff;background:var(--accent-fill);border:0;border-radius:6px;padding:3px 11px;text-decoration:none;cursor:pointer}
 .authgo:disabled{opacity:.5;cursor:default}
 /* 撤銷 is small text: the first click asks, the second click revokes */
 .authrevoke{font-size:12px;color:var(--ink2);background:transparent;border:0;border-radius:6px;padding:2px 4px;text-decoration:underline;cursor:pointer}
