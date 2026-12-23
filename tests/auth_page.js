@@ -244,6 +244,17 @@ const tests = {
     assert.match(words(), /平台出錯了。$/);
   },
 
+  async the_reason_stays_when_the_tool_still_fails_without_a_record() {
+    const failed = { ...tool("expired"), connected: false };
+    show(list(failed));
+    run(`linkAgain("mcp", 20)`);
+    last().answer({ error: "平台出錯了。" }, 502);
+    await settle();
+    last().answer(list(failed));
+    await settle();
+    assert.match(words(), /平台出錯了。$/);
+  },
+
   async the_reason_goes_away_when_the_record_is_gone() {
     show(list(tool("ok")));
     run(`doRevoke("mcp", 20)`);

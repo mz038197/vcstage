@@ -273,8 +273,8 @@ async function loadAuth(){
   SET.auth = r.ok ? r.data : {error: r.data.error || "讀不到要授權的工具。"};
   const of = SET.revokeOf, l = of && authTool(of.kind, of.id);
   // The student solved it somewhere else: the authorization is gone, or the one that did not work now works.
-  const now = l && authStateOf(l);
-  if (l && (!l.connected || now === "none" || (of.state === "expired" && now === "ok"))) SET.revokeMsg = "";
+  const state = l && authStateOf(l);
+  if (l && state !== "expired" && (!l.connected || (of.state === "expired" && state === "ok"))) SET.revokeMsg = "";
   renderSettings();
 }
 
