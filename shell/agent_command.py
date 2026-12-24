@@ -12,15 +12,17 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from . import agent_files, agent_link, agent_make, agent_names, space_agents
+from . import agent_files, agent_first_tools, agent_link, agent_make, agent_names, space_agents
+from .agent_compare import is_sent
 from .agent_files import ALL_TOOLS, file_name_problem
-from .agent_work import CHOOSE_FIRST, Desk, Plan, Stop, no_such_file, stops
+from .agent_work import CHOOSE_FIRST, MESSAGES, Desk, Plan, Stop, no_such_file, stops
 from .mitac import MitacClient
 from .project_agents import ProjectAgents, plan_of
 
 REQUEST_SECONDS = 600
 MOST_LISTED = 100
 NOT_MADE = "模擬模式，沒有真的建立。"
+TOOLS_STAY = "「工具」那一行改了，但是沒有送出：它只在第一次接上工具時用。要換工具，請學生在「連線設定」點這個 agent 的名字，在視窗裡勾。"
 # These need the student. All other codes are an error, and no window helps.
 CHOOSE = {"waiting", "name_used", "old_agent_gone", "no_space", *CHOOSE_FIRST}
 WHY = {
@@ -112,15 +114,24 @@ def asks_all_tools(desk: Desk, plan: Plan) -> bool:
     if plan.window == "continue" and any(work.get("agent_asked") for work in known):
         return False   # it goes on with the settings from before
     if plan.kind != "make":   # the 建立記錄 of a new agent is of another one, maybe of another person
-        known.append(agent_files.record_to_use(desk.place, agents, plan.file, agent_files.read_record(desk.root, plan.file)))
+        record = agent_files.record_to_use(desk.place, agents, plan.file, agent_files.read_record(desk.root, plan.file))
+        if record and agent_first_tools.are_connected(record):
+            return False   # this press sends no tools
+        known.append(record)
     return ALL_TOOLS not in [one["sent"]["tools"] for one in known if one and "sent" in one]
 
 
 def is_changed(desk: Desk, file: str) -> bool:
     """Is the file newer than what the platform got? After 繼續 and 修好它."""
     found, record = agent_files.read_all(desk.root).get(file), agent_files.read_record(desk.root, file)
-    return bool(found and found.settings and record) and any(
-        record["sent"][key] != value for key, value in vars(found.settings).items())
+    return bool(found and found.settings and record) and not is_sent(found.settings, record)
+
+
+def tools_stay(desk: Desk, file: str) -> bool:
+    """Does the file have another line 工具 than the first tools that were connected? No command sends it."""
+    found, record = agent_files.read_all(desk.root).get(file), agent_files.read_record(desk.root, file)
+    return bool(found and found.settings and record) and agent_first_tools.are_connected(record) \
+        and found.settings.tools != record["sent"]["tools"]
 
 
 # --- the requests for a window (section 5.3)
@@ -282,6 +293,8 @@ class Commands:
             result = {**second, "notes": list(dict.fromkeys([*notes, *second["notes"]]))}
         if not result["ok"]:
             return self._ended(result, window)
+        if self._agents.look(lambda desk: {"stay": tools_stay(desk, file)}).get("stay"):
+            result = {**result, "notes": [*result["notes"], TOOLS_STAY]}
         return done(what, step, result)
 
     def _send_once(self, file: str) -> tuple[str, Step | None, dict]:
@@ -312,7 +325,7 @@ class Commands:
         if not result["ok"]:
             asked = result.get("window")   # of agent_link.MustAsk
             return self._ended({**result, "why": asked and ("name_used" if asked.get("want") else "not_ready")}, asked or window)
-        return answer_of(result, "connected", f"「{result['name']}」接上了，網頁可以找它了。它是別的地方做的，這裡只能用，不能改。")
+        return answer_of(result, "connected", f"「{result['name']}」接上了，網頁可以找它了。{MESSAGES['not_yours']}")
 
     def _delete(self, given: dict) -> dict:
         """Only the window. The plan says before that why VCStage could not delete it."""

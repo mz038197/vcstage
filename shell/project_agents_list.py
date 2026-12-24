@@ -12,8 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import agent_files, my_tools_elsewhere
-from .agent_compare import last_sent, same_settings, was_changed
+from . import agent_files, agent_first_tools, agent_state, my_tools_elsewhere
+from .agent_compare import is_sent, last_sent, was_changed
 from .agent_files import AgentFile, BrokenRecord, Place, Settings
 from .agent_tools import TOOLS_UNCLEAR, find_tools
 from .agents_order import ordered
@@ -50,7 +50,7 @@ CONNECTED_STATES = {
     "not_ready": ("現在不能聊天", "要先準備好才能聊天。"),
     "other_agent": ("名字不一樣", ""),   # the text has the name on the platform
     "unknown": ("無法確認", "現在連不到平台。"),
-    "ready": ("", "別的地方做的，只能用。要改請到 Agent Builder。"),
+    "ready": ("", "別的地方做的。它的個性請到 Agent Builder 改。"),
 }
 # state: the buttons of a row, as (text, the "do" of the window). "send" is the main button of a row.
 # A state that is not here has no button that changes the agent. Only an agent with a 建立記錄 has 修改 and 刪除.
@@ -117,11 +117,18 @@ class Row:
     unnamed_pages: tuple[Page, ...] = ()   # they write no name, and it is the default
     maybe_pages: tuple[Page, ...] = ()     # they do not say their agent, but have its name as a text
     unloaded_files: tuple[str, ...] = ()   # they write its name, and no page loads them
+    answered: bool = False     # the platform answered, also about this agent. Without it there is no Agent 狀態
+    on_platform: dict | None = None   # the whole agent, when this account could read it
+    provider_gone: bool = False       # it uses a provider that is not in the Space any more, so it cannot chat
+    in_space: bool = False     # it is only an agent of the Space: the project has no name and no file for it
     rename: dict | None = None             # {text, say}: pages still write another name of it (page_agents.to_change)
 
     @property
-    def used(self) -> bool:
-        return bool(self.pages or self.unnamed_pages or self.maybe_pages or self.unloaded_files)
+    def place(self) -> int | None:
+        """The number of its agent in this Space, or None when it has none there. The list has this order (agents_order)."""
+        if self.states & {"gone", "other_space"} or self.agent_deleted or self.file is not None and "other_agent" in self.states:
+            return None
+        return self.agent_id if self.agent_id is not None else (self.work or {}).get("agent_id")   # it is only half made
 
     def allows(self, code: str, do: str) -> bool:
         """Not each row of the state has the button."""
@@ -136,10 +143,11 @@ class Row:
         buttons = [{"text": text, "do": do} for text, do in BUTTONS.get(code, []) if self.allows(code, do)] if self.file is not None \
             else [{"text": text, "do": do, "want": want} for text, do, want in CONNECTED_BUTTONS.get(code, [])]
         return {"file": self.file, "name": self.name, "purpose": self.purpose, "agent_id": self.agent_id,
-                "app_id": self.app_id, "state": code, "label": label, "text": text or self.text, "notes": self.notes, "details": self.details,
+                "app_id": self.app_id, "state": code, "agent_state": agent_state.of(code, self.answered, not self.provider_gone),
+                "label": label, "text": text or self.text, "notes": self.notes, "details": self.details,
                 "can_chat": self.reachable and self.app_id is not None and not self.states & CANNOT_CHAT,
                 "other_project": self.other_project, "platform_name": self.platform_name,
-                "listed": self.listed, "used": self.used, "pages": as_json(self.pages),
+                "listed": self.listed, "in_space": self.in_space, "place": self.place, "pages": as_json(self.pages),
                 "unnamed_pages": as_json(self.unnamed_pages), "maybe_pages": as_json(self.maybe_pages),
                 "unloaded_files": list(self.unloaded_files), "rename": self.rename,
                 "buttons": [] if CANNOT_CHANGE in self.notes else buttons,
@@ -187,6 +195,7 @@ def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dic
     known = entry or sent or (vars(settings) if settings else None) or (work or {}).get("sent") or {}
     row = Row(str(known.get("name") or file), str(known.get("purpose") or ""), file, record=good, settings=settings,
               listed=entry is not None, other_names=tuple((entry or {}).get("other_names", [])))
+    row.work = work
     row.agent_deleted = bool(work) and work.get("agent_deleted") is True
     if entry or good:
         numbers = entry or agent_files.list_entry(good)
@@ -194,11 +203,12 @@ def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dic
         row.reachable = bool(entry or agents and good["space_id"] == agents["space_id"])
     if good:
         row.platform_name = good["platform_name"]
-        row.copy, row.work = agent_files.copy_of(place, file, good), work
-        if good["tools_waiting"]:
+        row.copy = agent_files.copy_of(place, file, good)
+        first_tools = agent_first_tools.state(good)
+        if first_tools == agent_first_tools.WAITING:
             row.states.add("tools_waiting")
             row.notes.append(NO_TOOLS)
-        elif good["mcp_id"] is None:
+        elif first_tools == agent_first_tools.UNCLEAR:
             row.notes.append(TOOLS_UNCLEAR)
     if agent and agent.problem:
         row.text = f"{file}.md：{agent.problem}"
@@ -213,7 +223,7 @@ def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dic
         "broken": bool(agent and agent.problem),
         "other_space": bool(good and agents) and good["space_id"] != agents["space_id"],
         "not_sent": record is None,
-        "changed": bool(good and settings) and not same_settings(vars(settings), good["sent"]),
+        "changed": bool(good and settings) and not is_sent(settings, good),
         "not_listed": entry is None,
         "latest": True,
     }.items() if fits}
@@ -292,9 +302,51 @@ def with_platform(client, place: Place, agents: dict, why_missing: Callable[[obj
     why_missing(client, space, app): no_access | not_found | unknown, for an App that is not in the App list.
     my_tools: the names of the 我的工具 of this project that work, or None when nobody knows."""
     rows, space = with_pages(read_rows(place, agents), agents, found), agents["space_id"]
+    note, details = ask_platform(client, space, rows, why_missing, my_tools)
+    gone = without_provider(client, space, [row.on_platform for row in rows if row.on_platform])
+    for row in rows:
+        row.provider_gone = row.on_platform is not None and row.on_platform["id"] in gone
+    return {"agents": ordered([row.shown() for row in rows]), "note": note, "details": details, "no_answer": note == NO_ANSWER}
+
+
+def without_provider(client, space: int, agents: list[dict]) -> set[int]:
+    """The numbers of these agents whose provider is not in the Space any more. Without an own provider in them, it asks
+    nothing. It does not look at the models: that is a slow question for each provider. The window does (agent_model.gone)."""
+    used = {agent["id"]: agent["provider_id"] for agent in agents if type(agent.get("provider_id")) is int}
+    if not used:
+        return set()
+    try:
+        known = {one["id"] for one in client.list_providers(space)}
+    except AuthError:
+        raise
+    except MitacError:   # nobody knows it
+        return set()
+
+    def is_lost(number: int) -> bool:   # the list can be only a part
+        try:
+            client.read_provider(space, number)
+        except AuthError:
+            raise
+        except NotFoundError:   # only this answer says it
+            return True
+        except MitacError:
+            pass
+        return False
+
+    lost = {number for number in set(used.values()) - known if is_lost(number)}
+    return {agent for agent, number in used.items() if number in lost}
+
+
+def ask_platform(client, space: int, rows: list[Row], why_missing: Callable[[object, int, int], str],
+                 my_tools: list[str] | None, must_ask: bool = False) -> tuple[str | None, dict | None]:
+    """Add what the platform says to these rows. It gives the note above the list and its details.
+
+    must_ask: also when no row is on the platform, to know if it answers now."""
     here = [row for row in rows if row.reachable and row.app_id is not None]
     note = details = None
-    if here:
+    for row in rows:
+        row.answered = True   # until no_answer()
+    if here or must_ask:
         try:
             apps = {app["id"]: app for app in client.list_apps(space)}
         except AuthError:
@@ -307,6 +359,8 @@ def with_platform(client, place: Place, agents: dict, why_missing: Callable[[obj
             note, details = NO_ANSWER, error.details
             for row in here:
                 no_answer(row, None)
+            for row in rows:
+                row.answered = False
         else:
             with ThreadPoolExecutor(max_workers=8) as pool:
                 list(pool.map(lambda row: look(client, space, row, apps, why_missing, my_tools), here))
@@ -316,7 +370,7 @@ def with_platform(client, place: Place, agents: dict, why_missing: Callable[[obj
                 for row in [row for row in waiting if row.record["sent"]["tools"] == choice]:
                     row.details = row.details or tools_details
                     row.notes[row.notes.index(NO_TOOLS)] = reason
-    return {"agents": ordered([row.shown() for row in rows]), "note": note, "details": details, "no_answer": note == NO_ANSWER}
+    return note, details
 
 
 def problem_on_platform(client, place: Place, agents: dict, name: str, known: str) -> str | None:
@@ -375,21 +429,23 @@ def look(client, space: int, row: Row, apps: dict[int, dict], why_missing, my_to
         no_answer(row)
         row.details = error.details
     else:
+        row.on_platform = agent
         look_elsewhere(row, agent, my_tools)
         if row.platform_name and agent.get("name") != row.platform_name:
             has_other_name(row, agent)
         elif row.record:
             record = last_sent(row.record, row.copy, agent)
-            if was_changed(agent, record, row.settings, row.work):
+            if was_changed(agent, record, row.settings):
                 row.states.add("platform_changed")
             if row.settings:   # git can put back an old 建立記錄, so the files alone do not say it
                 row.states.discard("changed")
-                if not same_settings(vars(row.settings), record["sent"]):
+                if not is_sent(row.settings, record):
                     row.states.add("changed")
 
 
 def no_answer(row: Row, note: str | None = NO_ANSWER) -> None:
     """The platform did not answer. An agent of this project shows the state of its file, with a note."""
+    row.answered = False
     if row.file is None:
         row.states.add("unknown")
     elif note:
@@ -411,9 +467,12 @@ def look_at_unnamed(client, space: int, row: Row, app: dict, my_tools: list[str]
         agent = client.parent_agent(space, app["id"])
     except AuthError:
         raise
-    except MitacError:
+    except (ForbiddenError, NotFoundError):
         return
-    row.agent_id = agent["id"]
+    except MitacError:
+        row.answered = False
+        return
+    row.agent_id, row.on_platform = agent["id"], agent
     look_elsewhere(row, agent, my_tools)
 
 

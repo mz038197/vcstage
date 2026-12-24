@@ -5,7 +5,8 @@ import json
 import pytest
 from window_project import FIELDS, folder, platform, project, row  # noqa: F401 (fixtures)
 
-from shell import agent_files, agent_tools, server
+from shell import agent_files, agent_first_tools, agent_tools, server
+from shell.agent_make import ALL_TOOLS_WARNING
 from shell.agent_tools import merge
 
 MY, ALL = "我的工具", "vans-mcp 全部"
@@ -306,57 +307,6 @@ def test_all_tools_without_their_list_makes_nothing(project, platform, vans_mcp,
     assert project.files() == before and platform.sent == []
 
 
-@pytest.mark.parametrize("failures, code", [(NOT_AUTHORIZED, "need_auth"), (DOWN, "tools_unreachable")])
-def test_a_change_to_all_tools_without_their_list_sends_nothing(connected, project, platform, failures, code):
-    plan, before = project.plan("edit", connected.file), project.files()
-    platform.failures.update(failures)
-    result = project.answer(plan, "save", fields={**FIELDS, "personality": "新的", "tools": ALL})
-    assert result["code"] == code and "saved" not in result
-    assert project.files() == before and connected.sent() == []
-    platform.failures.clear()
-    assert project.answer(plan, "save", fields={**FIELDS, "personality": "新的", "tools": ALL})["ok"]
-    assert connected.sent() == [{"instruction": "新的"}, {"tools": {"mcps": [vans(*EVERY)]}}]
-
-
-def test_from_all_back_to_my_tools_takes_out_only_what_vcstage_added(connected):
-    connected.tools = {"mcps": [vans(*MINE, "calendar"), {"mcp_id": 9}]}   # the student added calendar
-    assert connected.save(tools=ALL)["notes"] == []
-    assert connected.record() == (3, [*MINE, "send_email"], True, False)
-    assert connected.save(tools=MY)["notes"] == []
-    assert connected.tools == {"mcps": [vans(*MINE, "calendar"), {"mcp_id": 9}]}
-    assert connected.record() == (3, MINE, True, False)
-    assert all("tools" in body and len(body) == 1 for body in connected.sent())
-
-
-def test_tools_that_the_platform_does_not_take_out_stay_in_the_record(with_all, platform):
-    platform.store = lambda item: {}
-    result = with_all.save(tools=MY)
-    assert result["ok"] and "平台沒有拿掉這些工具：calendar、send_email。" in result["notes"][0]
-    assert with_all.record() == (3, EVERY, True, False)
-
-
-def test_all_tools_that_break_the_agent_give_my_tools_back(connected, platform):
-    unhealthy(platform, lambda tools: "calendar" in tools)
-    assert connected.save(tools=ALL)["notes"] == [agent_tools.TOOLS_PUT_BACK]
-    assert connected.tools == {"mcps": [vans(*MINE)]}
-    assert connected.record() == (3, MINE, True, True)
-
-
-def test_another_choice_after_an_interruption(connected, platform):
-    """The first PUT arrived, and nobody could read it. Then the student takes 我的工具 again."""
-    def refuse(method, _path, _body):
-        if method == "PUT":
-            platform.failures["GET", f"/agents/{connected.number}"] = (500, {})
-    platform.refuse = refuse
-    assert connected.save(tools=ALL)["code"] == "not_sure"
-    platform.failures.clear()
-    platform.refuse = lambda *_: None
-    assert row(check=False)["state"] == "half_updated"
-    assert connected.again()["ok"]
-    assert connected.record() == (3, EVERY, True, False)
-    assert connected.save(tools=MY)["ok"] and connected.tools == {"mcps": [vans(*MINE)]}
-
-
 def test_an_update_without_a_change_of_the_tools_does_not_send_them(connected):
     assert connected.save(personality="新的")["ok"]
     assert connected.sent() == [{"instruction": "新的"}]
@@ -371,6 +321,179 @@ def test_an_update_of_a_waiting_agent_sends_its_text_also_without_the_tools(wait
     assert waiting.tools == {"mcps": [vans(*MINE)]}
 
 
+# --- after the first tools, the platform holds the tools (ADR 0013)
+
+
+def write(agent, **changes):
+    """The Coding Agent changes the file."""
+    settings = agent_files.Settings(**{**FIELDS, **changes})
+    agent_files.settings_path(agent.project.root, agent.file).write_text(agent_files.as_text(settings), encoding="utf-8")
+
+
+def file_of(agent):
+    return agent_files.read_one(agent_files.settings_path(agent.project.root, agent.file)).settings
+
+
+def old_record(agent, **changes):
+    """The 建立記錄 of an older VCStage, in the project and on this computer."""
+    record = {**agent_files.read_record(agent.project.root, agent.file), **changes}
+    record.pop("first_tools", None)
+    path = agent_files.record_path(agent.project.root, agent.file)
+    path.write_text(json.dumps(record), encoding="utf-8")
+    agent_files.put_made(server.this_place(), agent.file, record)
+
+
+@pytest.mark.parametrize("tools", [
+    {"mcps": [vans("use_my_tool")]}, {"mcps": [vans(*EVERY), {"mcp_id": 9, "tool_filter": ["weather"]}]}, {"mcps": []},
+    {"mcps": [{"mcp_id": 3}]}, None], ids=["fewer", "more", "none", "unclear", "null"])
+def test_other_tools_on_the_platform_are_no_difference_and_stay(connected, project, tools):
+    connected.tools = tools
+    assert (row()["state"], row()["notes"]) == ("latest", [])
+    assert project.plan("send", connected.file)["window"] == "equal"
+    write(connected, personality="新的")
+    assert row()["state"] == "changed"
+    plan = project.plan("send", connected.file)
+    assert plan["window"] == "review" and "tools" not in {**plan["fields"], **plan["before"]}
+    assert project.answer(plan, "send", fields={"tools": ALL})["ok"]
+    assert connected.save(personality="更新的")["ok"]
+    assert connected.sent() == [{"instruction": "新的"}, {"instruction": "更新的"}]
+    assert connected.tools == tools and file_of(connected).tools == MY
+
+
+def test_a_new_line_of_the_tools_is_not_a_change_after_the_first_tools(connected, project):
+    write(connected, tools=ALL)
+    assert row(check=False)["state"] == row()["state"] == "latest"
+    assert project.plan("edit", connected.file)["unsent"] is False
+    assert project.answer(project.plan("send", connected.file), "go_on")["unchanged"]
+    assert connected.sent() == [] and connected.record("sent")[0]["tools"] == MY
+
+
+def test_the_window_of_the_change_has_no_tools_and_keeps_the_line_of_the_file(connected, project):
+    write(connected, tools=ALL)
+    plan = project.plan("edit", connected.file)
+    assert set(plan["fields"]) == {"name", "purpose", "personality"} and plan["notes"] == []
+    assert project.answer(plan, "save", fields={**plan["fields"], "personality": "新的"})["ok"]
+    assert (file_of(connected).tools, file_of(connected).personality) == (ALL, "新的")
+    assert connected.sent() == [{"instruction": "新的"}] and row()["state"] == "latest"
+
+
+def test_a_line_of_the_tools_that_changes_while_the_student_types_is_kept(connected, project):
+    plan = project.plan("edit", connected.file)
+    write(connected, tools=ALL)
+    assert project.answer(plan, "save", fields={**plan["fields"], "personality": "新的"})["ok"]
+    assert (file_of(connected).tools, file_of(connected).personality) == (ALL, "新的")
+
+
+def test_the_first_tools_are_the_ones_of_the_file_while_they_wait(waiting, project):
+    write(waiting, tools=ALL)
+    assert row()["state"] == "tools_waiting"
+    plan = project.plan("edit", waiting.file)
+    assert (plan["notes"], plan["unsent"]) == ([ALL_TOOLS_WARNING], True)
+    assert project.answer(plan, "save", fields=plan["fields"])["notes"] == []
+    assert waiting.tools == {"mcps": [vans(*EVERY)]} and waiting.record("sent")[0]["tools"] == ALL
+    assert row()["state"] == "latest"
+
+
+def test_another_line_after_an_interruption_takes_out_what_vcstage_added(waiting, project, platform):
+    """The first PUT arrived, and nobody could read it. Then the file says 我的工具 again."""
+    waiting.tools = {"mcps": [vans("calendar")]}   # of the student
+    write(waiting, tools=ALL)
+
+    def refuse(method, _path, _body):
+        if method == "PUT":
+            platform.failures["GET", f"/agents/{waiting.number}"] = (500, {})
+    platform.refuse = refuse
+    assert waiting.save()["code"] == "not_sure"
+    platform.failures.clear()
+    platform.refuse = lambda *_: None
+    write(waiting, tools=MY)
+    assert waiting.save()["ok"] and row()["state"] == "latest"
+    assert waiting.tools == {"mcps": [vans("calendar", *MINE)]}
+
+
+def test_a_preview_can_choose_the_first_tools_while_they_wait(waiting, project):
+    write(waiting, personality="新的")
+    plan = project.plan("send", waiting.file)
+    assert (plan["window"], plan["fields"]["tools"]) == ("review", MY)
+    assert project.answer(plan, "send", fields={"tools": ALL})["ok"]
+    assert waiting.tools == {"mcps": [vans(*EVERY)]} and file_of(waiting).tools == ALL
+
+
+def test_an_unclear_vans_mcp_ends_it_also_when_it_gets_clear_later(waiting, project):
+    waiting.tools = {"mcps": [{"mcp_id": 3}]}
+    assert waiting.connect()["notes"] == [agent_tools.TOOLS_UNCLEAR]
+    assert (row()["state"], row()["notes"]) == ("latest", [agent_tools.TOOLS_UNCLEAR])
+    waiting.tools = {"mcps": [vans("calendar")]}
+    assert waiting.save(personality="新的")["ok"]
+    assert waiting.sent() == [{"instruction": "新的"}]
+
+
+def test_a_part_of_the_first_tools_still_waits(waiting, platform):
+    platform.store = lambda item: {"tools": {"mcps": [vans("use_my_tool")]}}
+    assert waiting.connect()["tools_waiting"] and waiting.record() == (3, ["use_my_tool"], True, True)
+    platform.store = lambda item: item
+    assert row()["state"] == "tools_waiting" and waiting.connect()["notes"] == []
+    assert waiting.tools == {"mcps": [vans("use_my_tool", "list_my_tools")]}
+
+
+@pytest.mark.parametrize("record, state", [
+    ({}, "connected"),
+    ({"mcp_id": None, "tool_names": [], "made_mcp_entry": False}, "unclear"),
+    ({"tools_waiting": True}, "connected"),   # another choice did not work, and the agent kept the tools from before
+    ({"mcp_id": None, "tool_names": [], "made_mcp_entry": False, "tools_waiting": True}, "waiting")])
+def test_the_record_of_an_older_vcstage(connected, project, record, state):
+    old_record(connected, **record)
+    connected.tools = {"mcps": []}
+    assert agent_first_tools.state(agent_files.read_record(project.root, connected.file)) == state
+    assert row()["state"] == ("tools_waiting" if state == "waiting" else "latest")
+    assert connected.save(personality="新的")["ok"]
+    assert connected.tools == {"mcps": [vans(*MINE)] if state == "waiting" else []}
+    assert row()["state"] == "latest"
+
+
+def test_an_older_vcstage_connected_the_tools_of_a_new_record():
+    record = {"mcp_id": 3, "tool_names": MINE, "tools_waiting": False, "first_tools": "waiting"}
+    assert agent_first_tools.state(record) == "connected"
+
+
+def test_git_cannot_bring_the_first_tools_back(waiting, project):
+    path = agent_files.record_path(project.root, waiting.file)
+    old = path.read_bytes()
+    assert waiting.connect()["ok"]
+    waiting.tools = {"mcps": []}   # the student took them away
+    path.write_bytes(old)
+    assert row(check=False)["state"] == row()["state"] == "latest"
+    assert waiting.save(personality="新的")["ok"] and waiting.tools == {"mcps": []}
+
+
+def test_other_tools_that_the_student_saved_end_it(waiting, project, platform):
+    plan = project.plan("send", waiting.file)
+    waiting.tools = {"mcps": [vans("calendar")]}
+    agent_files.end_first_tools(server.this_place(), 2, waiting.number)
+    assert (row()["state"], row()["notes"]) == ("latest", [])
+    assert project.answer(plan, "go_on")["code"] == "plan_old"   # a window that was still open
+    assert waiting.save(personality="新的")["ok"]
+    assert waiting.sent() == [{"instruction": "新的"}] and waiting.tools == {"mcps": [vans("calendar")]}
+
+
+def test_the_end_forgets_a_half_done_connection(waiting, platform):
+    def refuse(method, _path, _body):
+        if method == "PUT":
+            platform.failures["GET", f"/agents/{waiting.number}"] = (500, {})
+    platform.refuse = refuse
+    assert waiting.connect()["code"] == "not_sure" and work()
+    platform.failures.clear()
+    agent_files.end_first_tools(server.this_place(), 2, waiting.number)
+    assert work() == [] and row(check=False)["state"] == "latest"
+
+
+def test_an_agent_without_a_record_gets_none(waiting, project):
+    before = project.files()
+    agent_files.end_first_tools(server.this_place(), 2, 999)
+    agent_files.end_first_tools(server.this_place(), 7, waiting.number)   # the same number in another Space
+    assert project.files() == before
+
+
 # --- what the student sees
 
 
@@ -378,8 +501,6 @@ def test_the_confirmation_of_the_student_stays_and_the_window_says_what_it_means
     assert project.plan("edit", connected.file)["notes"] == []
     connected.tools = {"mcps": [vans(*MINE, require_confirmation=True)]}
     assert project.plan("edit", connected.file)["notes"] == [agent_tools.NEEDS_CONFIRMATION]
-    assert connected.save(tools=ALL)["notes"] == [agent_tools.NEEDS_CONFIRMATION]
-    assert connected.tools == {"mcps": [vans(*EVERY, require_confirmation=True)]}
 
 
 def test_the_form_has_the_name_of_the_first_tool_of_the_project(project):

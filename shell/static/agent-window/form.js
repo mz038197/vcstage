@@ -2,11 +2,12 @@
 
 // start: the fields of the Agent 設定, or {} for a new agent. typed: {fields, space_id}, the words before F5.
 // myTool: the name of one tool of this project for the text, or null.
-// spaces is empty when the project already has a Space.
+// spaces is empty when the project already has a Space. withTools: false for 修改, because the platform holds the tools.
 const MY_TOOLS = "我的工具", ALL_TOOLS = "vans-mcp 全部";
 const TEXTS = ["name", "purpose", "personality"];
+// 修改 has no tools: then only the texts count.
 const sameFields = (one, other) =>
-  [...TEXTS, "tools"].every(key => (one[key] || "").trim() === (other[key] || "").trim());
+  [...TEXTS, ...("tools" in one && "tools" in other ? ["tools"] : [])].every(key => (one[key] || "").trim() === (other[key] || "").trim());
 
 // The choice of a Space.
 function spaceSelect(spaces, chosen){
@@ -37,8 +38,8 @@ function toolsField({chosen, myTool, onChoose}){
     el("div", {"aria-live": "polite"}, careful));
 }
 
-function makeForm({spaces = [], start = {}, typed = {}, myTool = null, onType}){
-  const boxes = {}, notes = {}, begin = {tools: MY_TOOLS, ...start}, words = {...begin, ...typed.fields};
+function makeForm({spaces = [], start = {}, typed = {}, myTool = null, withTools = true, onType}){
+  const boxes = {}, notes = {}, begin = {...(withTools ? {tools: MY_TOOLS} : {}), ...start}, words = {...begin, ...typed.fields};
 
   function field(key, label, box){
     box.id = key;
@@ -65,21 +66,20 @@ function makeForm({spaces = [], start = {}, typed = {}, myTool = null, onType}){
   const personality = el("textarea", {rows: 4,
     placeholder: "例：你是一位海盜，開了一間小點心店。說話要像海盜，但是要有禮貌。"});
   purpose.onkeydown = event => { if (event.key === "Enter" && !event.isComposing) event.preventDefault(); };   // one line
-  notes.tools = el("p", {class: "wrong", "aria-live": "polite"});
+  if (withTools) notes.tools = el("p", {class: "wrong", "aria-live": "polite"});
   const aboutName = el("div", {class: "about-name", "aria-live": "polite", hidden: ""});
   let aboutNow = "";
   const element = el("div", {class: "form"}, ...spaceField(), ...field("name", "名字", name), aboutName,
     ...field("purpose", "用途", purpose), ...field("personality", "個性", personality),
-    toolsField({chosen: words.tools, myTool, onChoose: value => {
+    ...(withTools ? [toolsField({chosen: words.tools, myTool, onChoose: value => {
       words.tools = value;
       problem("tools", "");
       onType();
-    }}),
-    notes.tools);
+    }}), notes.tools] : []));
   for (const key of TEXTS) boxes[key].value = words[key] || "";
   name.addEventListener("input", () => problem("name", name.value.trim() ? "" : "還沒有寫名字。"));
   const fields = () => ({name: name.value, purpose: purpose.value.replace(/\s*\n\s*/g, " "),   // a paste can have more lines
-                         personality: personality.value, tools: words.tools});
+                         personality: personality.value, ...(withTools ? {tools: words.tools} : {})});
 
   return {
     element,

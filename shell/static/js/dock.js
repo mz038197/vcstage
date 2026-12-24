@@ -119,8 +119,8 @@ function renderWhoBar(){
     ${now && now.state === "replaced" ? `<p>專案的「${esc(now.name)}」換成新的了。
       <button class="sessbtn" onclick="talkTo(PARTNER.partner.new)" ${busy() ? "disabled" : ""}>和新的聊</button></p>` : ""}
     <div class="whomenu" id="whomenu" role="menu" aria-labelledby="who-lab" ${MENU_OPEN ? "" : "hidden"}>${PARTNER.agents.map(item).join("")
-      }<button type="button" role="menuitem" class="more" tabindex="-1" onclick="toggleWhoMenu(false, false); openSpaceAgents()"
-        ><i></i><span>Space 裡其他的…</span></button></div>`;
+      }<button type="button" role="menuitem" class="more" tabindex="-1" onclick="toggleWhoMenu(false, false); openAgentList()"
+        ><i></i><span>看全部的 agent…</span></button></div>`;
   if (WHO_HTML === html) return;   // no change: keep the focus
   const at = MENU_OPEN ? [...el.querySelectorAll("#whomenu button")].indexOf(document.activeElement) : -1;
   keepFocus(el, () => { el.innerHTML = WHO_HTML = html; });
@@ -158,7 +158,7 @@ function showPartnerNote(text){
 }
 
 // Change the 聊天對象 and show its newest Session. agent: {app_id, name}, or {app_id, agent_id, name, in_space: true}
-// for one of 「Space 裡其他的」. The text in the message box stays.
+// for one that the project does not have. The text in the message box stays.
 // It changes no page and nothing in agents.json. sayWhyNot(text, code): when nobody took over. Gives true when the chat talks to this agent now.
 async function talkTo(agent, sayWhyNot = showPartnerNote){
   if (busy()) return false;
@@ -180,7 +180,7 @@ async function talkTo(agent, sayWhyNot = showPartnerNote){
 function otherAgents(){
   const picks = PARTNER.agents.map((agent, i) => isPartner(agent) || cannotChat(agent) ? "" :
     `<button type="button" onclick="talkTo(PARTNER.agents[${i}])"><b>${esc(agent.name)}</b>${numberOf(agent)}</button>`).join("");
-  return `<div class="talkto">${picks}<button type="button" onclick="openSpaceAgents()">Space 裡其他的…</button></div>`;
+  return `<div class="talkto">${picks}<button type="button" onclick="openAgentList()">看全部的 agent…</button></div>`;
 }
 
 // The agents changed, and maybe the one that was gone is there again, for example after 重新建立. Then the next
@@ -226,12 +226,12 @@ function openSettings(){
   placePageHint();
   setDockClosed(false);
   syncConn();
-  SET.spaceFind = ""; SET.spaceSaid = null; SET.move = null; SET.selMsg = ""; SET.selDetails = null;
-  startLists();
-  refreshSettings(true);
+  SET.find = ""; SET.talkAsks = null; SET.move = null; SET.selMsg = ""; SET.selDetails = null;
+  startList();
+  return refreshSettings(true);
 }
 function closeSettings(){
-  SETTINGS_OPEN = GO_TO_SPACE = false;
+  SETTINGS_OPEN = GO_TO_LIST = false;
   document.body.classList.remove("settings-open");
   placePageHint();
   syncConn();

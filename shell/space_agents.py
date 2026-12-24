@@ -1,9 +1,9 @@
-"""Space 裡其他的: the agents of the Space that this project does not use (docs/design/make-agent.md, 11.2.2).
+"""The agents of the Space: what the platform says about them, and the one list of step 2 with all of them (docs/adr/0013).
 
-The student can only use them. This module only reads the platform, and it knows nothing about HTTP entries or .env.
+This module only reads the platform, and it knows nothing about HTTP entries or .env.
 
 Memory keeps the answers of one login and one Space. KeptReads looks like the client and asks each question one
-time, so the two lists of step 2 share their answers. read_space() reads the Space, others() makes the rows, and
+time, so the project and the Space share their answers. read_space() reads the Space, one_list() makes the rows, and
 find_person() asks the platform again before the chat goes to one of them.
 """
 
@@ -15,10 +15,11 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from . import agent_state, agents_order
 from .agent_files import CONTROL
 from .mitac import AuthError, ForbiddenError, MitacError, NotFoundError
 from .my_tools_elsewhere import is_made_by_vcstage
-from .project_agents_list import parent_of
+from .project_agents_list import SPACE_CLOSED, Row, parent_of
 
 KEEP_SECONDS = 60
 AT_ONCE = 8         # calls to the platform at the same time
@@ -28,9 +29,6 @@ NAME_CHARS, PURPOSE_CHARS = 40, 200
 CANNOT_READ = "現在讀不到。"
 ONLY_CHAT = "你的帳號只看得到可以聊天的 agent。"
 NOT_ALL = "還有沒讀到的。"
-NOT_READY = "還沒準備好。按「和它聊」時，會先問你。"
-PART = "是別的 agent 的一部分"
-TEMPLATE = "範本"
 
 
 # --- the answers of the platform
@@ -39,7 +37,7 @@ TEMPLATE = "範本"
 class KeptReads:
     """The client of one login, but each question goes to the platform one time, and at most AT_ONCE at a time."""
 
-    KEPT = {"list_apps", "list_all_agents", "get_agent", "parent_agent", "list_sessions"}
+    KEPT = {"list_apps", "list_all_agents", "get_agent", "parent_agent", "list_sessions", "list_providers", "read_provider"}
 
     def __init__(self, client):
         self._client, self.since = client, time.monotonic()
@@ -93,6 +91,7 @@ class Answer:
 
     space: Space | None
     failed: bool = False
+    closed: bool = False   # the platform did answer: this account cannot use the Space
     details: dict | None = None
 
 
@@ -108,7 +107,7 @@ class Memory:
             self._owner, self._work, self._reads, self._last = None, None, None, None
 
     def reads(self, client, space: int, work: object, opened: bool = False, again: bool = False) -> KeptReads:
-        """The answers to use now. again: 重新讀取. opened: the student opened the screen, so old answers do not count.
+        """The answers to use now. again: 再試一次. opened: the student opened the screen, so old answers do not count.
         work: the last result of VCStage's own work. A new one can have changed the platform."""
         with self._lock:
             if self._owner is None or self._owner[0] is not client or self._owner[1] != space:
@@ -150,18 +149,19 @@ def ask(memory: Memory, client: KeptReads, space: int) -> Answer:
     """Read the Space, and keep the answer. AuthError goes out."""
     before = memory.last_of(client)
     try:
-        answer = Answer(read_space(client, space))
+        answer = Answer(read_space(client, space, with_parts=False))
     except AuthError:
         raise
     except MitacError as error:
         is_closed = isinstance(error, (ForbiddenError, NotFoundError))   # the whole Space
-        answer = Answer(None if is_closed or before is None else before.space, True, error.details)
+        answer = Answer(None if is_closed or before is None else before.space, True, is_closed, error.details)
     memory.remember(client, answer)
     return answer
 
 
-def read_space(client, space: int) -> Space:
-    """All agents of the Space, and which of them can chat. AuthError and other errors go out."""
+def read_space(client, space: int, with_parts: bool = True) -> Space:
+    """All agents of the Space, and which of them can chat. AuthError and other errors go out.
+    with_parts: also which ones are a part of another agent. This needs one more question for each group."""
     try:
         agents, more = client.list_all_agents(space)
     except ForbiddenError:
@@ -172,7 +172,7 @@ def read_space(client, space: int) -> Space:
     else:   # of several Apps, the one with the lowest number
         chat = {app["parent_agent_id"]: app["id"] for app in sorted(apps, key=lambda app: app["id"], reverse=True)
                 if app.get("parent_agent_id") is not None}
-    return Space(agents, chat, parts_of(client, space, agents), more=more)
+    return Space(agents, chat, parts_of(client, space, agents) if with_parts else set(), more=more)
 
 
 def only_apps(apps: list[dict]) -> Space:
@@ -194,100 +194,113 @@ def parts_of(client, space: int, agents: list[dict]) -> set[int]:
             raise
         except MitacError:   # then its parts have no mark
             return set()
-        tools = whole.get("tools")
-        return numbers_in(whole.get("sub_agent")) | numbers_in(tools.get("agents") if isinstance(tools, dict) else None)
+        return set(parts_in(whole))
 
     with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
         return set().union(*pool.map(parts, groups))
 
 
-def numbers_in(value) -> set[int]:
+def is_llm(whole: dict) -> bool:
+    """Not an agent that consists of other agents. The platform can leave the type out."""
+    return (whole.get("type") or "llm") == "llm"
+
+
+def parts_in(whole: dict) -> list[int]:
+    """The numbers of the agents in this whole agent of the platform, in their order, each one time."""
+    tools = whole.get("tools")
+    return list(dict.fromkeys(numbers_in(whole.get("sub_agent"))
+                              + numbers_in(tools.get("agents") if isinstance(tools, dict) else None)))
+
+
+def numbers_in(value) -> list[int]:
     """The numbers of the agents in this field: one or a list, each one a number or an object."""
-    if isinstance(value, dict):
-        value = value.get("agent_id", value.get("id", value.get("agents")))
+    if isinstance(value, dict):   # an agent of the type custom has sub_agent_id
+        value = next((value[key] for key in ("sub_agent_id", "agent_id", "id", "agents") if key in value), None)
     if isinstance(value, list):
-        return set().union(*map(numbers_in, value))
-    return {value} if type(value) is int else set()
+        return [number for one in value for number in numbers_in(one)]
+    return [value] if type(value) is int else []
 
 
 # --- the rows
 
 
-def shown(answer: Answer, used: list[dict], work: list[dict]) -> tuple[dict, list[dict]]:
-    """The block 「Space 裡其他的」, {"agents", "notes", "failed", "details"}, and the rows that stay above it.
+def one_list(answer: Answer, listed: dict, work: list[dict], unhealthy: set[int] = frozenset()) -> dict:
+    """The list of step 2: the rows of the project (listed["agents"]) and the other agents of the Space, in their order.
 
-    used: the rows of 「這個專案在用」. work: the half-done work of this project."""
-    found, notes = answer.space, []
-    if answer.failed:
-        notes.append(CANNOT_READ + (f"這是 {found.at} 讀到的。" if found else ""))
-    rows, moved = others(found, used, work) if found else ([], [])
-    if found:
-        notes += [text for text, fits in ((ONLY_CHAT, found.limited), (NOT_ALL, found.more)) if fits]
-    block = {"agents": rows, "notes": notes, "failed": answer.failed, "details": answer.details}
-    return block, [row for row in used if row not in moved]
+    listed: what project_agents_list says. work: the half-done work of this project. unhealthy: the agents for which the
+    last health check said no. limits: why some agents are maybe not there. Without an answer no row has a light."""
+    found, no_answer = answer.space, listed.get("no_answer", False) or answer.failed and not answer.closed
+    rows, note = [*listed["agents"], *(others(found, listed["agents"], work) if found else [])], listed["note"]
+    for row in rows:
+        row["place"] = place_in(found, row)
+        if no_answer:
+            row["agent_state"] = None
+        elif row["agent_state"] and row["place"] in unhealthy:
+            row["agent_state"] = agent_state.FAILED
+    if no_answer:
+        note = CANNOT_READ + (f"這是 {found.at} 讀到的。" if answer.failed and found else "")
+    elif answer.closed:
+        note = SPACE_CLOSED
+    return {**listed, "agents": agents_order.ordered(rows), "note": note, "no_answer": no_answer,
+            "details": listed.get("details") or answer.details, "limits": limits_of(found) if found else []}
 
 
-def others(found: Space, used: list[dict], work: list[dict]) -> tuple[list[dict], list[dict]]:
-    """The rows, and the rows of used that moved here: connected agents that no page uses (section 10.2).
+def limits_of(found: Space) -> list[str]:
+    return [text for text, fits in ((ONLY_CHAT, found.limited), (NOT_ALL, found.more)) if fits]
 
-    First the moved ones, then who can chat, who cannot yet, the parts of other agents, and the 範本."""
+
+def place_in(found: Space | None, row: dict) -> int | None:
+    """row["place"], as the list of the Space knows it. A list that is not complete does not say that an agent is gone."""
+    if found is None:
+        return row["place"]
+    if row["place"] is None and row["agent_id"] is None:   # an old 名單 knows only the App
+        return agents_of_apps(found).get(row["app_id"])
+    is_complete = not found.limited and not found.more
+    return None if is_complete and row["place"] not in {agent["id"] for agent in found.agents} else row["place"]
+
+
+def agents_of_apps(found: Space) -> dict[int, int | None]:
+    """{App: its agent}, for the Apps that can chat."""
+    return {app["id"]: app.get("parent_agent_id") for app in found.agents} if found.limited \
+        else {app_id: agent_id for agent_id, app_id in found.chat.items() if app_id is not None}
+
+
+def others(found: Space, used: list[dict], work: list[dict]) -> list[dict]:
+    """A row for each agent of the Space that has none in used, the rows of the project."""
     used = [row for row in used if row["state"] != "other_agent" or row["file"] is None]   # that one is not ours
-    work = [item for item in work if item.get("kind") != "prepare"]   # that agent stays in its place
+    work = [item for item in work if item.get("kind") != "prepare"]   # it is not a row of the project
     names = {item.get("platform_name") for item in work} - {None}
-    working = {item.get("agent_id") for item in work} - {None}
-    rows, moved = [], []
+    taken = {item.get("agent_id") for item in work} | {row["agent_id"] for row in used}
+    apps, rows = {row["app_id"] for row in used}, []
     for agent in found.agents:
         if found.limited:
             agent_id, app_id, can_chat = agent.get("parent_agent_id"), agent["id"], True
         else:
             agent_id, app_id, can_chat = agent["id"], found.chat.get(agent["id"]), agent["id"] in found.chat
-        same = [row for row in used if agent_id is not None and row["agent_id"] == agent_id
-                or app_id is not None and row["app_id"] == app_id]
-        linked = same[0] if same and can_chat and all(may_move(row, agent, found.limited) for row in same) else None
-        if agent["name"] in names or agent_id in working or same and not linked:
+        if agent["name"] in names or agent_id is not None and agent_id in taken or app_id is not None and app_id in apps:
             continue
-        moved += same
         name, purpose = names_of(agent)
-        if linked:
-            name, purpose = linked["name"], linked["purpose"] or purpose
-        is_part, is_template = agent_id in found.parts, agent.get("template") is True
-        notes = [f"接上過，名字是「{'」、「'.join(row['name'] for row in same)}」", *linked["notes"]] if linked else []
-        notes += [text for text, fits in ((PART, is_part), (TEMPLATE, is_template),
-                                          (NOT_READY, not can_chat)) if fits]
-        row = {"agent_id": agent_id, "app_id": app_id, "name": name, "purpose": purpose, "notes": notes,
-               "can_chat": can_chat, "must_prepare": not can_chat,
-               "use_text": use_text(name, agent_id),
-               "linked": linked["name"] if linked else None}
-        group = 0 if linked else 4 if is_template else 3 if is_part else 1 if can_chat else 2
-        rows.append((group, row))
-    return [row for _group, row in sorted(rows, key=lambda pair: pair[0])], moved
+        row = Row(name, purpose, None, agent_id, app_id, states={"ready"} if can_chat else {"ready", "not_ready"},
+                  reachable=True, answered=True, in_space=True)
+        rows.append({**row.shown(), "can_chat": can_chat})   # also when nobody knows its App
+    return rows
 
 
-def choices(found: Space, used: list[dict], work: list[dict], name: str) -> dict[str, list[dict]]:
-    """The agents that can get this name of a page: {"project": [...], "others": [...]}, in the order of step 2.
+def choices(found: Space, used: list[dict], work: list[dict], name: str) -> list[dict]:
+    """The agents that can get this name of a page, in the order of the list of step 2.
 
-    used: the rows of 「這個專案在用」. The agent that has the name now is not a choice."""
-    others_rows, moved = others(found, used, work)
-    agent_of = {app["id"]: app.get("parent_agent_id") for app in found.agents} if found.limited \
-        else {app_id: agent_id for agent_id, app_id in found.chat.items()}
-    here = set(agent_of.values()) if found.limited else {agent["id"] for agent in found.agents}
-    project = []
-    for row in used:
-        number = row["agent_id"] if row["agent_id"] is not None else agent_of.get(row["app_id"])   # an old 名單
-        is_here = number in here if number is not None else row["app_id"] in agent_of
-        if row in moved or row["state"] in ("half", "other_space") or not is_here:
+    used: the rows of the project. The agent that has the name now is not a choice."""
+    apps, here = agents_of_apps(found), {agent["id"] for agent in found.agents}
+    here, can_chat = (set(apps.values()), set(apps.values())) if found.limited else (here, set(found.chat))
+    rows = []
+    for row in one_list(Answer(found), {"agents": used, "note": None}, work)["agents"]:
+        number = row["agent_id"] if row["agent_id"] is not None else row["place"]
+        is_here = number in here if number is not None else row["app_id"] in apps
+        if row["name"] == name and not row["in_space"] or row["state"] in ("half", "other_space") or not is_here:
             continue
-        project.append({"agent_id": number, "app_id": row["app_id"], "name": row["name"], "purpose": row["purpose"],
-                        "can_chat": found.limited or number in found.chat})
-    fields = ("agent_id", "app_id", "name", "purpose", "can_chat")
-    return {"project": [row for row in project if row["name"] != name],
-            "others": [{key: row[key] for key in fields} for row in others_rows if row["linked"] != name]}
-
-
-def may_move(row: dict, agent: dict, limited: bool) -> bool:
-    """A connected agent that no page uses, and that has no problem. The 名單 keeps it. A problem stays in sight above."""
-    is_same = limited or row["platform_name"] in (None, agent["name"])
-    return row["file"] is None and row["listed"] and not row["used"] and row["state"] == "ready" and is_same
+        rows.append({"agent_id": number, "app_id": row["app_id"], "name": row["name"], "purpose": row["purpose"],
+                     "can_chat": found.limited or number in can_chat})
+    return rows
 
 
 def use_text(name: str, agent_id: int | None) -> str:

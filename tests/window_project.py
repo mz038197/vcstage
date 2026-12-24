@@ -51,7 +51,9 @@ def listed(check=False):
 
 
 def row(name="海盜店長", check=True):
-    return next(agent for agent in listed(check)["agents"] if agent["name"] == name)
+    """An agent of the project comes before one that is only in the Space."""
+    rows = sorted(listed(check)["agents"], key=lambda agent: agent["in_space"])
+    return next(agent for agent in rows if agent["name"] == name)
 
 
 @pytest.fixture

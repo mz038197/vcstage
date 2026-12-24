@@ -5,13 +5,14 @@ are in shell/project_agents.py: the main program gives its functions to start().
 the window opens also when the tool port cannot start.
 
 The address is url + "#do=create", or with a file: url + "#do=edit&file=agent_k3f9". "send" goes on with half done work.
+"agent" shows one agent (agent_details.py): it has a file, a name, or the number of an agent or of its App.
 "connect" has a name, the number of an agent, or both: url + "#do=connect&name=出題老師&agent_id=88" (agent_work.Asked).
 &agent=3: the Coding Agent asked for this window, with the request of this number (agent_command.WindowRequests). It is
 only a text for the student: it does not agree to anything.
 &page=1: the student came from the hint of a page, and at the end the window sends the student back to the page.
 The window asks for a plan, and the button of the student answers it with the plan_id. The window tells VCStage only
-"agent-window:pressed", "agent-window:done", "agent-window:close" and "agent-window:chat"
-(shell/static/agent-window/window.js).
+"agent-window:" and one of these words: pressed, done, close, chat, checked, step3#… and now#…
+(tell() in shell/static/agent-window/window.js).
 
 The same port has the entries for the commands of the Coding Agent, /command/... (agent_command.py). They need the code
 of .vcstage/agent.key and refuse each Origin, so no web page can use them. The code opens nothing under /window/, and it
@@ -48,8 +49,9 @@ STATIC = Path(__file__).resolve().parent / "static"
 @dataclass(frozen=True)
 class AgentWork:
     """What the window can ask for. Each function blocks, gives a dict, and does not raise for an expected failure."""
-    plan: Callable[..., dict]     # plan(do, file=None, name=, agent_id=, want=): what to show, and its plan_id. It changes nothing
+    plan: Callable[..., dict]     # plan(do, file=None, name=, agent_id=, want=, app_id=): what to show, and its plan_id. It changes nothing
     answer: Callable[..., dict]   # answer(plan_id, choice, given): the button that the student pressed
+    models: Callable[[int], dict]   # models(provider_id): the models of a provider of the Space. It changes nothing
     work: Callable[[], dict]      # {"running": ..., "last": ...}: the window shows it after F5
 
 
@@ -133,18 +135,27 @@ def make_app(agents: AgentWork, commands: Commands | None = None) -> FastAPI:
         if file is not None and not is_file_name(file):
             return no_such_file()
         asked = {key: given[key] for key in ("name", "want") if text(given.get(key))}
-        if given.get("agent_id") is not None:
-            if type(given["agent_id"]) is not int:
-                return wrong_choice()
-            asked["agent_id"] = given["agent_id"]
+        for key in ("agent_id", "app_id"):
+            if given.get(key) is not None:
+                if type(given[key]) is not int:
+                    return wrong_choice()
+                asked[key] = given[key]
         if given.get("without_old") is True:
             asked["without_old"] = True
         return await anyio.to_thread.run_sync(lambda: agents.plan(text(given.get("do")), file, **asked))
 
+    @app.post("/window/models")
+    async def models(request: Request):
+        """The models of the provider that the student just chose: {"provider_id"}. A POST, as /window/plan."""
+        number = (await read_object(request)).get("provider_id")
+        if type(number) is not int:
+            return wrong_choice()
+        return await anyio.to_thread.run_sync(agents.models, number)
+
     @app.post("/window/answer")
     async def answer(request: Request):
         """The button that the student pressed: {"plan_id", "choice"}, and for some choices "fields", "space_id",
-        "agent_id" or "app_id". The plan knows the agent and what each choice does. agent: the number in the address.
+        "agent_id", "app_id" or "changes". The plan knows the agent and what each choice does. agent: the number in the address.
         request: a name that the window chose, to find the answer again when it did not arrive.
         The work goes on when the student closes the window."""
         given = await read_object(request)
@@ -175,6 +186,8 @@ def make_app(agents: AgentWork, commands: Commands | None = None) -> FastAPI:
             return wrong_choice()
         fields = given.get("fields") if isinstance(given.get("fields"), dict) else {}
         chosen["fields"] = {key: text(value) for key, value in fields.items()}
+        if "changes" in given:   # of the window of an agent. agent_save.py checks what is in it
+            chosen["changes"] = given["changes"]
         return await anyio.to_thread.run_sync(agents.answer, text(given.get("plan_id")), text(given.get("choice")), chosen)
 
     @app.get("/window/work")

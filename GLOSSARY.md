@@ -70,7 +70,7 @@ The screen on the right in which the student logs in, sees the agents, gives the
 _Avoid_: Agent 設定 (that describes one agent), 設定畫面, 連線狀態 (that tells if the chat works now)
 
 **Agent 設定** (agent description):
-The text in the project that describes one Remote Agent: its name, its purpose, its tools and its personality. The Coding Agent or the student writes it. The part of the 連線設定 with this name lists all agents of the Space: first the ones that this project uses, then the others. The others have no Agent 設定 in this project. Before VC-369 this name meant the whole screen on the right, which is now 連線設定.
+The text in the project that describes one Remote Agent: its name, its purpose, its first tools and its personality. The Coding Agent or the student writes it. The tools in it count only when VCStage makes the agent, or when it connects these first tools later. After that, the platform holds the tools. The part of the 連線設定 with this name is one list of all agents of the Space that the account can see. Things that the project needs and that are not in the Space come first. An agent that was made somewhere else has no Agent 設定 in this project. Before VC-369 this name meant the whole screen on the right, which is now 連線設定.
 _Avoid_: agent 設定檔 (the old word for this text), 代理人設定, 角色卡, 連線設定 (that is the whole screen)
 
 **送到 Agent Builder** (send):
@@ -81,8 +81,16 @@ _Avoid_: 發布, 上傳, 部署, 同步, deploy, sync
 How an Agent 設定 compares with the agent on the platform. The three normal ones are 還沒送出, 有修改，還沒送出 (something other than VCStage changed the file) and 已經是最新. The screen writes no text for 已經是最新. The other ones say what is wrong, for example 平台上找不到.
 _Avoid_: 連線狀態 (that is the chat with the Remote Agent), 授權狀態
 
+**Agent 狀態** (agent state):
+What the 連線設定 says about one agent in its list: 正常 (it can chat, and nobody must repair it), 失敗 (somebody must repair it) or 還沒好 (nothing is broken, but it cannot chat until one more step is done). The student sees it as a green, a red or a gray light. An agent that is not on the platform yet can also have one. When the platform does not answer, there is no Agent 狀態.
+_Avoid_: 送出狀態 (that compares the Agent 設定 with the platform), 連線狀態, 授權狀態
+
+**provider**:
+A model service that is set up in the Space. Normally the teacher adds it. An `llm` agent uses one provider and one of its models, or the default of the Space. An agent of another type than `llm` consists of other agents and has no provider of its own. The student chooses it, but does not add or change one.
+_Avoid_: 模型 (a provider can have several), 供應商, API key
+
 **建立記錄** (creation record):
-What the project remembers about one agent that it made: which agent and App on the platform, and what was sent last. VCStage changes and deletes only an agent for which it has such a record, or that it began to make and could not finish. When the project has no record for the current Space, the copy on this computer counts. An agent without this record can be used, but not changed or deleted here. The record does not say who made the agent.
+What the project remembers about one agent that it made: which agent and App on the platform, and what was sent last. VCStage changes the name, the purpose and the personality of an agent, and deletes an agent, only when it has such a record. When it began to make an agent and could not finish, it can only finish that work first. When the project has no record for the current Space, the copy on this computer counts. An agent without this record can be used here. If its type is `llm` and VCStage understands its settings, it can also get other tools and another provider. The record does not say who made the agent.
 _Avoid_: agent 名單 (that is what the project can use), log, 歷史紀錄
 
 **確認視窗** (confirmation window):

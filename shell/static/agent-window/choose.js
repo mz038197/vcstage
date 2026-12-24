@@ -1,5 +1,5 @@
 // The window with the agents of the Space: 從 Space 選一個 and 換一個 agent (docs/design/make-agent.md, section 7.7).
-// plan.project and plan.others: the agents, in the order of step 2. plan.replaces: the name has an agent now.
+// plan.agents: the agents of the Space, in the order of step 2. plan.replaces: the name has an agent now.
 // The name in the page stays. Other people wrote the names, so el() makes text of them.
 const FIND_FROM = 9;   // with this many agents there is a search field, as in step 2
 
@@ -11,32 +11,26 @@ WINDOWS.choose = {
   failed: () => `「${name}」還沒有接上`,
 
   open(){
-    const all = [...PLAN.project, ...PLAN.others], rows = [];
+    const all = PLAN.agents, rows = [];
     const cancel = button("取消", askClose), go = button("用這一個", () => this.press(all[this.chosen()]), "main");
     go.disabled = true;
-    const list = (title, agents) => !agents.length ? [] : [el("h2", {}, title), ...agents.map(agent => {
+    const list = all.map((agent, i) => {
       const number = agent.agent_id === null ? "" : `編號 ${agent.agent_id}`;
-      const radio = el("input", {type: "radio", name: "agent", value: all.indexOf(agent)});
+      const radio = el("input", {type: "radio", name: "agent", value: i});
       radio.onchange = () => { go.disabled = false; };
       const row = el("label", {class: "tool"}, radio, el("span", {}, el("b", {}, agent.name), ` ${number}`,
         el("small", {}, agent.purpose), ...(agent.can_chat ? [] : [el("small", {}, "還不能聊天，要先準備好。")])));
       rows.push([row, [agent.name, agent.purpose, String(agent.agent_id ?? "")].join("\n").toLowerCase(), radio]);
       return row;
-    })];
+    });
     const none = el("p", {role: "status", hidden: ""});
-    const box = el("div", {class: "choices", role: "radiogroup", "aria-labelledby": "title"},
-      ...list("這個專案在用", PLAN.project), ...list("Space 裡其他的", PLAN.others), none);
+    const box = el("div", {class: "choices", role: "radiogroup", "aria-labelledby": "title"}, ...list, none);
     const find = el("input", {class: "find", type: "text", placeholder: "找名字、用途或編號", "aria-label": "找 agent", autocomplete: "off"});
     find.oninput = () => {
       const words = find.value.trim().toLowerCase();
       for (const [row, text, radio] of rows){
         row.hidden = !text.includes(words);
         if (row.hidden && radio.checked){ radio.checked = false; go.disabled = true; }   // nobody chooses what is not there
-      }
-      for (const title of box.querySelectorAll("h2")){
-        let row = title.nextElementSibling, some = false;
-        for (; row && row.tagName === "LABEL"; row = row.nextElementSibling) some = some || !row.hidden;
-        title.hidden = !some;
       }
       none.hidden = rows.some(([row]) => !row.hidden);
       none.textContent = `沒有找到「${find.value.trim()}」。`;
@@ -56,12 +50,12 @@ WINDOWS.choose = {
   },
 
   // The backend looks at the chosen agent again.
-  sameAs: plan => [...plan.project, ...plan.others].some(agent =>
+  sameAs: plan => plan.agents.some(agent =>
     pressed.agent_id === undefined ? agent.app_id === pressed.app_id : agent.agent_id === pressed.agent_id),
 
   done(result){
     const close = button("關閉", () => leave());
-    show(`「${name}」接上了${FROM_PAGE ? nowAsk(result) : "，網頁可以找它了。"}`, [...(result.elsewhere ? [el("p", {}, "它是別的地方做的，所以這裡只能用，不能改。")] : []),
+    show(`「${name}」接上了${FROM_PAGE ? nowAsk(result) : "，網頁可以找它了。"}`, [...(result.elsewhere ? [el("p", {}, "它是別的地方做的，所以這裡不能改它的名字、用途和個性，也不能刪。要改請到 Agent Builder。")] : []),
       ...(result.notes || []).map(note => el("p", {}, note))], [close, button("和它聊", () => leave("chat"), "main")],
       {hint: MOCK ? "模擬完成，檔案沒有改。" : "請把 agents.json commit。", focus: close});
   },

@@ -8,28 +8,31 @@ from __future__ import annotations
 from contextlib import suppress
 from dataclasses import asdict, replace
 
-from . import agent_files, agent_names
-from .agent_compare import lost_names, platform_texts, same_texts, texts_now, was_changed
-from .agent_files import Settings
+from . import agent_files, agent_first_tools, agent_names
+from .agent_compare import platform_texts, same_texts, texts_now, was_changed
+from .agent_files import ALL_TOOLS, Settings
+from .agent_make import ALL_TOOLS_WARNING
 from .agent_tools import NEEDS_CONFIRMATION, needs_confirmation
-from .agent_tools_send import check_tools
 from .agent_update import Mine, check_model, find_mine, not_updated, read_mine, update
-from .agent_versions import is_unsent, new_plan, plan_different
+from .agent_versions import is_unsent, new_plan, plan_different, texts_of
 from .agent_work import CHOOSE_FIRST, Desk, Plan, Stop, settings_from, stops
 
 
 def plan(desk: Desk, file: str | None) -> Plan:
     """The fields have the content of the file. unsent: the file has changes that the platform does not have yet.
-    When somebody changed the platform, the student chooses one of the two versions first."""
+    When somebody changed the platform, the student chooses one of the two versions first.
+    The window has no tools. While the first ones wait, 儲存 connects the ones of the file."""
     mine = find_mine(desk, file)
     with stops(desk.client, mine.record["space_id"]):
         mine, agent = read_mine(desk, mine)
-    if was_changed(agent, mine.record, mine.settings, mine.work):
+    if was_changed(agent, mine.record, mine.settings):
         return plan_different(desk, mine, agent, "edit", {"save": save})
     check_model(desk.client, mine.record["space_id"], agent)
     notes = [NEEDS_CONFIRMATION] if needs_confirmation(agent.get("tools") or {}, mine.record["mcp_id"]) else []
+    if not agent_first_tools.are_connected(mine.record) and mine.settings.tools == ALL_TOOLS != mine.record["sent"]["tools"]:
+        notes.append(ALL_TOOLS_WARNING)
     return new_plan(desk, mine, agent, "edit", "edit", {
-        "file": file, "name": mine.settings.name, "fields": asdict(mine.settings), "unsent": is_unsent(mine),
+        "file": file, "name": mine.settings.name, "fields": texts_of(asdict(mine.settings)), "unsent": is_unsent(mine),
         "notes": notes}, {"save": save})
 
 
@@ -38,9 +41,11 @@ def save(desk: Desk, plan: Plan, given: dict, agreed: str = "") -> dict:
 
     It is also 用我打的 and 用專案的 for the typed words: those plans have seen the new file or the new platform.
     agreed: agent_names.check()."""
-    settings = settings_from(given.get("fields") or {})
-    mine = find_mine(desk, plan.file, may_be_gone=True)
-    if mine.version != plan.seen["file"] and mine.settings not in (settings, plan.seen["settings"]):
+    typed = settings_from(texts_of(given.get("fields") or {}))
+    mine, seen = find_mine(desk, plan.file, may_be_gone=True), plan.seen["settings"]
+    tools = (mine.settings or seen).tools if mine.settings or seen else mine.record["sent"]["tools"]
+    settings = replace(typed, tools=tools)   # the line 工具 stays, also when it changed since the window opened
+    if mine.version != plan.seen["file"] and mine.settings not in (settings, seen and replace(seen, tools=tools)):
         raise file_moved(plan, mine)
     if mine.record["agent_id"] != plan.seen["agent_id"]:   # the 建立記錄 is of another agent now
         raise Stop("plan_old")
@@ -50,17 +55,13 @@ def save(desk: Desk, plan: Plan, given: dict, agreed: str = "") -> dict:
     try:
         with stops(desk.client, space_id):
             mine, agent = read_mine(desk, mine)
-            if settings.tools != mine.record["sent"]["tools"]:
-                check_tools(desk.client, space_id, settings.tools, mine.record["mcp_id"])
     except Stop as stop:
-        # The platform has another agent or none, or it cannot give vans-mcp 全部: the student can choose again.
-        if stop.code in ("need_auth", "tools_unreachable", *CHOOSE_FIRST):
+        if stop.code in CHOOSE_FIRST:   # the platform has another agent or none
             raise
         late = stop   # no answer, or the login ended: the words still go into the file
     else:
         now = texts_now(agent)
-        if not same_texts(now, plan.seen["platform"]) and not same_texts(now, platform_texts(settings)) \
-                or lost_names(agent, mine.record, mine.work) != plan.seen["lost"]:
+        if not same_texts(now, plan.seen["platform"]) and not same_texts(now, platform_texts(settings)):
             here = mine if mine.settings else replace(mine, settings=settings)   # the file is gone
             raise Stop("platform_moved", plan=plan_different(desk, here, agent, "edit", {"save": save}))
     try:
@@ -80,7 +81,7 @@ def file_moved(plan: Plan, mine: Mine) -> Stop:
     """The Coding Agent changed the file while the student typed. The window has both, and mixes nothing.
     fields: the ones of the file, or None when the file is gone."""
     show = {**{key: plan.show[key] for key in agent_names.WINDOW_FIELDS if key in plan.show},
-            "file": mine.file, "name": plan.name, "fields": asdict(mine.settings) if mine.settings else None,
+            "file": mine.file, "name": plan.name, "fields": texts_of(asdict(mine.settings)) if mine.settings else None,
             "unsent": mine.settings is not None and is_unsent(mine)}
     return Stop("file_changed", plan=replace(
         plan, window="typed", show=show, choices={"save": save},

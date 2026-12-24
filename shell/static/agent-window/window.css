@@ -71,10 +71,60 @@ body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays
 /* the list of agents (choose.js) */
 .win .find{margin-top:14px}
 .win .choices{max-height:min(330px,45vh);overflow-y:auto;margin-top:10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
-.win .choices h2{font-size:12.5px;font-weight:600;color:var(--ink2);margin:6px 0 4px}
 .win .choices .tool{padding:5px 0;cursor:pointer}
 .win .choices .tool span{min-width:0;overflow-wrap:anywhere}
 .win .choices [hidden]{display:none}
+
+/* one agent (agent.js): who it is on the left, what is in it on the right. Each side scrolls by itself */
+.win.large{padding:0;display:flex;flex-direction:column;width:min(520px,100%);max-height:calc(100vh - 40px);overflow:hidden}
+.win.large:has(.cols){width:min(1000px,100%);height:min(660px,calc(100vh - 40px))}
+.cols{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:0;flex:1}
+.cols .left{background:var(--bg);border-right:1px solid var(--line)}
+.scroll{overflow-y:auto;min-height:0;padding:18px 22px}
+.win.large .foot{flex:none;margin:0;padding:11px 22px;border-top:1px solid var(--line2)}
+.win .state{display:flex;align-items:center;gap:4px;margin-top:6px;font-size:13px;line-height:20px;color:var(--ink)}
+.state b{font-weight:600}
+.state .light{cursor:default;margin-left:-6px}   /* the dot is in line with the first letter of the name */
+.state .meta{color:var(--ink2);margin-left:10px;white-space:nowrap}
+.trouble{border-radius:8px;padding:9px 12px;margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:var(--line)}
+.trouble.bad{background:var(--bad-soft)}
+.win .trouble p{flex:1 1 220px;margin:0;color:var(--ink)}
+.trouble .ghost{background:var(--panel)}
+.win .part{margin-top:18px}
+.win .right > .part:first-child{margin-top:0}
+.win .part h2{font-size:13.5px;font-weight:650;margin:0;color:var(--ink)}
+.part > .save{margin-top:8px}
+.mine{display:flex;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.members{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
+.members .save{max-width:100%;text-align:left;overflow-wrap:anywhere}
+
+/* the tools of an agent (ticks.js) */
+.win .group{border:1px solid var(--line);border-radius:8px;margin-top:8px;padding:9px 12px}
+.grouphead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.win .grouphead h3{font-size:13.5px;font-weight:650;margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.grouphead .no{white-space:nowrap;font-size:12.5px;color:var(--ink2)}
+.win .group p{font-size:12.5px;margin:4px 0 0}
+.win .group p.small{font-size:12px;margin-top:2px}
+.win .group .row{margin-top:5px}
+.win .group .row p{margin:0}
+.ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:2px 14px;margin-top:6px}
+.ticks:empty{display:none}
+.ticks .tool{cursor:pointer;min-width:0}
+.ticks .tool span{min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.4}
+.ticks .tool input{margin-top:3px;flex:none}
+.tool input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* the provider and the model (model.js) */
+.model{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.model .fld{margin:0;min-width:0}
+.model .fld :is(select,input){width:100%;height:39px}
+.model .fld :is(select,input):focus-visible{outline:2px solid var(--accent)}
+.model .fld small{font-size:12px}
+.model .fld small:empty{display:none}
+.modelplace{min-width:0}
+
+.win .right > .failed:first-child,.win .right > .note:first-child{margin-top:0}
+.win .right > :is(.failed,.note) + .part{margin-top:14px}
 
 .failed{background:var(--bad-soft);border-radius:8px;padding:9px 12px;margin-top:14px}
 .failed p{color:var(--ink);margin:0;white-space:pre-line}
@@ -83,8 +133,11 @@ body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays
   body{padding:10px}
   .win{padding:16px 15px}
   .win .foot .save,.win .foot p{flex:1 1 100%}
+  .win.large,.win.large:has(.cols){padding:0;height:auto;max-height:none}
+  .cols{grid-template-columns:minmax(0,1fr)}
+  .cols .left{border-right:0;border-bottom:1px solid var(--line)}
 }
 @media (max-width:520px){
-  .win .two,.review > div{grid-template-columns:1fr}
+  .win .two,.review > div,.model{grid-template-columns:1fr}
   .review > div{gap:1px}
 }

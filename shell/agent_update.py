@@ -8,11 +8,11 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, replace
 
-from . import agent_app, agent_files, agent_names
-from .agent_compare import TITLES, last_sent, lost_names, platform_texts, texts_now, was_changed
+from . import agent_app, agent_files, agent_first_tools, agent_names
+from .agent_compare import TITLES, last_sent, platform_texts, texts_now, was_changed
 from .agent_files import Settings, same_text
 from .agent_tools import Found, find_tools
-from .agent_tools_send import Sending, Sent, check_tools
+from .agent_tools_send import Sending, Sent
 from .agent_work import (CHOOSE_FIRST, Desk, Plan, Stop, check_file_name, default_model, no_such_file,
                          stops, success, write_agent)
 from .mitac import AuthError, MitacClient, MitacError, NetworkError, NotFoundError
@@ -60,7 +60,7 @@ def find_mine(desk: Desk, file, may_be_gone: bool = False, may_be_first: bool = 
     if record is None:
         raise Stop("not_yours", "它還沒有建立到 Agent Builder，所以這裡還不能改，也不能刪。") if found else no_such_file(file)
     if work and work.get("kind") != "update":
-        raise Stop("half_deleted", "上次沒有刪完。請先在清單按「繼續刪除」或「接回去」。什麼都沒有改。")
+        raise Stop("half_deleted", "上次沒有刪完。請先在清單按它的名字，再按「繼續刪除」或「接回去」。什麼都沒有改。")
     if agents is not None and record["space_id"] != agents["space_id"]:
         raise Stop("not_yours", "它在別的 Space，所以這裡還不能改，也不能刪。請先按「看內容並建立」。")
     if found is None and not may_be_gone and not any_file:
@@ -95,15 +95,13 @@ def read_mine(desk: Desk, mine: Mine) -> tuple[Mine, dict]:
 
 def update(desk: Desk, file: str, record: dict, settings: Settings, agent: dict) -> dict:
     """Send what is different, read it back, and write the files. agent: what the platform has now.
+    It sends tools only while the first ones wait. After that, sent.tools stays what these were.
 
     Without a difference it sends nothing and only writes the files, for example after a PUT with no answer."""
     client, target, found = desk.client, platform_texts(settings), None
-    lost = lost_names(agent, record, agent_files.find_work(desk.place, file, record["space_id"]))
-    if lost:   # somebody took them out on the platform, so they wait again
-        record = {**record, "tools_waiting": True}
-    if settings.tools != record["sent"]["tools"]:   # before the first PUT: it can stop the work
-        found = check_tools(client, record["space_id"], settings.tools, record["mcp_id"])
-    elif record["tools_waiting"]:
+    if agent_first_tools.are_connected(record):
+        settings = replace(settings, tools=record["sent"]["tools"])
+    else:
         found = find_tools(client, record["space_id"], settings.tools, record["mcp_id"])
     changes = changed_texts(record, target, texts_now(agent))
     after = agent
@@ -201,7 +199,7 @@ def retry(desk: Desk, file: str, agreed: str = "") -> dict:
     try:
         with stops(desk.client, mine.record["space_id"]):
             mine, agent = read_mine(desk, mine)
-            if was_changed(agent, mine.record, mine.settings, mine.work):
+            if was_changed(agent, mine.record, mine.settings):
                 raise Stop("platform_moved")
             return update(desk, file, mine.record, mine.settings, agent)
     except Stop as stop:

@@ -1,5 +1,5 @@
 """Send the tools of an agent to the platform, read them back, and undo it when it breaks something
-(docs/design/make-agent.md, section 6.4). For a new agent, for 儲存 and for 接上工具.
+(docs/design/make-agent.md, section 6.4). Only for the first tools: of a new agent, or later while they still wait.
 
 A problem with the tools is a note, because the agent can still chat. Only what nobody knows is a Stop.
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
+from . import agent_first_tools
 from .agent_files import ALL_TOOLS
 from .agent_tools import (HEALTH_UNKNOWN, MY_TOOL_NAMES, NEEDS_CONFIRMATION, STILL_UNHEALTHY, TOOLS_NOT_STORED,
                           TOOLS_PUT_BACK, TOOLS_TAKEN_OUT, TOOLS_UNCLEAR, TOOLS_UNREACHABLE, Found, Merged, entry_of,
@@ -74,7 +75,7 @@ class Sending:
         merged = merge(now, mcp_id, found.names, self._ours(mcp_id), self._made_entry(mcp_id))
         if merged is None:   # a person connected vans-mcp on the platform, so nothing waits
             self._notes.append(TOOLS_UNCLEAR)
-            return self._end({}, None, waiting=False)
+            return self._end({}, None, waiting=False, how=agent_first_tools.UNCLEAR)
         if merged.tools != now:
             now = self._change(now, merged, choice, found, was_healthy)
             if not has_all(now, mcp_id, found.names):
@@ -162,12 +163,13 @@ class Sending:
         sources = [self._record, *([self._work] if "tools_before" in self._work else [])]
         return [source for source in sources if mcp_id is not None and source.get("mcp_id") == mcp_id]
 
-    def _end(self, now: dict, mcp_id: int | None, waiting: bool) -> Sent:
+    def _end(self, now: dict, mcp_id: int | None, waiting: bool, how: str = agent_first_tools.CONNECTED) -> Sent:
         """The 建立記錄 says what the platform really has."""
         names = [name for name in self._ours(mcp_id) if name in names_in(now, mcp_id)]
         is_there = entry_of(now, mcp_id) is not None and (bool(names) or not waiting)
         return Sent({"mcp_id": mcp_id if is_there else None, "tool_names": names,
-                     "made_mcp_entry": is_there and self._made_entry(mcp_id), "tools_waiting": waiting},
+                     "made_mcp_entry": is_there and self._made_entry(mcp_id), "tools_waiting": waiting,
+                     "first_tools": agent_first_tools.WAITING if waiting else how},
                     self._notes, self._details)
 
     # --- the platform

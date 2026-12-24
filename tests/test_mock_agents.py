@@ -83,7 +83,7 @@ def start(folder, monkeypatch):  # noqa: F811
 
 
 def in_space():
-    return listed(check=True)["space"]["agents"]
+    return [one for one in listed(check=True)["agents"] if one["in_space"]]
 
 
 def found(name):
@@ -117,7 +117,7 @@ def test_the_list_and_the_search_of_the_coding_agent(start):
     assert (row("出題老師")["state"], [page["title"] for page in row("出題老師")["pages"]]) == ("not_connected", ["測驗"])
     names = [(one["name"], one["can_chat"]) for one in in_space()]
     assert names.count((OLD, True)) == 2 and ("quiz_teacher", True) in names and ("story_writer", False) in names
-    assert any("範本" in str(one["notes"]) for one in in_space() if one["name"] == "homework_template")
+    assert {one["agent_state"] for one in listed(check=True)["agents"]} == {"ok", "failed", "not_ready"}   # three lights
 
     code, answer = run(project.root, "list", "點心")
     assert (code, [one["name"] for one in answer["agents"]]) == (0, [OLD, OLD])
@@ -147,7 +147,7 @@ def test_the_whole_way_of_one_agent_with_the_windows(start):
 def test_connect_an_agent_and_prepare_one(start):
     project = start()
     plan = project.plan("connect", name="出題老師", want="choose")
-    assert {one["name"] for one in plan["others"]} >= {"quiz_teacher", "story_writer"}
+    assert {one["name"] for one in plan["agents"]} >= {"quiz_teacher", "story_writer"}
     assert project.answer(plan, "use", agent_id=found("quiz_teacher")["agent_id"])["ok"]
     assert (row("出題老師")["state"], row("出題老師")["can_chat"]) == ("ready", True)
     answer = this_computer().post("/api/agent/ask", json={"question": "推薦", "agent": "出題老師"})
@@ -204,9 +204,8 @@ def test_no_right_makes_changes_and_deletes_nothing(start):
 
 def test_no_list_shows_only_the_agents_that_can_chat(start):
     start("no_list")
-    space = listed(check=True)["space"]
-    assert space["agents"] and all(one["can_chat"] for one in space["agents"])
-    assert space["notes"], space
+    assert in_space() and all(one["can_chat"] for one in in_space())
+    assert listed(check=True)["limits"]
 
 
 def test_many_has_60_agents_in_the_space(start):
@@ -218,7 +217,7 @@ def test_need_auth_waits_for_the_authorization(start):
     project = start("need_auth")
     file = project.make(space_id=None)["file"]
     assert (row()["state"], row()["can_chat"]) == ("tools_waiting", True)
-    refused = project.answer(project.plan("edit", file), "save", fields={**FIELDS, "tools": ALL})
+    refused = project.answer(project.plan("create"), "make", fields={**FIELDS, "name": "另一個", "tools": ALL})
     assert codes(refused) == (False, "need_auth")
     project.log_in()
     assert project.send(file, "go_on")["ok"] and row()["state"] == "latest"
@@ -263,3 +262,59 @@ def test_an_unknown_case_says_which_ones_there_are(monkeypatch, capsys):
     assert mock.case_from_env() == ""
     said = capsys.readouterr().out
     assert "nothing" in said and all(case in said for case in mock.CASES)
+
+
+@pytest.mark.parametrize("name, light", [("quiz_teacher", "ok"), ("weather_reporter", "failed"), ("story_writer", "not_ready")])
+def test_the_window_of_an_agent_opens_with_each_light(start, name, light):
+    project = start()
+    agent = project.plan("agent", agent_id=found(name)["agent_id"])["agent"]
+    assert (agent["name"], agent["agent_state"], bool(agent["unhealthy"])) == (name, light, light == "failed")
+
+
+def test_the_group_names_the_agent_in_it(start):
+    project = start()
+    group = project.plan("agent", agent_id=found("tour_group")["agent_id"])["agent"]
+    assert group["members"] == [{"agent_id": found("city_guide")["agent_id"], "name": "city_guide"}]
+
+
+def test_the_tools_can_be_ticked_and_saved_and_no_file_of_the_project_changes(start):
+    project = start()
+    before = project.files()
+    for name in ("quiz_teacher", OLD):   # one with no tools, and one with 我的工具
+        number = found(name)["agent_id"]
+        plan = project.plan("agent", agent_id=number)
+        vans, other = plan["agent"]["tools"]["groups"]
+        assert {"name": "send_email", "about": "寄信"} in vans["tools"] and "第 3 步" in other["note"]
+        result = project.answer(plan, "save", changes={"tools": {str(vans["mcp_id"]): ["send_email"]}})
+        assert (result["ok"], result["notes"]) == (True, [])
+        assert project.plan("agent", agent_id=number)["agent"]["tools"]["groups"][0]["ticked"] == ["send_email"]
+    assert project.files() == before
+
+
+def test_an_agent_whose_provider_is_gone_can_be_repaired(start):
+    project = start()
+    asked = {"agent_id": found(mock.LOST_PROVIDER)["agent_id"]}
+    plan = project.plan("agent", **asked)
+    assert (plan["agent"]["agent_state"], plan["agent"]["fix"]["what"]) == ("failed", "provider")
+    first, second = plan["agent"]["model"]["providers"]
+    assert project.ask_window("window/models", provider_id=second["id"])["models"] is None   # the student types the name
+    name = project.ask_window("window/models", provider_id=first["id"])["models"][0]
+    result = project.answer(plan, "save", changes={"model": {"provider_id": first["id"], "model_name": name}})
+    assert (result["ok"], result["notes"]) == (True, [])
+    after = project.plan("agent", **asked)
+    assert (after["agent"]["agent_state"], after["agent"]["fix"], after["agent"]["model"]["model_name"]) == ("ok", None, name)
+    assert project.answer(after, "save", changes={"model": {"provider_id": None, "model_name": None}})["ok"]
+    assert "mock-model" in project.plan("agent", **asked)["agent"]["model"]["standard"]["text"]
+
+
+def test_without_a_default_model_the_default_cannot_be_chosen(start):
+    project = start("no_model")
+    plan = project.plan("agent", agent_id=found("quiz_teacher")["agent_id"])
+    assert plan["agent"]["model"]["standard"]["can"] is False
+
+
+def test_an_account_with_no_right_cannot_save_the_tools(start):
+    project = start("no_right")
+    plan = project.plan("agent", agent_id=found("quiz_teacher")["agent_id"])
+    result = project.answer(plan, "save", changes={"tools": {"3": ["send_email"]}})
+    assert result["code"] == "no_right" and "什麼都沒有變" in result["message"]

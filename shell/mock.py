@@ -35,7 +35,7 @@ from shell.agent_tools import MY_TOOL_NAMES, VANS_MCP_HOST
 from shell.mitac import (AUTH_KINDS, ForbiddenError, MitacError, NetworkError, NotFoundError, ReplyStream, chat_history, delta_item,
                          message_parts, session_list, thinking_item, tool_item)
 from shell.platform_errors import (ADD_TOOLS, ATTACH, CHECK_SPACE, CHECK_USE, DELETE_AGENT, MAKE_AGENT, MAKE_APP,
-                                   READ_BACK, READ_TOOLS, UPDATE_AGENT)
+                                   READ_BACK, READ_PROVIDERS, READ_TOOLS, UPDATE_AGENT)
 from shell.space_agents import names_of
 from shell.tool_connection import LIST_TOOL, QUESTION
 
@@ -57,9 +57,15 @@ FIRST_NUMBER = 1000   # 建立的 agent 和 App 從這裡開始，不會和上�
 CASES = ("changed", "no_right", "no_list", "many", "need_auth", "no_model", "not_sure", "used")
 MANY = 60             # MITAC_MOCK_CASE=many：Space 裡全部的 agent
 VANS_MCP = 3          # 假的 vans-mcp 的編號
+MCP_TOOLS = [*zip(MY_TOOL_NAMES, ("看有哪些「我的工具」", "使用「我的工具」")), ("create_event", "新增日曆活動"),
+             ("send_email", "寄信")]   # 假的 vans-mcp 的工具：(名字, 說明)
+PROVIDERS = {1: ("學校的模型（模擬）", ["mock-model", "mock-model-mini"]),
+             2: ("教室的模型（模擬）", [])}   # 編號: (名字, 模型)。第二個讀不到有哪些模型，所以學生自己打名字
 GROUP = "tour_group"  # 有子代理的那一個。MITAC_MOCK_CASE=used 時，它也用這裡建立的 agent
 WITH_MY_TOOLS = {"mcps": [{"mcp_id": VANS_MCP, "tool_filter": list(MY_TOOL_NAMES)}]}
 # 每個 Space 一開始就有的 agent：(平台名字, 說明, 有沒有 App, 其他欄位)。兩個點心師傅是同名的
+UNHEALTHY = "weather_reporter"   # 健康檢查說它不能聊天，所以清單和它的視窗都是紅燈
+LOST_PROVIDER = "recipe_helper"   # 它的 provider 不見了，所以也是紅燈。在視窗選別的，就會修好
 READY_AGENTS = [
     ("quiz_teacher", "出選擇題，也會說明答案", True, {}),
     ("snack_k3f9a2c7", "點心師傅：推薦點心", True, {"tools": WITH_MY_TOOLS}),
@@ -68,6 +74,8 @@ READY_AGENTS = [
     ("city_guide", "介紹城市的景點", False, {}),
     (GROUP, "安排一天的行程", True, {"type": "sequential"}),
     ("homework_template", "作業用的範本", False, {"template": True}),
+    (UNHEALTHY, "播報今天的天氣", True, {}),
+    (LOST_PROVIDER, "用冰箱裡的東西想一道菜", True, {"provider_id": 9, "model_name": "old-model"}),
 ]
 
 
@@ -287,9 +295,19 @@ class MockClient:
             raise MitacError("還有人用它。", status=409)
         del self.made.agents[agent_id]
 
+    def unhealthy_in(self, space_id: int) -> set[int]:
+        """從一開始就知道，所以清單馬上有三種燈號。真的平台要等視窗檢查過才知道。"""
+        return {number for number, agent in list(self.made.agents.items()) if agent["space"] == space_id and not self._can_chat(agent)}
+
+    def remember_health(self, space_id: int, agent_id: int, healthy: bool) -> None:
+        """不用記：unhealthy_in() 每次都重新看。"""
+
+    @staticmethod
+    def _can_chat(agent: dict) -> bool:
+        return agent["name"] != UNHEALTHY and agent.get("provider_id") in (None, *PROVIDERS)
+
     def agent_is_healthy(self, space_id: int, agent_id: int, step: str = ADD_TOOLS) -> bool:
-        self.get_agent(space_id, agent_id)
-        return True
+        return self._can_chat(self.get_agent(space_id, agent_id))
 
     def get_app(self, space_id: int, app_id: int, step: str = READ_BACK) -> dict:
         if app_id < FIRST_NUMBER:   # 不是在這裡建立的，例如舊專案 .env 裡的 App。它沒有 agent
@@ -322,15 +340,28 @@ class MockClient:
         self.get_app(space_id, app_id)
         self.made.apps[app_id].pop("parent_agent_id", None)
 
+    def list_providers(self, space_id: int) -> list[dict]:
+        self._check_space(space_id)
+        return [{"id": number, "name": name, "type": "ollama"} for number, (name, _models) in PROVIDERS.items()]
+
+    def read_provider(self, space_id: int, provider_id: int) -> dict:
+        found = next((one for one in self.list_providers(space_id) if one["id"] == provider_id), None)
+        if found is None:
+            raise NotFoundError("找不到（404）。", status=404, details=details(READ_PROVIDERS, 404))
+        return {**found, "models": list(PROVIDERS[provider_id][1])}
+
     def list_mcp_servers(self, space_id: int, step: str = READ_TOOLS) -> list[dict]:
         self._check_space(space_id)
         return [{"id": VANS_MCP, "mcp_name": "vans-mcp（模擬）", "url": f"https://{VANS_MCP_HOST}/mcp"},
                 {"id": 4, "mcp_name": "stage-files（模擬）", "url": "http://mock.local/mcp"}]
 
     def list_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[str]:
+        return [tool["name"] for tool in self.read_mcp_tools(space_id, mcp_id, step)]
+
+    def read_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[dict]:
         if not self._connected(space_id, "mcp", mcp_id):
             raise MitacError("還沒有授權。", status=428, details=details(step, 428, "authorization required"))
-        return [*MY_TOOL_NAMES, "create_event", "send_email"]
+        return [{"name": name, "about": about} for name, about in MCP_TOOLS]
 
     def list_connectable(self, space_id: int) -> dict:
         data = {"w1": [{"server_id": 5, "server_name": "Google Calendar API（模擬）", "connected": False}],

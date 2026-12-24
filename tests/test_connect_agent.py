@@ -97,14 +97,14 @@ def test_the_choices_are_the_agents_of_the_space_and_the_ones_of_the_project(spa
     pages(space, NAME, "說故事的人")
     plan = space.plan("connect", name=NAME, want="choose")
     assert (plan["window"], plan["replaces"]) == ("choose", True)
-    assert [(one["agent_id"], one["name"], one["can_chat"]) for one in plan["project"]] == [(86, "說故事的人", True)]
-    assert [(one["agent_id"], one["name"], one["can_chat"]) for one in plan["others"]] == [(85, "little_doctor", False)]
+    assert [(one["agent_id"], one["name"], one["can_chat"]) for one in plan["agents"]] == \
+        [(85, "little_doctor", False), (86, "說故事的人", True)]   # the order of the list of step 2
 
 
 def test_an_agent_of_this_project_is_a_choice_too(space):
     made = space.make()
     plan = space.plan("connect", name=NAME, want="choose")
-    assert [one["agent_id"] for one in plan["project"]] == [made["agent_id"]]
+    assert made["agent_id"] in [one["agent_id"] for one in plan["agents"]]
     choose(space, made["agent_id"])
     [one] = space.names()["agents"]
     assert (one["name"], one["other_names"], ask_page(NAME)) == ("海盜店長", [NAME], made["app_id"])
@@ -127,7 +127,7 @@ def test_an_agent_that_is_in_the_list_already_gets_the_name_as_another_name(spac
     [one] = space.names()["agents"]
     assert (one["name"], one["other_names"], space.names()["default"]) == ("說故事的人", [NAME, "小考"], "說故事的人")
     assert ask_page(NAME) == ask_page("小考") == ask_page("說故事的人") == 1086
-    [shown] = [one for one in listed(check=True)["agents"]]
+    [shown] = [one for one in listed(check=True)["agents"] if not one["in_space"]]
     assert (shown["name"], [page["file"] for page in shown["pages"]]) == ("說故事的人", ["quiz.html"])
 
 
@@ -142,7 +142,7 @@ def test_an_old_entry_with_only_an_app_is_the_same_agent(space):
 def test_an_account_that_sees_only_the_apps_can_choose_too(space, platform):
     platform.failures = {("GET", "/spaces/2/agents"): (403, {}), ("GET", "/agents/88"): (403, {})}
     plan = space.plan("connect", name=NAME, want="choose")
-    assert [one["app_id"] for one in plan["others"]] == [1088, 1086]
+    assert [one["app_id"] for one in plan["agents"]] == [1086, 1088]
     for app in platform.apps.values():
         app["description"] = "用 App 的說明"
     assert space.answer(plan, "use", app_id=1088)["ok"]
@@ -228,8 +228,8 @@ def test_each_state_has_its_text_and_its_buttons(space, platform, state, change)
 
 
 def test_the_student_agrees_before_the_first_post(space, platform):
-    [doctor] = [one for one in listed(check=True)["space"]["agents"] if one["agent_id"] == 85]
-    assert (doctor["can_chat"], doctor["must_prepare"]) == (False, True) and "編號 85" in doctor["use_text"]
+    [doctor] = [one for one in listed(check=True)["agents"] if one["agent_id"] == 85]
+    assert (doctor["can_chat"], doctor["agent_state"], doctor["in_space"]) == (False, "not_ready", True)
     talk = this_computer().post("/api/chat/partner", json={"in_space": True, "agent_id": 85})
     assert (talk.status_code, talk.json()["code"]) == (409, "not_prepared")
     plan = space.plan("connect", agent_id=85)
@@ -327,7 +327,7 @@ def test_the_agent_stays_in_the_list_during_an_interruption_and_the_name_stays(s
     platform.failures = {("POST", "/attach_agent"): (500, {})}
     plan = space.plan("connect", agent_id=85)
     assert not space.answer(plan, "ready")["ok"]
-    assert 85 in [one["agent_id"] for one in listed(check=True)["space"]["agents"]]
+    assert 85 in [one["agent_id"] for one in listed(check=True)["agents"]]
     assert space.plan("connect", agent_id=85)["app_name"] == plan["app_name"]
 
 

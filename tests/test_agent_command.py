@@ -262,8 +262,10 @@ def test_a_new_app_is_a_choice_and_the_old_one_is_not(student, platform):
     assert student.open(student.waits("send", "pirate_shop"))["window"] == "repair"
 
 
-def test_the_first_time_with_all_tools_is_a_choice(student, vans_mcp):
+def test_the_first_time_with_all_tools_is_a_choice(student, vans_mcp, platform):
+    platform.mcp_servers, servers = [], platform.mcp_servers
     student.made()
+    platform.mcp_servers = servers
     student.write(tools=ALL)
     request = student.waits("send", "pirate_shop")
     plan = student.open(request)
@@ -271,6 +273,18 @@ def test_the_first_time_with_all_tools_is_a_choice(student, vans_mcp):
     assert student.press(request, plan, "send")["ok"]
     student.write(tools=ALL, personality="新的")   # the student agreed already
     assert student.send()[1]["result"] == "updated"
+
+
+@pytest.mark.parametrize("change, result", [({}, "unchanged"), ({"personality": "新的"}, "updated")])
+def test_another_line_of_the_tools_after_the_first_ones_sends_no_tools(student, vans_mcp, platform, change, result):
+    tools = json.dumps(student.made()["tools"])
+    platform.sent.clear()
+    student.write(tools=ALL, **change)
+    code, answer = student.send()
+    assert (code, answer["result"]) == (0, result) and "請學生在「連線設定」點這個 agent 的名字，在視窗裡勾。" in answer["message"]
+    assert [body for _, _, body in platform.sent] == [{"instruction": text} for text in change.values()]
+    [agent] = platform.agents.values()
+    assert json.dumps(agent["tools"]) == tools
 
 
 def test_a_new_agent_with_all_tools_is_a_choice(student, vans_mcp):
@@ -390,7 +404,7 @@ def test_use_connects_an_agent_and_changes_only_the_list(student, platform, teac
     student.made()
     code, answer = student("use", "88", "出題老師")
     assert (code, answer["result"], answer["name"], answer["agent_id"], answer["file"]) == (0, "connected", "出題老師", 88, None)
-    assert answer["message"] == "「出題老師」接上了，網頁可以找它了。它是別的地方做的，這裡只能用，不能改。"
+    assert answer["message"] == "「出題老師」接上了，網頁可以找它了。它是別的地方做的，所以這裡不能改它的名字、用途和個性，也不能刪。要改請到 Agent Builder。"
     assert platform.sent == []
     assert [one["name"] for one in student.project.names()["agents"]] == ["海盜店長", "出題老師"]
 
@@ -475,7 +489,7 @@ def test_list_also_makes_the_list_of_the_student_new(student, platform, teacher)
 
     def names(check=""):
         answer = this_computer().get("/api/project-agents" + check).json()
-        return [one["name"] for one in answer["space"]["agents"]]
+        return [one["name"] for one in answer["agents"] if one["in_space"]]
     assert names("/check") == ["quiz_teacher"]
     platform.agents[89] = {**teacher, "id": 89, "name": "new_one"}
     assert "new_one" not in names("/check")   # VCStage keeps the answers for 60 seconds

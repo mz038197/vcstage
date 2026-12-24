@@ -15,7 +15,7 @@ from .mitac import MitacError, NotFoundError
 from .platform_errors import MAKE_APP
 
 OLD_CHATS = "以前的對話看不到了。"
-STILL_BROKEN = "它現在還不能聊天。請在清單按「修好它」。"
+STILL_BROKEN = "它現在還不能聊天。請在清單按它的名字，再按「修好它」。"
 
 
 def entry_of(desk: Desk, record: dict) -> dict | None:

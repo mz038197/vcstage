@@ -18,8 +18,9 @@ SHORTEST_SECRET = 6   # a shorter one is also a part of normal words
 # The step in which the platform failed. The student sees this text.
 CHECK_SPACE, MAKE_AGENT, MAKE_APP, ATTACH = "檢查 Space", "建立 agent", "準備聊天", "接上聊天"
 READ_TOOLS, ADD_TOOLS, READ_BACK = "讀工具清單", "接上工具", "讀回來核對"
+READ_PROVIDERS = "讀 provider"
 UPDATE_AGENT, CHAT = "更新 agent", "聊天"
-CHECK_USE, DELETE_AGENT = "檢查誰在用它", "刪除 agent"
+CHECK_USE, DELETE_AGENT, CHECK_AGENT = "檢查誰在用它", "刪除 agent", "檢查 agent"
 
 _URL = re.compile(r"(https?://)(?:[^\s/@\"'<>]*@)?([^\s?#\"'<>]*)(?:[?#][^\s\"'<>]*)?", re.I)
 _QUOTED = r"""\\+"[^"]*"|\\*"(?:\\.|[^"\\])*"?|\\*'(?:\\.|[^'\\])*'?"""

@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Callable
 
-from . import agent_files, agent_link, agent_list, agent_names, chat_partner
+from . import agent_files, agent_first_tools, agent_link, agent_list, agent_names, chat_partner
+from .agent_compare import is_sent
 from .agent_files import ALL_TOOLS, Place, same_text
 from .agent_steps import NO_ANSWER, Steps, is_refusal, made_names, platform_name
 from .agent_tools import find_tools
@@ -192,7 +193,9 @@ def make_in_place(desk: Desk, plan: Plan, mine: Mine, given: dict, action: Calla
     student typed in 修改 before this window. action(desk, plan, given, agreed): the press, to do it again after the question of agent_names.check().
     old_app: the new agent gets this App when VCStage made it and it has no agent."""
     record, place = mine.record, desk.place
-    settings = settings_from(given["fields"]) if given.get("fields") else mine.settings
+    settings = mine.settings   # 修改 has no tools, so the line of the file stays
+    if given.get("fields"):
+        settings = settings_from({**given["fields"], "tools": settings.tools})
     agent_names.check_own(desk, mine.file, record, settings.name,
                           lambda desk, agreed: action(desk, plan, given, agreed), plan.do, agreed, kind="make")
     replaces = {key: record[key] for key in ("agent_id", "app_id")}
@@ -254,7 +257,7 @@ def resume(desk: Desk, file: str, agreed: str = "") -> dict:
     desk.tell(name=work["sent"]["name"])
     desk.keep_list(agents)
     result = send(desk, work)
-    if now and asdict(now) != work["sent"]:
+    if now and not is_sent(now, agent_files.read_record(desk.root, file)):
         result["notes"].append(FILE_CHANGED)
     return result
 
@@ -286,10 +289,10 @@ def already_done(root, place: Place, agents: dict | None, file: str) -> dict | N
         return None
     record = agent_files.read_record(root, file)
     now = agent_files.read_one(agent_files.settings_path(root, file)).settings
-    if record is None or now is None or record["tools_waiting"] or record["space_id"] != agents["space_id"] \
-            or not agent_files.find_made(place, record["space_id"], file) \
+    if record is None or now is None or not agent_first_tools.are_connected(record) \
+            or record["space_id"] != agents["space_id"] or not agent_files.find_made(place, record["space_id"], file) \
             or file not in agent_files.made_here(root, agents) \
-            or any(record["sent"][key] != value for key, value in asdict(now).items()):
+            or not is_sent(now, record):
         return None
     return success(file, record, [])
 

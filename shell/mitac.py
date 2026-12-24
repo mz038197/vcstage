@@ -13,6 +13,7 @@
     Ch.12 GET、PUT  /api/v1/spaces/{space}/agents/{agent}     PUT 只改有送的欄位
     Ch.12 DELETE /api/v1/spaces/{space}/agents/{agent}        還有 App 接著它時是 409
     Ch.12 GET  /api/v1/spaces/{space}/agents/{agent}/health
+    Ch.13 GET  /api/v1/spaces/{space}/providers、.../{id}     單一 provider 的回應裡有明文的金鑰
     Ch.17 GET  /api/v1/spaces/{space}/mcp_servers、.../{id}/tools
     Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions              我在這個 App 的 Session
     Ch.15 POST /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions
@@ -48,7 +49,7 @@ from requests.adapters import HTTPAdapter
 from . import platform_errors
 from .my_tool_calls import PlatformCall
 from .platform_errors import (ADD_TOOLS, ATTACH, CHAT, CHECK_SPACE, CHECK_USE, DELETE_AGENT, MAKE_AGENT, MAKE_APP,
-                              READ_BACK, READ_TOOLS, UPDATE_AGENT)
+                              READ_BACK, READ_PROVIDERS, READ_TOOLS, UPDATE_AGENT)
 
 # 要授權的兩種工具：(connectable 回應裡的組名, 授權連結, 撤銷授權的路徑)。平台把 API 工具叫做 "w1"。
 # 撤銷是軟刪除，而且冪等：沒有授權也回 204。
@@ -276,6 +277,7 @@ def auth_state(connected: bool, check: dict) -> str:
 
 
 CONNECTION_TIMEOUT = 5     # 秒。/version 只回版本號，平台在線就很快
+PROVIDER_TIMEOUT = 15     # 秒。讀一個 provider 時，平台會去問模型服務有哪些模型
 APP_HEALTH_TIMEOUT = 10    # 秒。App 健康檢查會檢查父代理和子代理鏈，比較慢
 
 
@@ -299,6 +301,8 @@ class MitacClient:
         self.base = base_url.rstrip("/")
         self.token: str | None = None
         self.user_id: str | None = None
+        self._unhealthy: set[tuple[int, int]] = set()   # (Space, agent)：最近一次健康檢查說不能聊天的
+        self._health_lock = threading.Lock()   # 視窗在檢查時，清單也在讀
         self.other_sessions: set[str] = set()   # 清單裡別人的 Session：不顯示、不打開，也不刪除
         self.email: str | None = None   # 登入的 Email：從平台的錯誤文字裡拿掉它
 
@@ -454,6 +458,7 @@ class MitacClient:
     def update_agent(self, space_id: int, agent_id: int, step: str = UPDATE_AGENT, **fields) -> None:
         """只送給的欄位，例如 instruction="…" 或 tools={…}。其他的設定不變。"""
         self._request("PUT", f"/api/v1/spaces/{space_id}/agents/{agent_id}", step, json=fields)
+        self.remember_health(space_id, agent_id, True)   # 以前的檢查結果是舊設定的
 
     def delete_agent(self, space_id: int, agent_id: int, step: str = DELETE_AGENT) -> None:
         """刪掉 agent，救不回來。先用 agent_delete_check.py 確定它是這個專案做的，而且沒有別的地方在用它。"""
@@ -465,9 +470,20 @@ class MitacClient:
             self._request("GET", f"/api/v1/spaces/{space_id}/agents/{agent_id}/health", step)
         except MitacError as e:
             if e.status == 400:
+                self.remember_health(space_id, agent_id, False)
                 return False
             raise
+        self.remember_health(space_id, agent_id, True)
         return True
+
+    def remember_health(self, space_id: int, agent_id: int, healthy: bool) -> None:
+        with self._health_lock:
+            (self._unhealthy.discard if healthy else self._unhealthy.add)((space_id, agent_id))
+
+    def unhealthy_in(self, space_id: int) -> set[int]:
+        """這個 Space 裡，最近一次檢查說不能聊天的 agent。"""
+        with self._health_lock:
+            return {agent for space, agent in self._unhealthy if space == space_id}
 
     def get_app(self, space_id: int, app_id: int, step: str = READ_BACK) -> dict:
         """parent_agent_id 是它接的 agent。沒有接時，沒有這個欄位。"""
@@ -504,12 +520,56 @@ class MitacClient:
 
     def list_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[str]:
         """這個帳號現在用得到的工具名字。還沒有授權時是 status 428 的 MitacError。"""
+        return [tool["name"] for tool in self.read_mcp_tools(space_id, mcp_id, step)]
+
+    def read_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[dict]:
+        """同一份清單，每一個是 {"name", "about"}。about 是 MCP Server 寫的說明，可以是空的。"""
         resp = self._request("GET", f"/api/v1/spaces/{space_id}/mcp_servers/{mcp_id}/tools", step)
         data = json_body(resp)
         tools = data.get("tools") if isinstance(data, dict) else None
         if not isinstance(tools, list) or not all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in tools):
             raise self._bad_answer("平台回傳的工具清單格式不對。", step, resp)
-        return [tool["name"] for tool in tools]
+        return [{"name": tool["name"], "about": tool["description"] if isinstance(tool.get("description"), str) else ""}
+                for tool in tools]
+
+    # --- Ch.13：provider。單一 provider 的回應裡有明文的金鑰（api_key），還有 base_url。它們不可以離開這三個函式，
+    # 所以錯誤的 details 只有步驟和狀態碼，沒有平台的文字，也沒有 error_type。
+    def list_providers(self, space_id: int) -> list[dict]:
+        """每一項只有 id、name 和 type。"""
+        status, data = self._read_with_key(f"/api/v1/spaces/{space_id}/providers")
+        items = data.get("providers") if isinstance(data, dict) else None
+        if not isinstance(items, list) or not all(map(self._is_provider, items)):
+            raise self._bad_provider(status)
+        return [self._without_key(item) for item in items]
+
+    def read_provider(self, space_id: int, provider_id: int) -> dict:
+        """只有 id、name、type 和 models。models 是模型的名字，平台問不到時是空的。"""
+        status, data = self._read_with_key(f"/api/v1/spaces/{space_id}/providers/{provider_id}")
+        if not self._is_provider(data):
+            raise self._bad_provider(status)
+        models = data.get("available_models")
+        return {**self._without_key(data), "models": [name for name in models if isinstance(name, str) and name]
+                if isinstance(models, list) else []}
+
+    def _read_with_key(self, path: str) -> tuple[int, object]:
+        try:
+            resp = self._request("GET", path, timeout=PROVIDER_TIMEOUT)   # 沒有 step：平台的文字不會進 details
+        except MitacError as error:
+            error.error_type, error.details = None, platform_errors.details(READ_PROVIDERS, error.status)
+            raise
+        return resp.status_code, json_body(resp)
+
+    @staticmethod
+    def _bad_provider(status: int) -> BadAnswerError:
+        return BadAnswerError("平台回傳的 provider 格式不對。", status=status, details=platform_errors.details(READ_PROVIDERS, status))
+
+    @staticmethod
+    def _is_provider(item) -> bool:
+        return isinstance(item, dict) and type(item.get("id")) is int and isinstance(item.get("name"), str)
+
+    @staticmethod
+    def _without_key(item: dict) -> dict:
+        return {"id": item["id"], "name": item["name"], "type": item["type"] if isinstance(item.get("type"), str) else ""}
 
     # --- Ch.8：這個 Space 裡要使用者自己授權的 MCP Server 和 API 工具，以及這個帳號授權過沒有。
     # 回應：{"w1": [{"server_id", "server_name", "connected"}], "mcp": [...]}

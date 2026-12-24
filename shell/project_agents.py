@@ -15,9 +15,13 @@
     agent_app.py      which App the agent has now
     agent_delete.py   刪除, 繼續刪除 and 接回去. agent_delete_check.py: may VCStage delete this agent now
     agent_send.py     which of them the button of a row starts, from the state of the agent
+    agent_first_tools.py  are the first tools connected? After that the platform holds the tools
     agent_tools.py    the rules for the tools of an agent. agent_tools_send.py sends them
     agent_link.py     接上: a name of a page gets an agent of the Space. Also 是同一個, and the rules of the command use
     agent_ready.py    準備好: an agent of the Space that cannot chat yet gets its App
+    agent_details.py  the window of one agent. Its buttons open the windows of the others
+    agent_save.py     儲存 in that window, for each agent of the Space. agent_ticks.py: the tools that the student ticks.
+                      agent_model.py: the provider and the model
     agent_space.py    選 Space, 換 Space and 重新建立名單. They have no window
     agent_command.py  the commands of the Coding Agent. It stands on top of this module
 
@@ -35,8 +39,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import (agent_again, agent_delete, agent_edit, agent_files, agent_link, agent_make, agent_send, agent_shared, agent_space,
-               my_tools, project_agents_list)
+from . import (agent_again, agent_delete, agent_details, agent_edit, agent_files, agent_link, agent_make, agent_send,
+               agent_shared, agent_space, my_tools, project_agents_list)
 from .agent_update import FirstChange, Missing
 from .agent_work import CHOOSE_FIRST, Asked, Desk, Plan, Stop, stops
 from .mitac import MitacClient
@@ -51,6 +55,7 @@ PLANS: dict[str, Callable[[Desk, str | None], Plan]] = {
     "send": agent_send.plan,
     "connect": agent_link.plan,
     "delete": agent_delete.plan,
+    "agent": agent_details.plan,
 }
 
 
@@ -88,6 +93,7 @@ class ProjectAgents:
         self._running: dict | None = None
         self._last: dict | None = None
         self._plans: dict[str, tuple[float, Plan]] = {}
+        self._unsettled: dict = {}   # Desk.unsettled. A plan ends after 10 minutes, and this does not
         self._plans_lock = threading.Lock()
 
     def work(self) -> dict:
@@ -95,11 +101,11 @@ class ProjectAgents:
         return {"running": self._running, "last": self._last}
 
     def plan(self, do: str, file: str | None = None, name: str | None = None, agent_id: int | None = None,
-             want: str | None = None, without_old: bool = False) -> dict:
-        """What the window shows before the student presses a button. It changes nothing. name, agent_id, want and
-        without_old: Asked.
+             want: str | None = None, without_old: bool = False, app_id: int | None = None) -> dict:
+        """What the window shows before the student presses a button. It changes nothing. name, agent_id, want,
+        without_old and app_id: Asked.
         plan_id: for answer(), 10 minutes long."""
-        asked = Asked(name, agent_id, want, without_old)
+        asked = Asked(name, agent_id, want, without_old, app_id)
 
         def look(desk: Desk) -> Plan:
             if do not in PLANS:
@@ -112,6 +118,13 @@ class ProjectAgents:
             pressed = {"create": MAKE, "edit": EDIT}.get(do)   # a plan changes nothing
             return self._with_next_step(stop.result(None), file, True, pressed)
         return self._shown(plan)
+
+    def models(self, provider_id: int) -> dict:
+        """The models of a provider that the student chose in the window of an agent. It changes nothing."""
+        try:
+            return {"ok": True, **self._run(lambda desk: agent_details.models(desk, provider_id))}
+        except Stop as stop:
+            return stop.result(None)
 
     def _shown(self, plan: Plan) -> dict:
         return {"ok": True, "do": plan.do, "plan_id": self._remember(plan), "window": plan.window, "kind": plan.kind,
@@ -241,7 +254,7 @@ class ProjectAgents:
         try:
             with stops(client):
                 return action(Desk(self._root, client, self._old_project, self._sleep, self._tell,
-                                   pages=self._pages, is_answering=self._is_answering))
+                                   pages=self._pages, is_answering=self._is_answering, unsettled=self._unsettled))
         except Stop as stop:
             if stop.code == "login_ended" and client is not None:
                 self._login_ended(client)
