@@ -1,6 +1,7 @@
-"""No file in git names Claude Code (VC-409): students also use Codex and other tools, so the name is Coding Agent.
+"""Files in git do not name Claude Code (VC-409): students also use Codex and other tools, so the name is Coding Agent.
 
-publish/template.py checks only the files that students get, and only at the publication. This test checks every file.
+Only the texts in ALLOWED and this file have the word. publish/template.py checks only the student copy, and it finds only
+the words with one space between them. This test checks all the other files in git too, and it also finds "claude-code".
 Students do not get this test, so it does not check their text.
 """
 
