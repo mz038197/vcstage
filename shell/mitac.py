@@ -233,7 +233,7 @@ def check_from_mcp_health(status: int, body) -> dict:
     error_type = (h.get("metadata") or {}).get("error_type")
     if h.get("status") == "healthy":
         return {"kind": "healthy"}
-    if error_type == "CredentialRequired":
+    if error_type in ("CredentialRequired", "MCPAuthenticationError"):   # 後者：伺服器不收這個 token，要再連結
         return {"kind": "credential_required"}
     if error_type == "OAuthRefreshError":
         return {"kind": "refresh_failed"}
@@ -245,8 +245,9 @@ def check_from_tool_test(status: int, body) -> dict:
     success: true 不代表能用：沒有授權時，錯誤放在 body_preview 裡。"""
     if status != 200 or not isinstance(body, dict):
         return {"kind": "cannot_check"}
-    if '"CredentialRequired"' in str(body.get("body_preview") or ""):
-        return {"kind": "credential_required"}
+    preview = str(body.get("body_preview") or "")
+    if '"CredentialRequired"' in preview or (not body.get("success") and "Status Code: 401" in preview):
+        return {"kind": "credential_required"}   # 401：API 不收這個 token，要再連結
     return {"kind": "healthy" if body.get("success") else "upstream_error"}
 
 
@@ -260,8 +261,8 @@ def pick_test_tool(tools: list[dict]) -> int | None:
 
 
 def auth_state(connected: bool, check: dict) -> str:
-    """一項工具的狀態，畫面用它決定標籤和按鈕：
-    ok 正常 | none 未授權 | expired 授權失效 | broken 工具故障 | unknown 已授權過（無法確認）"""
+    """一項工具的狀態，畫面用它決定燈號和按鈕（settings.js 的 AUTH_STATE）：
+    ok 能用 | none 還沒連結 | expired 連結失效，要再連結 | broken 無法使用 | unknown 無法確認"""
     kind = check.get("kind")
     if kind == "healthy":
         return "ok"
