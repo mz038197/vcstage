@@ -1,6 +1,6 @@
 # The agents of a project: made here or connected, and the pages say which ones are in use
 
-Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009.
+Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change.
 
 A student says to the Coding Agent: "Make me a pirate shopkeeper that also writes down snack orders." Before this decision, the student had to make that agent on the Agent Builder web page. Then the student had to tick it in a list. With this decision the agent is a file in the project, and VCStage makes the agent and its App on the platform from that file. An agent that already exists in the Space can be connected. There is no list to tick.
 
@@ -12,13 +12,13 @@ Vans decided these points on 2026-12-21 (VC-369):
 - When the platform and the project differ, VCStage stops and the student chooses.
 - VCStage can delete an agent on the platform. The Coding Agent can ask for it, and the student has a button. In both cases a window opens, and only the student can confirm.
 - Students of one group are in one Space, and they can update the agents of each other.
-- The part Agent 設定 lists all agents of the Space: first the ones that this project uses, with their pages, then the others, which are closed most of the time. An agent is in use when a page is connected to it.
+- The part Agent 設定 lists all agents of the Space: first the ones that this project uses, with their pages, then the others, which are closed most of the time. An agent is in use when a page is connected to it. (ADR 0013 changes this to one list.)
 - The student makes an agent with a button. Or the Coding Agent makes one, or connects one of the Space, when a page needs it.
 - The stage and the area above it show nothing about agents. That space belongs to the student.
 - The chat on the right shows who the student talks to, and the student can change it. Each agent has its own chats. This does not change the agents of the pages. The Coding Agent always writes the name of the agent in a page.
 - VCStage takes care of the App, and the student does not see this word. When an agent has no App, VCStage asks the student before it makes one.
 - 儲存 updates the agent on the platform at once.
-- The student can change and delete only the agents that this project made. All others can only be used here.
+- The student can change and delete only the agents that this project made. All others can only be used here. (ADR 0013 changes this for the tools and the provider.)
 - When two agents have the same name, VCStage shows who made them or their numbers. After a new name, it says how many pages must change, and the Coding Agent helps.
 - Before a delete, VCStage says that other projects can use the agent too, and that it cannot see them.
 - 我的工具 belong to the project. When another project uses the same agent, the agent can chat but does not have these tools there, and the screen says so.
@@ -39,7 +39,7 @@ All other points below are proposals.
 - **The files of the pages decide this, and VCStage stores no copy.** It reads the `agent.ask` calls in `stage/` again after each change, and it does not run them. So a deleted or renamed page is right at once.
 - **The files and the 名單 answer two questions, so neither overwrites the other.** The files say who is in use. The 名單 says who a name is. A name in a page that is not in the 名單 gets its own line with a next step.
 - **When VCStage cannot read a name, for example because the page builds it, it says so.** It never removes or deletes something because it found no page.
-- **An agent that was made here but has no page yet stays in the upper list,** below the others. When it has a problem, it goes to the top.
+- **An agent that was made here but has no page yet stays in the upper list,** below the others. When it has a problem, it goes to the top. (ADR 0013 replaces this order.)
 - **A page with no name still asks the 預設 agent of the 名單.** So old pages keep working. When VCStage writes the first 名單 together with an agent, this agent becomes the 預設 agent. When the student chose a Space before that, the 名單 is empty and has no 預設 agent. After the delete of the 預設 agent, and after 重新建立名單, there is also none. In these cases the student chooses one.
 
 ### The chat on the right
@@ -57,14 +57,14 @@ All other points below are proposals.
 
 - **VCStage finds an agent by the id in the 建立記錄, never by its name.** Before each change it also compares the name on the platform. The name has the file name and 8 random characters, for example `pirate_shop_k3f9a2c7`. So an id that belongs to another agent, for example on another platform, does not match. The Chinese name is in the description.
 - **There is one exception, for a creation that stopped in the middle.** VCStage writes the random name to `.vcstage/` before it asks the platform. If no answer came, it looks for exactly this name, from the same account, with exactly the content that it sent.
-- **VCStage changes only an agent with a 建立記錄.** When the project has none for the current Space, the copy in `.vcstage/made-agents.json` counts. The platform does not say who made an agent. So for all others VCStage has no button and no command that changes the agent.
+- **VCStage changes only an agent with a 建立記錄.** When the project has none for the current Space, the copy in `.vcstage/made-agents.json` counts. The platform does not say who made an agent. So for all others VCStage has no button and no command that changes the agent. (ADR 0013 makes an exception for the tools and the provider. The student changes them in the window of the agent.)
 - **VCStage deletes an App, or gives a free App to an agent, only when the name proves that VCStage made the App.** The number is not enough, because an App of another person or another platform can have the same number. The 建立記錄 keeps the name of the App that VCStage made. When the student moves the agent into another App, the chat uses that App, and VCStage does not delete it. There are two exceptions. After a delete that failed, VCStage puts the agent back into the App that it had. For half-done 建立, 準備好 or 修好它, the number in `.vcstage/made-agents.json` is enough, because the platform gave this number when VCStage made the App. 刪除 always checks the name.
-- **When this account changes an agent for the first time from this project folder, and did not make it there, the student chooses: 和組員用同一個 or 建立自己的.** To use the agent or to chat with it needs no choice. Before that choice, VCStage does not update or delete the agent. The choice stays in `.vcstage/`, with the account and the path of the folder. So a copied project and another account ask again. For a delete, the choice is only to continue or to stop. When the project uses another Space than the 建立記錄, VCStage makes a new agent and does not ask. If this project folder already made or shared one in that Space, VCStage uses that one again. This works with one Space for a class, for a group or for each student.
-- **An update changes only what the Agent 設定 holds.** That is the description, the personality and the tools that VCStage added. The model and all other settings and tools of the student stay.
+- **When this account changes an agent for the first time from this project folder, and did not make it there, the student chooses: 和組員用同一個 or 建立自己的.** To use the agent or to chat with it needs no choice. Before that choice, VCStage does not update or delete the agent. (With ADR 0013, a change of the tools or the provider in the window of the agent needs no choice. 接上工具 still needs it.) The choice stays in `.vcstage/`, with the account and the path of the folder. So a copied project and another account ask again. For a delete, the choice is only to continue or to stop. When the project uses another Space than the 建立記錄, VCStage makes a new agent and does not ask. If this project folder already made or shared one in that Space, VCStage uses that one again. This works with one Space for a class, for a group or for each student.
+- **An update changes only what the Agent 設定 holds.** That is the description, the personality and the tools that VCStage added. (With ADR 0013, an update changes the tools only to connect the first tools, when that is not done yet.) The model and all other settings and tools of the student stay.
 
 ### Edit and save
 
-- **儲存 writes the file first, and then updates the platform.** So the text of the student is safe when the platform does not answer. The line of the agent then says that the update is not done, with 再試一次.
+- **儲存 writes the file first, and then updates the platform.** So the text of the student is safe when the platform does not answer. The line of the agent then says that the update is not done, with 再試一次. (With ADR 0013, the window of the agent says this, and the line shows only the light.)
 - **The form does not overwrite the work of the Coding Agent.** When the file changed after the student opened the form, VCStage saves nothing and shows both versions. The text of the student stays.
 - **The button shows a preview when the student did not just write the content,** for example after the Coding Agent changed the file. It also shows one before VCStage makes the agent in another Space.
 
@@ -73,17 +73,17 @@ All other points below are proposals.
 - **VCStage does the work, because only its memory has the login.** The Coding Agent runs `uv run --no-sync python -m shell.agent send pirate_shop`. The command asks the running VCStage.
 - **One more port, always on `127.0.0.1`, has two kinds of entries.** The 確認視窗 and the form are pages of this port, in a frame over VCStage. An entry that can change something needs the `Origin` of this page, as in ADR 0009. The command entries need the code from `.vcstage/agent.key`, and refuse each request with an `Origin`, as in ADR 0006. So a page on the stage can use neither. It can make the window open, but it cannot answer it.
 - **A 網頁提問 can only make a hint appear, and only on the right.** When a 網頁提問 names an agent that does not work, the page gets one short text. The right side shows the reason and the next step. Another computer gets the text of ADR 0007 and no hint. VCStage makes nothing by itself, and it does not ask the question again.
-- **The command makes and updates, but it never chooses for the student.** When there is something to choose, or the tools change to 「vans-mcp 全部」, it does not send that change and VCStage opens the 確認視窗. `delete` always only opens it.
-- **VCStage compares three versions before it sends:** the file, what it sent last, and the platform now. If somebody changed the platform, the student sees both sides and chooses 用專案的, 用平台的 or 取消.
+- **The command makes and updates, but it never chooses for the student.** When there is something to choose, or the tools change to 「vans-mcp 全部」, it does not send that change and VCStage opens the 確認視窗. (With ADR 0013, the point about 「vans-mcp 全部」 is only for the first tools.) `delete` always only opens it.
+- **VCStage compares three versions before it sends:** the file, what it sent last, and the platform now. If somebody changed the platform, the student sees both sides and chooses 用專案的, 用平台的 or 取消. (With ADR 0013, other tools on the platform do not count as a difference.)
 
 ### The model
 
-- **A new agent has no model of its own. It uses the default model of the Space when it runs.** So when the teacher changes the default, all these agents change with it. An update never sends a model, so it does not change a model that the student chose on the platform. There is one fallback: when the platform refuses the agent that VCStage makes now, VCStage writes the default model of the Space into it and tries one more time.
+- **A new agent has no model of its own. It uses the default model of the Space when it runs.** So when the teacher changes the default, all these agents change with it. An update never sends a model, so it does not change a model that the student chose on the platform, or in the window of the agent (ADR 0013). There is one fallback: when the platform refuses the agent that VCStage makes now, VCStage writes the default model of the Space into it and tries one more time.
 - **VCStage makes no agent when the Space has no default model, or when it cannot find that out.** Without this check, VCStage could leave an agent on the platform that cannot chat. An update stops only when the agent has no model and the Space has no default.
 
 ### The tools
 
-- **A new agent gets only `list_my_tools` and `use_my_tool`.** This is 我的工具, the default. VCStage adds them last, and only when this account can see them in the tool list. Without them the agent can still chat, and VCStage says what is missing. If the agent does not work after that, VCStage puts the old tools back. The student can change the line 工具 to `vans-mcp 全部`.
+- **A new agent gets only `list_my_tools` and `use_my_tool`.** This is 我的工具, the default. VCStage adds them last, and only when this account can see them in the tool list. Without them the agent can still chat, and VCStage says what is missing. If the agent does not work after that, VCStage puts the old tools back. The student can change the line 工具 to `vans-mcp 全部`. (With ADR 0013, this line counts only for the first tools. After that, the student ticks the tools in the window of the agent.)
 - **VCStage does not turn on the confirmation of the platform for these tools.** A 網頁提問 cannot answer such a confirmation (`docs/design/page-question.md`, section 7). VansPod has its own question for tools that run on the computer, with its own rules (VansPod ADR 0013, 0014 and 0016).
 
 ### When the platform does something else
