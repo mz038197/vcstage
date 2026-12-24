@@ -30,8 +30,8 @@ The student's consent on the platform that lets the agent use one MCP 工具 or 
 _Avoid_: 連線, connection, login
 
 **授權狀態** (authorization state):
-Whether one authorization works now. One of: 正常, 未授權 (no authorization), 授權失效 (an authorization that no longer works), 工具故障 (the authorization works but the tool does not), 已授權過 (an authorization exists, but nobody could check it).
-_Avoid_: 已授權 (it does not tell if the authorization works)
+Whether one authorization works now. The student sees a light, and its text is one of: 能用 (green: it works, or the tool needs none), 還沒連結 (gray: no authorization), 連結失效 (red: the authorization does not work), 無法使用 (red: the check failed, and nothing shows that the authorization is the cause), 無法確認 (gray: an authorization exists, but nobody could check it).
+_Avoid_: 已授權 (it does not tell if the authorization works), 正常, 未授權, 授權失效, 工具故障, 已授權過 (the words before VC-498), 成功, 失敗, 已連結 (the light has no such text)
 
 **連線狀態** (connection state):
 Whether the student can chat with the Remote Agent now. The chip at the top of the chat shows it. One of: 已連線, 檢查連線中, 連不到 Agent Builder, agent 有問題, 無法確認 agent, 需要登入, 尚未設定, 還沒有 agent (there is no 聊天對象), 連不到本機程式, 不能在這台電腦聊天 (the browser did not open VCStage at the local address of its own computer). Only 已連線 means that the platform and the App of the 聊天對象 answered.
