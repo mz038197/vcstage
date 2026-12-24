@@ -1,7 +1,7 @@
 // The list of the tools, the chosen tool, and the update when a file changes. Loads LAST.
 
 const LIST_EVERY_MS = 1000;   // a change of a file must show within two seconds
-const FIRST_TOOL = "先讀 tools/README.md，再幫我做一個工具：（想讓工具做的事）";
+const FIRST_TOOL = "用 vcstage skill 幫我做一個工具：（想讓工具做的事）";
 
 let TOOLS = null;      // the last /api/tools list; null = no answer yet
 let CHOSEN = null;     // tool_name of the tool on the screen

@@ -211,12 +211,12 @@ def test_an_empty_question_is_refused(platform, question):
 
 def test_a_question_without_a_login_is_refused(platform, monkeypatch):
     monkeypatch.setattr(server.STATE, "client", None)
-    assert error(ask()) == (401, "not_logged_in", "尚未登入，請打開右邊的「Agent 設定」登入。")
+    assert error(ask()) == (401, "not_logged_in", "尚未登入，請打開右邊的「連線設定」登入。")
     monkeypatch.setattr(server.STATE, "client", platform)
     assert ask().status_code == 200
 
 
-NO_LIST = (400, "no_list", "還沒有選 agent，請打開「Agent 設定」完成第 2 步。")
+NO_LIST = (400, "no_list", "現在問不到 agent。請看右邊的說明。")
 
 
 def test_a_question_without_a_chosen_app_is_refused(platform, monkeypatch):
@@ -225,9 +225,9 @@ def test_a_question_without_a_chosen_app_is_refused(platform, monkeypatch):
     assert platform.calls == []
 
 
-@pytest.mark.parametrize("name", ["海盜店長", ""])
-def test_a_name_without_an_agent_list_is_refused(platform, name):
-    assert error(ask(agent=name)) == NO_LIST
+def test_a_name_without_an_agent_list_is_refused(platform):
+    assert error(ask(agent="海盜店長")) == NO_LIST
+    assert error(ask(agent=""))[:2] == (400, "no_list")
     assert platform.calls == []
     assert ask(agent=None).status_code == 200
 
@@ -301,7 +301,7 @@ def test_an_answer_without_text_is_an_error(platform, reply):
 
 class FakeResponse:
     def __init__(self, status_code=200, data=None, headers=None, lines=()):
-        self.status_code, self.headers, self.lines, self.text = status_code, headers or {}, lines, ""
+        self.status_code, self.headers, self.lines, self.content = status_code, headers or {}, lines, b""
         self.json = lambda: data
 
     def iter_lines(self, decode_unicode=False):
@@ -386,13 +386,11 @@ BAD_APPS = [NOT_JSON, ["x"], {"detail": "x"}, {"apps": None}, {"apps": ["x"]}, {
 
 
 @pytest.mark.parametrize("body", BAD_APPS, ids=str)
-def test_an_app_list_that_cannot_be_read_gives_the_names_in_the_agent_list(http, body):
+def test_an_app_list_that_cannot_be_read_does_not_change_the_answer(http, body):
     server.AGENTS_FILE.write_text(json.dumps({"space_id": 2, "default": "海盜店長", "agents": [
         {"name": "海盜店長", "purpose": "", "app_id": 76, "app_name": "pirate_shop"}]}), encoding="utf-8")
-    http.apps = body
-    assert error(ask(agent="算命師")) == (404, "agent_not_found", "找不到「算命師」，名單裡有：海盜店長。")
-    http.apps = {"apps": [{"id": 76, "name": "pirate_shop"}]}
-    assert error(ask(agent="算命師"))[2] == "找不到「算命師」，目前可以用：海盜店長。"
+    http.apps, http.reply = body, FakeResponse(404)
+    assert error(ask(agent="海盜店長")) == (404, "agent_not_found", "現在問不到「海盜店長」。請看右邊的說明。")
 
 
 @pytest.mark.parametrize("headers, text", [({"Retry-After": "12"}, "現在很多人在用，請過 12 秒再試。"),

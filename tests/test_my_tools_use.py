@@ -98,7 +98,8 @@ def example(name: str) -> dict:
 
 # --- the examples of VC-358
 def test_check_gives_the_example_answer_for_the_example_request(project):
-    assert project.check_raw(json=example("request")) == example("passed")
+    answer = project.check_raw(json=example("request"))
+    assert answer == {**example("passed"), "call_id": answer["call_id"]}   # a new one each time
     assert project.rows() == []   # the check runs nothing
 
 
@@ -143,7 +144,7 @@ def test_with_no_tools_the_answer_says_how_to_make_the_first_one(project, ask):
     shutil.rmtree(project.root / "tools")
     answer = ask("order_snack")
     assert (answer["error"], answer["tools"]) == ("tool_not_found", [])
-    assert "tools/README.md" in answer["message"]
+    assert "vcstage skill" in answer["message"]
 
 
 def test_two_tools_with_one_chinese_name_both_work(project):
@@ -419,6 +420,15 @@ def test_a_tool_does_not_get_the_values_of_env(project, monkeypatch):
     found = project.use("t")["result"]
     assert found["OTHER_SETTING"] == "stays"
     assert "fake" not in json.dumps({name: value for name, value in found.items() if name != "PYTEST_CURRENT_TEST"})
+
+
+def test_a_tool_does_not_get_the_classroom_key_that_is_no_longer_in_env(project, monkeypatch):
+    monkeypatch.setenv("VCR_API_KEY", "fake-classroom-key")   # VCStage read it at the start
+    project.write(t="import os\ndef t(): return os.getenv('VCR_API_KEY')\n")
+    (project.root / ".env").write_text("MITAC_EMAIL=fake@example.com\n", encoding="utf-8")
+    assert project.use("t")["result"] is None
+    (project.root / ".env").unlink()
+    assert project.use("t")["result"] is None
 
 
 def test_an_env_file_that_is_not_utf8_does_not_stop_the_tool(project, monkeypatch):

@@ -4,8 +4,17 @@
     Ch.3  POST /api/v1/auth/login
     Ch.28 GET  /api/v1/version                       平台在不在線（公開，一定回 200）
     Ch.11 GET  /api/v1/spaces/{space}/apps/{app}/health   選的 App 能不能用（健康時 204）
-    Ch.10 GET  /api/v1/spaces
-    Ch.11 GET  /api/v1/spaces/{space}/apps
+    Ch.10 GET  /api/v1/spaces、/api/v1/spaces/{space}     一個 Space 有它的預設模型
+    Ch.11 GET、POST /api/v1/spaces/{space}/apps
+    Ch.11 GET  /api/v1/spaces/{space}/apps/{app}、.../parent_agent
+    Ch.11 POST /api/v1/spaces/{space}/apps/{app}/attach_agent、.../detach_agents
+    Ch.11 DELETE /api/v1/spaces/{space}/apps/{app}
+    Ch.12 GET、POST /api/v1/spaces/{space}/agents
+    Ch.12 GET、PUT  /api/v1/spaces/{space}/agents/{agent}     PUT 只改有送的欄位
+    Ch.12 DELETE /api/v1/spaces/{space}/agents/{agent}        還有 App 接著它時是 409
+    Ch.12 GET  /api/v1/spaces/{space}/agents/{agent}/health
+    Ch.13 GET  /api/v1/spaces/{space}/providers、.../{id}     單一 provider 的回應裡有明文的金鑰
+    Ch.17 GET  /api/v1/spaces/{space}/mcp_servers、.../{id}/tools
     Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions              我在這個 App 的 Session
     Ch.15 POST /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions
     Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}/events  一個 Session 的對話記錄
@@ -30,11 +39,17 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 import uuid
 from typing import Callable, Iterator
 
 import requests
 from requests.adapters import HTTPAdapter
+
+from . import platform_errors
+from .my_tool_calls import PlatformCall
+from .platform_errors import (ADD_TOOLS, ATTACH, CHAT, CHECK_SPACE, CHECK_USE, DELETE_AGENT, MAKE_AGENT, MAKE_APP,
+                              READ_BACK, READ_PROVIDERS, READ_TOOLS, UPDATE_AGENT)
 
 # 要授權的兩種工具：(connectable 回應裡的組名, 授權連結, 撤銷授權的路徑)。平台把 API 工具叫做 "w1"。
 # 撤銷是軟刪除，而且冪等：沒有授權也回 204。
@@ -65,8 +80,23 @@ def without_note(text: str) -> str:
     return text.removeprefix(AFTER_STOP_PREFIX)
 
 
+# 給學生看的說明：一句白話和下一步。平台的文字只在 details。
+NO_ANSWER = "連不到 Agent Builder。請檢查網路，再試一次。"
+REPLY_FAILED = "agent 沒有回答完。請等一下再試一次。"
+TOOLS_FAILED = "它的工具現在不能用。請看「連線設定」第 3 步的授權。"
+TOOL_ERRORS = ("MCPConnectionError", "MCPAuthenticationError", "CredentialRequired")
+
+
 class MitacError(Exception):
-    """平台回了錯誤。message 是給學生看的中文說明。"""
+    """平台回了錯誤。message 是給學生看的中文說明，沒有平台的文字。
+
+    status 是 HTTP 狀態碼，沒有收到回答時是 None。判斷時用 status 和 error_type，不看英文的 detail。
+    details 是「詳細內容」（platform_errors.details），已經拿掉密碼和 token。不可以給舞台。"""
+
+    def __init__(self, message: str, status: int | None = None, error_type: str | None = None,
+                 details: dict | None = None):
+        super().__init__(message)
+        self.status, self.error_type, self.details = status, error_type, details
 
 
 class AuthError(MitacError):
@@ -84,13 +114,17 @@ class NotFoundError(MitacError):
 class TooManyError(MitacError):
     """429：太多人同時用。seconds 是平台說要等的秒數，沒有說時是 None。"""
 
-    def __init__(self, message: str, seconds: int | None = None):
-        super().__init__(message)
+    def __init__(self, message: str, seconds: int | None = None, **more):
+        super().__init__(message, **more)
         self.seconds = seconds
 
 
 class NetworkError(MitacError):
-    """連不到伺服器。"""
+    """沒有收到回答：連不到、逾時或斷線。平台可能已經做完了。"""
+
+
+class BadAnswerError(MitacError):
+    """平台說成功了，但是回答的格式不對。要做的事可能已經做完了。"""
 
 
 class ReplyStream:
@@ -100,10 +134,14 @@ class ReplyStream:
     close() 可以從別的 thread 呼叫，讀到一半也會馬上結束，而且不算錯誤。
     Python 不能從別的 thread 關掉正在跑的 generator，所以 close() 呼叫 on_close，
     例如關掉和平台的 HTTP 回應。
+
+    take_open_calls() 給還沒有結果的工具呼叫。每個呼叫只給一次，從別的 thread 呼叫也可以。
     """
 
-    def __init__(self, items: Iterator[dict], on_close: Callable[[], None] = lambda: None):
+    def __init__(self, items: Iterator[dict], on_close: Callable[[], None] = lambda: None,
+                 take_open_calls: Callable[[], list[PlatformCall]] = list):
         self._items, self._on_close, self.closed = items, on_close, False
+        self.take_open_calls = take_open_calls
 
     def __iter__(self) -> "ReplyStream":
         return self
@@ -143,6 +181,11 @@ def connect_links(base: str, connectable: dict) -> dict:
                       "connected": bool(s.get("connected"))}
                      for s in (connectable.get(group) or []) if isinstance(s, dict) and "server_id" in s]
     return out
+
+
+def is_other_user(item: dict, user_id: str | None) -> bool:
+    """這個 Session 是別人的嗎？平台沒有寫 userId 時，算自己的：路徑已經是自己的。"""
+    return user_id is not None and item.get("userId") is not None and str(item["userId"]) != user_id
 
 
 def session_list(sessions: list[dict]) -> list[dict]:
@@ -191,7 +234,7 @@ def check_from_mcp_health(status: int, body) -> dict:
     error_type = (h.get("metadata") or {}).get("error_type")
     if h.get("status") == "healthy":
         return {"kind": "healthy"}
-    if error_type == "CredentialRequired":
+    if error_type in ("CredentialRequired", "MCPAuthenticationError"):   # 後者：伺服器不收這個 token，要再連結
         return {"kind": "credential_required"}
     if error_type == "OAuthRefreshError":
         return {"kind": "refresh_failed"}
@@ -203,8 +246,9 @@ def check_from_tool_test(status: int, body) -> dict:
     success: true 不代表能用：沒有授權時，錯誤放在 body_preview 裡。"""
     if status != 200 or not isinstance(body, dict):
         return {"kind": "cannot_check"}
-    if '"CredentialRequired"' in str(body.get("body_preview") or ""):
-        return {"kind": "credential_required"}
+    preview = str(body.get("body_preview") or "")
+    if '"CredentialRequired"' in preview or (not body.get("success") and "Status Code: 401" in preview):
+        return {"kind": "credential_required"}   # 401：API 不收這個 token，要再連結
     return {"kind": "healthy" if body.get("success") else "upstream_error"}
 
 
@@ -218,8 +262,8 @@ def pick_test_tool(tools: list[dict]) -> int | None:
 
 
 def auth_state(connected: bool, check: dict) -> str:
-    """一項工具的狀態，畫面用它決定標籤和按鈕：
-    ok 正常 | none 未授權 | expired 授權失效 | broken 工具故障 | unknown 已授權過（無法確認）"""
+    """一項工具的狀態，畫面用它決定燈號和按鈕（settings.js 的 AUTH_STATE）：
+    ok 能用 | none 還沒連結 | expired 連結失效，要再連結 | broken 無法使用 | unknown 無法確認"""
     kind = check.get("kind")
     if kind == "healthy":
         return "ok"
@@ -233,6 +277,7 @@ def auth_state(connected: bool, check: dict) -> str:
 
 
 CONNECTION_TIMEOUT = 5     # 秒。/version 只回版本號，平台在線就很快
+PROVIDER_TIMEOUT = 15     # 秒。讀一個 provider 時，平台會去問模型服務有哪些模型
 APP_HEALTH_TIMEOUT = 10    # 秒。App 健康檢查會檢查父代理和子代理鏈，比較慢
 
 
@@ -256,35 +301,60 @@ class MitacClient:
         self.base = base_url.rstrip("/")
         self.token: str | None = None
         self.user_id: str | None = None
+        self._unhealthy: set[tuple[int, int]] = set()   # (Space, agent)：最近一次健康檢查說不能聊天的
+        self._health_lock = threading.Lock()   # 視窗在檢查時，清單也在讀
+        self.other_sessions: set[str] = set()   # 清單裡別人的 Session：不顯示、不打開，也不刪除
+        self.email: str | None = None   # 登入的 Email：從平台的錯誤文字裡拿掉它
 
     # --- helpers
     @property
     def headers(self) -> dict:
         return {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
-    def _request(self, method: str, path: str, **kw) -> requests.Response:
+    def _request(self, method: str, path: str, step: str | None = None, **kw) -> requests.Response:
+        """step 是哪一步（platform_errors），給「詳細內容」用。沒有 step 時，錯誤沒有 details。"""
         kw.setdefault("timeout", 30)
         try:
             resp = requests.request(method, f"{self.base}{path}", headers=self.headers, **kw)
         except requests.RequestException as e:
-            raise NetworkError(f"連不到伺服器 {self.base}：{e.__class__.__name__}") from e
-        self._check(resp)
+            raise self._no_answer(step) from e
+        self._check(resp, step)
         return resp
 
-    @staticmethod
-    def _check(resp: requests.Response) -> None:
-        if resp.status_code == 401:
-            raise AuthError("登入已失效，請重新登入。")
-        if resp.status_code == 403:
-            raise ForbiddenError("沒有權限（403）。")
-        if resp.status_code == 404:
-            raise NotFoundError("找不到（404）。")
-        if resp.status_code >= 400:
-            message = f"伺服器回傳錯誤 {resp.status_code}：{resp.text[:200]}"
-            if resp.status_code == 429:
-                wait = resp.headers.get("Retry-After", "")   # 秒數，或一個日期。日期不用
-                raise TooManyError(message, int(wait) if wait.isdecimal() else None)
-            raise MitacError(message)
+    def _details(self, step: str | None, status: int | None, body: bytes = b"", error_type: str | None = None):
+        return step and platform_errors.details(step, status, body, error_type, (self.email, self.token))
+
+    def _no_answer(self, step: str | None) -> NetworkError:
+        return NetworkError(NO_ANSWER, details=self._details(step, None))
+
+    def _bad_answer(self, message: str, step: str, resp: requests.Response) -> BadAnswerError:
+        return BadAnswerError(message, status=resp.status_code,
+                              details=self._details(step, resp.status_code, resp.content))
+
+    def _check(self, resp: requests.Response, step: str | None = None) -> None:
+        status = resp.status_code
+        if status < 400:
+            return
+        try:
+            body = resp.content
+        except requests.RequestException:   # 錯誤的內容讀到一半斷線：狀態碼就夠了
+            body = b""
+        error_type = platform_errors.error_type_of(platform_errors.read_answer(body))
+        more = {"status": status, "error_type": error_type, "details": self._details(step, status, body)}
+        if status == 401:
+            raise AuthError("登入已失效，請重新登入。", **more)
+        if step == CHAT and error_type in TOOL_ERRORS:
+            raise MitacError(TOOLS_FAILED, **more)
+        if status == 403:
+            raise ForbiddenError("沒有權限（403）。", **more)
+        if status == 404:
+            raise NotFoundError("找不到（404）。", **more)
+        if status == 429:
+            wait = resp.headers.get("Retry-After", "")   # 秒數，或一個日期。日期不用
+            seconds = int(wait) if wait.isdecimal() else None
+            raise TooManyError(f"現在很多人在用，請過 {seconds} 秒再試。" if seconds else "現在很多人在用，請過一下再試。",
+                               seconds, **more)
+        raise MitacError(f"平台出錯了（{status}）。請等一下再試一次。", **more)
 
     # --- Ch.3
     def login(self, email: str, password: str) -> str:
@@ -295,13 +365,14 @@ class MitacClient:
                 timeout=30,
             )
         except requests.RequestException as e:
-            raise NetworkError(f"連不到伺服器 {self.base}：{e.__class__.__name__}") from e
+            raise self._no_answer(None) from e
         if resp.status_code == 401:
             raise AuthError("登入失敗：帳號或密碼錯誤。")
         if resp.status_code == 403:
             raise ForbiddenError("登入失敗：帳號尚未啟用或已停權。")
-        self._check(resp)
+        self._check(resp)   # 沒有 step：密碼不留著，所以沒辦法從平台的文字裡拿掉它
         data = resp.json()
+        self.email = email
         self.token, self.user_id = data["access_token"], str(data["user_id"])
         return self.user_id
 
@@ -321,22 +392,192 @@ class MitacClient:
 
     # --- Ch.10 / Ch.11
     def list_spaces(self) -> list[dict]:
-        return self._request("GET", "/api/v1/spaces").json().get("spaces", [])
+        return self._request("GET", "/api/v1/spaces", CHECK_SPACE).json().get("spaces", [])
 
-    def list_apps(self, space_id: int) -> list[dict]:
-        data = json_body(self._request("GET", f"/api/v1/spaces/{space_id}/apps"))
-        apps = data.get("apps") if isinstance(data, dict) else None
-        if not isinstance(apps, list) or not all(isinstance(app, dict) and {"id", "name"} <= app.keys() for app in apps):
-            raise MitacError("平台回傳的 App 清單格式不對。")
-        return apps
+    def list_apps(self, space_id: int, agent_id: int | None = None, name: str | None = None,
+                  step: str = CHECK_SPACE) -> list[dict]:
+        """agent_id：只要掛了這個 agent 的 App。name 的過濾不一定是完全相同，所以呼叫的人要自己再比一次。"""
+        return self._read_list(f"/api/v1/spaces/{space_id}/apps", "apps", step, "平台回傳的清單格式不對。",
+                               agent_id=agent_id, name=name)
+
+    def list_apps_of(self, space_id: int, agent_id: int, step: str = CHECK_USE) -> tuple[list[dict], bool]:
+        """掛了這個 agent 的 App，和平台是不是還有沒給的。"""
+        return self._read_page(f"/api/v1/spaces/{space_id}/apps", "apps", step, "平台回傳的清單格式不對。",
+                               agent_id=agent_id)
+
+    def _read_list(self, path: str, field: str, step: str, message: str, **filters) -> list[dict]:
+        return self._read_page(path, field, step, message, **filters)[0]
+
+    def _read_page(self, path: str, field: str, step: str, message: str, **filters) -> tuple[list[dict], bool]:
+        """一份清單，和平台是不是還有沒給的（回應裡有總數，而且比較多）。"""
+        params = {key: value for key, value in filters.items() if value is not None}
+        resp = self._request("GET", path, step, **({"params": params} if params else {}))
+        data = json_body(resp)
+        items = data.get(field) if isinstance(data, dict) else None
+        if not isinstance(items, list) or not all(isinstance(i, dict) and {"id", "name"} <= i.keys() for i in items):
+            raise self._bad_answer(message, step, resp)
+        totals = [data[key] for key in ("total", "total_count", "count") if type(data.get(key)) is int]
+        return items, max(totals, default=0) > len(items)
+
+    # --- Ch.10 / Ch.11 / Ch.12 / Ch.17：建立 agent 和讀回來（docs/design/make-agent.md 第 6 節）。
+    # step 可以換，因為同一個呼叫會用在不同的步驟。POST 沒有收到回答時不會自己再試：會多出一個。
+    def _read_item(self, method: str, path: str, step: str, **kw) -> dict:
+        """一個有 id 的物件。"""
+        resp = self._request(method, path, step, **kw)
+        data = json_body(resp)
+        if not isinstance(data, dict) or type(data.get("id")) is not int:
+            raise self._bad_answer("平台回傳的格式不對。請等一下再試一次。", step, resp)
+        return data
+
+    def get_space(self, space_id: int, step: str = CHECK_SPACE) -> dict:
+        """有 default_llm_provider_id 和 default_llm_model_name。沒有設定時是 null，或沒有這個欄位。"""
+        return self._read_item("GET", f"/api/v1/spaces/{space_id}", step)
+
+    def list_agents(self, space_id: int, name: str | None = None, step: str = MAKE_AGENT) -> list[dict]:
+        """只有基本欄位，沒有 instruction 和 tools。name 的過濾不一定是完全相同，所以呼叫的人要自己再比一次。"""
+        return self._read_list(f"/api/v1/spaces/{space_id}/agents", "agents", step,
+                               "平台回傳的 agent 清單格式不對。", name=name)
+
+    def list_all_agents(self, space_id: int, can_chat: bool = False, step: str = CHECK_SPACE) -> tuple[list[dict], bool]:
+        """Space 裡全部的 agent，只有基本欄位，和平台是不是還有沒給的。can_chat：只要已經有 App 的。"""
+        return self._read_page(f"/api/v1/spaces/{space_id}/agents", "agents", step,
+                               "平台回傳的 agent 清單格式不對。", parent="true" if can_chat else None)
+
+    def get_agent(self, space_id: int, agent_id: int, step: str = READ_BACK) -> dict:
+        """完整的 agent。沒有設定的欄位不會出現，例如 tools、provider_id。"""
+        return self._read_item("GET", f"/api/v1/spaces/{space_id}/agents/{agent_id}", step)
+
+    def create_agent(self, space_id: int, name: str, description: str, instruction: str,
+                     provider_id: int | None = None, model_name: str | None = None, step: str = MAKE_AGENT) -> int:
+        """新的 agent 的編號。沒有給模型時不送那兩個欄位：平台在執行時用 Space 的預設。"""
+        body = {"type": "llm", "name": name, "description": description, "instruction": instruction}
+        if provider_id is not None:
+            body.update(provider_id=provider_id, model_name=model_name)
+        return self._read_item("POST", f"/api/v1/spaces/{space_id}/agents", step, json=body)["id"]
+
+    def update_agent(self, space_id: int, agent_id: int, step: str = UPDATE_AGENT, **fields) -> None:
+        """只送給的欄位，例如 instruction="…" 或 tools={…}。其他的設定不變。"""
+        self._request("PUT", f"/api/v1/spaces/{space_id}/agents/{agent_id}", step, json=fields)
+        self.remember_health(space_id, agent_id, True)   # 以前的檢查結果是舊設定的
+
+    def delete_agent(self, space_id: int, agent_id: int, step: str = DELETE_AGENT) -> None:
+        """刪掉 agent，救不回來。先用 agent_delete_check.py 確定它是這個專案做的，而且沒有別的地方在用它。"""
+        self._request("DELETE", f"/api/v1/spaces/{space_id}/agents/{agent_id}", step)
+
+    def agent_is_healthy(self, space_id: int, agent_id: int, step: str = ADD_TOOLS) -> bool:
+        """平台說 agent 可不可以執行。400 是不可以。其他的錯誤和沒有回答，照樣是例外：那時不知道。"""
+        try:
+            self._request("GET", f"/api/v1/spaces/{space_id}/agents/{agent_id}/health", step)
+        except MitacError as e:
+            if e.status == 400:
+                self.remember_health(space_id, agent_id, False)
+                return False
+            raise
+        self.remember_health(space_id, agent_id, True)
+        return True
+
+    def remember_health(self, space_id: int, agent_id: int, healthy: bool) -> None:
+        with self._health_lock:
+            (self._unhealthy.discard if healthy else self._unhealthy.add)((space_id, agent_id))
+
+    def unhealthy_in(self, space_id: int) -> set[int]:
+        """這個 Space 裡，最近一次檢查說不能聊天的 agent。"""
+        with self._health_lock:
+            return {agent for space, agent in self._unhealthy if space == space_id}
+
+    def get_app(self, space_id: int, app_id: int, step: str = READ_BACK) -> dict:
+        """parent_agent_id 是它接的 agent。沒有接時，沒有這個欄位。"""
+        return self._read_item("GET", f"/api/v1/spaces/{space_id}/apps/{app_id}", step)
+
+    def parent_agent(self, space_id: int, app_id: int, step: str = READ_BACK) -> dict:
+        """App 接的 agent，完整的設定。App 不在，或沒有接 agent 時，都是 NotFoundError。"""
+        return self._read_item("GET", f"/api/v1/spaces/{space_id}/apps/{app_id}/parent_agent", step)
+
+    def create_app(self, space_id: int, name: str, description: str, step: str = MAKE_APP) -> int:
+        """新的 App 的編號。它還沒有接 agent。"""
+        return self._read_item("POST", f"/api/v1/spaces/{space_id}/apps", step,
+                               json={"name": name, "description": description})["id"]
+
+    def delete_app(self, space_id: int, app_id: int, step: str = MAKE_APP) -> None:
+        """刪掉 App。先確定它是 VCStage 自己建的，因為刪了就救不回來。"""
+        self._request("DELETE", f"/api/v1/spaces/{space_id}/apps/{app_id}", step)
+
+    def attach_agent(self, space_id: int, app_id: int, agent_id: int, step: str = ATTACH) -> None:
+        """把 agent 接上 App。平台會先檢查 agent，不能執行時是 400。"""
+        self._request("POST", f"/api/v1/spaces/{space_id}/apps/{app_id}/attach_agent", step, json={"agent_id": agent_id})
+
+    def detach_agents(self, space_id: int, app_id: int, step: str = DELETE_AGENT) -> None:
+        """解除 App 接的全部 agent，不只一個。先確定裡面沒有別的 agent。"""
+        self._request("POST", f"/api/v1/spaces/{space_id}/apps/{app_id}/detach_agents", step)
+
+    def list_mcp_servers(self, space_id: int, step: str = READ_TOOLS) -> list[dict]:
+        """每一項有 id、mcp_name 和 url。"""
+        resp = self._request("GET", f"/api/v1/spaces/{space_id}/mcp_servers", step)
+        data = json_body(resp)
+        if not isinstance(data, list) or not all(isinstance(item, dict) and "id" in item for item in data):
+            raise self._bad_answer("平台回傳的 MCP 清單格式不對。", step, resp)
+        return data
+
+    def list_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[str]:
+        """這個帳號現在用得到的工具名字。還沒有授權時是 status 428 的 MitacError。"""
+        return [tool["name"] for tool in self.read_mcp_tools(space_id, mcp_id, step)]
+
+    def read_mcp_tools(self, space_id: int, mcp_id: int, step: str = READ_TOOLS) -> list[dict]:
+        """同一份清單，每一個是 {"name", "about"}。about 是 MCP Server 寫的說明，可以是空的。"""
+        resp = self._request("GET", f"/api/v1/spaces/{space_id}/mcp_servers/{mcp_id}/tools", step)
+        data = json_body(resp)
+        tools = data.get("tools") if isinstance(data, dict) else None
+        if not isinstance(tools, list) or not all(isinstance(t, dict) and isinstance(t.get("name"), str) for t in tools):
+            raise self._bad_answer("平台回傳的工具清單格式不對。", step, resp)
+        return [{"name": tool["name"], "about": tool["description"] if isinstance(tool.get("description"), str) else ""}
+                for tool in tools]
+
+    # --- Ch.13：provider。單一 provider 的回應裡有明文的金鑰（api_key），還有 base_url。它們不可以離開這三個函式，
+    # 所以錯誤的 details 只有步驟和狀態碼，沒有平台的文字，也沒有 error_type。
+    def list_providers(self, space_id: int) -> list[dict]:
+        """每一項只有 id、name 和 type。"""
+        status, data = self._read_with_key(f"/api/v1/spaces/{space_id}/providers")
+        items = data.get("providers") if isinstance(data, dict) else None
+        if not isinstance(items, list) or not all(map(self._is_provider, items)):
+            raise self._bad_provider(status)
+        return [self._without_key(item) for item in items]
+
+    def read_provider(self, space_id: int, provider_id: int) -> dict:
+        """只有 id、name、type 和 models。models 是模型的名字，平台問不到時是空的。"""
+        status, data = self._read_with_key(f"/api/v1/spaces/{space_id}/providers/{provider_id}")
+        if not self._is_provider(data):
+            raise self._bad_provider(status)
+        models = data.get("available_models")
+        return {**self._without_key(data), "models": [name for name in models if isinstance(name, str) and name]
+                if isinstance(models, list) else []}
+
+    def _read_with_key(self, path: str) -> tuple[int, object]:
+        try:
+            resp = self._request("GET", path, timeout=PROVIDER_TIMEOUT)   # 沒有 step：平台的文字不會進 details
+        except MitacError as error:
+            error.error_type, error.details = None, platform_errors.details(READ_PROVIDERS, error.status)
+            raise
+        return resp.status_code, json_body(resp)
+
+    @staticmethod
+    def _bad_provider(status: int) -> BadAnswerError:
+        return BadAnswerError("平台回傳的 provider 格式不對。", status=status, details=platform_errors.details(READ_PROVIDERS, status))
+
+    @staticmethod
+    def _is_provider(item) -> bool:
+        return isinstance(item, dict) and type(item.get("id")) is int and isinstance(item.get("name"), str)
+
+    @staticmethod
+    def _without_key(item: dict) -> dict:
+        return {"id": item["id"], "name": item["name"], "type": item["type"] if isinstance(item.get("type"), str) else ""}
 
     # --- Ch.8：這個 Space 裡要使用者自己授權的 MCP Server 和 API 工具，以及這個帳號授權過沒有。
     # 回應：{"w1": [{"server_id", "server_name", "connected"}], "mcp": [...]}
     def list_connectable(self, space_id: int) -> dict:
-        resp = self._request("GET", "/api/v1/identity/oauth/connectable", params={"space_id": space_id})
+        resp = self._request("GET", "/api/v1/identity/oauth/connectable", READ_TOOLS, params={"space_id": space_id})
         data = json_body(resp)
         if not isinstance(data, dict):
-            raise MitacError("平台回傳的授權清單格式不對。")
+            raise self._bad_answer("平台回傳的授權清單格式不對。", READ_TOOLS, resp)
         return data
 
     # --- Ch.8 / Ch.9：撤銷自己的一項授權。kind 是 "mcp" 或 "api"。
@@ -348,19 +589,29 @@ class MitacClient:
         return f"/api/v1/spaces/{space_id}/apps/{app_id}/users/{self.user_id}/sessions"
 
     def list_sessions(self, space_id: int, app_id: int) -> list[dict]:
-        return session_list(self._request("GET", self._sessions_path(space_id, app_id)).json().get("sessions", []))
+        found = self._request("GET", self._sessions_path(space_id, app_id), CHAT).json().get("sessions", [])
+        others = {s["id"] for s in found if isinstance(s, dict) and s.get("id") and is_other_user(s, self.user_id)}
+        self.other_sessions |= others
+        return [s for s in session_list(found) if s["id"] not in others]
+
+    def _check_mine(self, session_id: str) -> None:
+        if session_id in self.other_sessions:
+            raise NotFoundError("找不到這個對話。")
 
     def session_history(self, space_id: int, app_id: int, session_id: str) -> list[dict]:
-        data = self._request("GET", f"{self._sessions_path(space_id, app_id)}/{session_id}/events").json()
+        self._check_mine(session_id)
+        data = self._request("GET", f"{self._sessions_path(space_id, app_id)}/{session_id}/events", CHAT).json()
+        if is_other_user(data, self.user_id):
+            self.other_sessions.add(session_id)
+            self._check_mine(session_id)
         return chat_history(data.get("events") or [])
 
     def create_session(self, space_id: int, app_id: int, name: str, session_id: str | None = None) -> str:
         """session_id：自己指定 ID。網頁提問用 page- 開頭的 ID（docs/adr/0008）。"""
         wanted = session_id or f"stage-{uuid.uuid4().hex[:12]}"
-        data = json_body(self._request(
-            "POST", self._sessions_path(space_id, app_id),
-            json={"session_id": wanted, "session_name": name},
-        ))
+        resp = self._request("POST", self._sessions_path(space_id, app_id), CHAT,
+                             json={"session_id": wanted, "session_name": name})
+        data = json_body(resp)
         made = data.get("id") if isinstance(data, dict) else None
         if not isinstance(made, str) or not made:
             def delete() -> None:
@@ -370,11 +621,12 @@ class MitacClient:
                     pass   # the error below is the one that counts
             # The platform may have made it. In the background: the student does not wait for the delete.
             threading.Thread(target=delete, daemon=True).start()
-            raise MitacError("平台回傳的 Session 格式不對。")
+            raise self._bad_answer("平台回傳的 Session 格式不對。", CHAT, resp)
         return made
 
     def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
-        self._request("DELETE", f"{self._sessions_path(space_id, app_id)}/{session_id}")
+        self._check_mine(session_id)
+        self._request("DELETE", f"{self._sessions_path(space_id, app_id)}/{session_id}", CHAT)
 
     # --- Ch.17 / Ch.19：授權還能不能用。只回檢查結果，不丟例外（401 和連不到除外）。
     def _probe(self, method: str, path: str, **kw) -> tuple[int, object]:
@@ -382,9 +634,9 @@ class MitacClient:
         try:
             resp = requests.request(method, f"{self.base}{path}", headers=self.headers, **kw)
         except requests.RequestException as e:
-            raise NetworkError(f"連不到伺服器 {self.base}：{e.__class__.__name__}") from e
+            raise self._no_answer(READ_TOOLS) from e
         if resp.status_code == 401:
-            raise AuthError("登入已失效，請重新登入。")
+            self._check(resp, READ_TOOLS)
         try:
             return resp.status_code, resp.json()
         except ValueError:
@@ -441,20 +693,21 @@ class MitacClient:
                         timeout=(30, 300),
                     )
             except requests.RequestException as e:
-                raise NetworkError(f"連不到伺服器 {self.base}：{e.__class__.__name__}") from e
+                raise self._no_answer(CHAT) from e
             responses.append(resp)
             if stream.closed:   # 送出請求的時候，close() 來了
                 resp.close()
                 return
             with resp:
-                self._check(resp)
+                self._check(resp, CHAT)
                 resp.encoding = "utf-8"
                 try:
-                    yield from reply_items(resp.iter_lines(decode_unicode=True))
+                    yield from reply_items(resp.iter_lines(decode_unicode=True), calls, (self.email, self.token))
                 except requests.RequestException as e:
-                    raise NetworkError(f"串流中斷：{e.__class__.__name__}") from e
+                    raise self._no_answer(CHAT) from e
 
-        stream = ReplyStream(items(), close)
+        calls = OpenCalls()
+        stream = ReplyStream(items(), close, calls.take)
         return stream
 
 
@@ -504,7 +757,8 @@ def shutdown_socket(sock: socket.socket) -> None:
         pass
 
 
-def reply_items(lines: Iterator[str]) -> Iterator[dict]:
+def reply_items(lines: Iterator[str], calls: OpenCalls | None = None,
+                secrets: tuple[str | None, ...] = ()) -> Iterator[dict]:
     """把 run_sse 的 SSE 行變成回覆的項目：{"delta": "<文字>"}，或 agent 動態
     {"activity": "thinking"} / {"activity": "tool", "tool": "<functionCall.name>"}，
     參數裡有 tool_name 時，多一個 "tool_name"。其他參數不帶出來。
@@ -515,13 +769,13 @@ def reply_items(lines: Iterator[str]) -> Iterator[dict]:
     - event: hide 和不認得的 event：什麼都不給。
     - streaming 時 partial 事件一段一段送文字和 thought，最後的完整事件會重複它們。
       同一個 author 送過 partial 之後，跳過它完整事件的 text 和 thought，但照樣處理 functionCall 和 functionResponse。
-    - 同一次工具呼叫的事件可以來好幾次，後面的可能少了名字或參數。少的用前面的補（_Calls）。
+    - 同一次工具呼叫的事件可以來好幾次，後面的可能少了名字或參數。少的用前面的補（OpenCalls）。
     - 和上一個一樣的 agent 動態不再送。
-    - 事件裡有 error 就丟 MitacError。
+    - 事件裡有 error 就丟 MitacError。secrets 是要從它的 details 拿掉的文字。
     """
     sent_partial: set[str] = set()   # 送過 partial 事件的 author
     last_activity: dict | None = None
-    calls = _Calls()
+    calls = calls or OpenCalls()
     display_mode = "display"
     for line in lines:
         if not line:
@@ -537,7 +791,9 @@ def reply_items(lines: Iterator[str]) -> Iterator[dict]:
         except json.JSONDecodeError:
             continue
         if "error" in event:
-            raise MitacError(f"Agent 回報錯誤：{event['error']}（{event.get('error_type')}）")
+            error_type = platform_errors.error_type_of(event)
+            raise MitacError(TOOLS_FAILED if error_type in TOOL_ERRORS else REPLY_FAILED, error_type=error_type,
+                             details=platform_errors.details(CHAT, None, json.dumps(event).encode(), secrets=secrets))
         hidden = display_mode not in ("display", "thinking")   # hide，或平台以後加的模式
         is_partial = bool(event.get("partial"))
         author = event.get("author") or ""
@@ -545,17 +801,19 @@ def reply_items(lines: Iterator[str]) -> Iterator[dict]:
         for part in (event.get("content") or {}).get("parts") or []:
             if part.get("functionResponse"):   # 藏起來的結果也讓呼叫結束
                 calls.end(part["functionResponse"].get("id"), part["functionResponse"].get("name"))
-            if hidden:
+            if hidden and not part.get("functionCall"):   # 藏起來的呼叫也要記住：停止時它也要停
                 continue
             item = _part_item(part, display_mode, skip_text=not is_partial and author in sent_partial)
             if item is None:
                 continue
+            if part.get("functionCall"):
+                item = calls.complete(part["functionCall"].get("id"), author, item, part["functionCall"].get("args"))
+            if hidden:
+                continue
             if is_partial:
                 sent_partial.add(author)
-            if part.get("functionCall"):
-                item = calls.complete(part["functionCall"].get("id"), author, item)
-                if item is None:
-                    continue
+            if item is None:
+                continue
             if "activity" in item:
                 if item == last_activity:
                     continue
@@ -565,36 +823,49 @@ def reply_items(lines: Iterator[str]) -> Iterator[dict]:
             yield item
 
 
-class _Calls:
+class OpenCalls:
     """一則回覆裡還沒有結果的工具呼叫。同一次呼叫的事件少了名字或 tool_name 時，從這裡補。
+    按「停止」時，另一個 thread 用 take() 拿走它們。
 
     平台文件沒有寫 functionCall 有沒有 id。兩邊都有 id 時，只看 id。
     不然就看已經知道的 author、名字和 tool_name 有沒有不同。同一個事件裡的是不同的呼叫。
     """
 
     def __init__(self):
-        self._open: list[dict] = []   # {"id", "author", "event", "tool", "tool_name"}，新的在後面
+        self._open: list[dict] = []   # {"id", "author", "event", "tool", "tool_name", "args", "seen"}，新的在後面
         self._event = 0
+        self._lock = threading.Lock()
 
     def next_event(self) -> None:
         self._event += 1
 
-    def complete(self, call_id, author: str, item: dict) -> dict | None:
+    def take(self) -> list[PlatformCall]:
+        """拿走現在還沒有結果的呼叫。"""
+        with self._lock:
+            taken, self._open = self._open, []
+        return [PlatformCall(call["tool"], call["tool_name"], call["args"], call["seen"]) for call in taken]
+
+    def complete(self, call_id, author: str, item: dict, args=None) -> dict | None:
         """補好的 tool_item()，或 None：還不知道工具的名字，所以什麼都不顯示。"""
         name, tool_name = item["tool"], item.get("tool_name")
         tool = name or ("use_my_tool" if tool_name else "")   # tool_name 是 use_my_tool 的參數
-        call = next((call for call in reversed(self._open) if call["event"] != self._event
-                     and self._fits(call, call_id, author=author, tool=tool, tool_name=tool_name)), None)
-        if call is None:
-            call = {"id": None, "author": author, "tool": tool, "tool_name": None}
-            self._open.append(call)
-        call.update(id=call_id or call["id"], tool=name or call["tool"] or tool,
-                    tool_name=tool_name or call["tool_name"], event=self._event)
+        with self._lock:
+            call = next((call for call in reversed(self._open) if call["event"] != self._event
+                         and self._fits(call, call_id, author=author, tool=tool, tool_name=tool_name)), None)
+            if call is None:
+                call = {"id": None, "author": author, "tool": tool, "tool_name": None, "args": None,
+                        "seen": time.monotonic()}
+                self._open.append(call)
+            call.update(id=call_id or call["id"], tool=name or call["tool"] or tool,
+                        tool_name=tool_name or call["tool_name"], event=self._event)
+            if isinstance(args, dict) and (args or call["args"] is None):
+                call["args"] = args
         return tool_item(call["tool"], call["tool_name"]) if call["tool"] else None
 
     def end(self, call_id, name: str | None) -> None:
         """工具有結果了，它的呼叫就結束。沒有 id 時看名字：同名的都結束。連名字也沒有時，全部結束。"""
-        self._open = [call for call in self._open if not self._fits(call, call_id, tool=name)]
+        with self._lock:
+            self._open = [call for call in self._open if not self._fits(call, call_id, tool=name)]
 
     @staticmethod
     def _fits(call: dict, call_id, **known) -> bool:

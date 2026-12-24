@@ -13,6 +13,19 @@ function esc(s){
     ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
+// The light of each Agent 狀態 and its words (shell/agent_state.py), for the list of step 2 and the window of an agent.
+const AGENT_LIGHTS = {ok: ["good lit", "正常"], failed: ["red", "失敗"], not_ready: ["gray", "還沒好"]};
+
+// 詳細內容 of a platform error, closed at first (docs/design/make-agent.md, section 8.1). The backend took the
+// secrets out. d: {step, status, error_type, platform_says}, or nothing. open and onToggle keep it open after a new render.
+function detailsBox(d, open, onToggle){
+  if (!d) return "";
+  const lines = [["步驟", d.step], ["狀態碼", d.status === null ? (d.error_type ? "" : "沒有回答") : d.status],
+                 ["錯誤種類", d.error_type], ["平台的文字", d.platform_says]].filter(([, text]) => text);
+  return `<details class="platform-details" ${open ? "open" : ""} ontoggle="${esc(onToggle)}"><summary>詳細內容</summary>
+    <dl>${lines.map(([name, text]) => `<dt>${name}</dt><dd>${esc(text)}</dd>`).join("")}</dl></details>`;
+}
+
 // Returns {ok, status, data}. A network error gives status 0.
 async function api(method, url, body){
   try {
@@ -52,9 +65,9 @@ async function checkPlatform(force){
   if (r.status === 0){ STATUS = null; syncConn(); return; }
   if (key !== PLATFORM_KEY) return checkPlatform(true);   // the login or the App changed during the check
   PLATFORM = r.ok ? r.data.state : "unknown";
-  // "relogin": the server forgot the login. "setup": the local program restarted and has no login.
+  // "relogin": the server forgot the login. "setup": the local program restarted and has no login. "no_agent": agents.json changed.
   // Read /api/status again, so the chip and the re-login card show the new state.
-  if (PLATFORM === "relogin" || PLATFORM === "setup"){ PLATFORM = null; return loadStatus(); }
+  if (["relogin", "setup", "no_agent"].includes(PLATFORM)){ PLATFORM = null; return loadStatus(); }
   syncConn();
 }
 

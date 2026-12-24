@@ -1,0 +1,93 @@
+# The publish workflow starts when the workflow with this name is complete. If you change the name, change it there too.
+name: Tests
+
+# Runs all tests on every pull request and on every push to master.
+# In series they take about 14 minutes, so tests/groups.py divides them into groups that run at the same time.
+# This workflow needs no secrets.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new commit in a pull request cancels the older run. Each push to master has its own group, because GitHub
+  # also cancels a run that waits in a group, and each commit of master needs its own result.
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UV_PYTHON: "3.14"
+
+jobs:
+  group:
+    name: group ${{ matrix.group }}
+    # Some tests run only on Windows. The students also use Windows.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      # The other groups go on, so one run shows all the failures.
+      fail-fast: false
+      matrix:
+        # To change the number of groups, change only this list.
+        group: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --locked
+
+      - name: Run the tests of this group
+        run: uv run python tests/groups.py run ${{ matrix.group }} ${{ strategy.job-total }} results/tests.xml
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-${{ matrix.group }}
+          path: results/tests.xml
+          if-no-files-found: error
+          overwrite: true # when somebody runs a failed group again
+          retention-days: 7
+
+  # A skipped job counts as passed for GitHub, so this job also runs, and fails, when a group failed.
+  every-test-ran:
+    name: every test ran
+    needs: group
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Make sure that each group passed
+        run: test "${{ needs.group.result }}" = success
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install Python and dependencies
+        run: uv sync --locked
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: results
+
+      - name: Make sure that every test ran one time and no test was skipped
+        run: uv run python tests/groups.py check results

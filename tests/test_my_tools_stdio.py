@@ -29,7 +29,7 @@ def project(tmp_path):
 
 
 def test_a_coding_agent_lists_the_tools_and_uses_add_note_without_vcstage(project):
-    [server] = json.loads((project / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"].values()
+    server = json.loads((project / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["my-tools"]
 
     async def talk():
         command = StdioServerParameters(command=server["command"], args=server["args"], cwd=project)
@@ -40,7 +40,7 @@ def test_a_coding_agent_lists_the_tools_and_uses_add_note_without_vcstage(projec
 
     instructions, listed, used = anyio.run(talk)
 
-    assert "tools/README.md" in instructions
+    assert ".agents/skills/vcstage/SKILL.md" in instructions
     assert listed.structured_content == {"ok": True, "tools": [{
         "tool_name": "add_note", "title": "新增筆記", "purpose": "在 notes 資料表新增一則筆記。",
         "values": [{"name": "text", "label": "筆記內容", "type": "text", "required": True}], "usable": True}]}
@@ -53,7 +53,7 @@ def test_a_coding_agent_lists_the_tools_and_uses_add_note_without_vcstage(projec
 
 def test_the_environment_can_change_while_a_coding_agent_holds_the_command_open(project):
     """Windows locks an open .exe, so the command must not be a script of this project (docs/adr/0006)."""
-    [server] = json.loads((project / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"].values()
+    server = json.loads((project / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["my-tools"]
     env = {name: value for name, value in os.environ.items() if name not in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT")}
 
     async def talk():

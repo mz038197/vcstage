@@ -3,7 +3,10 @@
 The event shapes below are copied from a real Session (App 74, 2026-12-07), with shorter texts.
 """
 
-from shell.mitac import AFTER_STOP_NOTE, AFTER_STOP_PREFIX, chat_history, session_list
+import pytest
+from fake_platform import FakePlatform
+
+from shell.mitac import AFTER_STOP_NOTE, AFTER_STOP_PREFIX, NotFoundError, chat_history, session_list
 
 
 def user(text):
@@ -79,3 +82,34 @@ def test_the_session_list_is_newest_first_with_short_fields():
 
 def test_a_session_without_a_name_shows_its_id():
     assert session_list([{"id": "x1"}]) == [{"id": "x1", "name": "x1", "updated": 0}]
+
+
+def test_a_session_of_another_user_is_not_shown_not_opened_and_not_deleted():
+    platform = FakePlatform()
+    try:
+        client = platform.client()   # the user 7
+        platform.failures["sessions"] = (200, {"sessions": [
+            {"id": "mine", "userId": "7"}, {"id": "mine-too", "userId": 7}, {"id": "no-user"},
+            {"id": "other", "userId": "8"}]})
+        assert {session["id"] for session in client.list_sessions(2, 81)} == {"mine", "mine-too", "no-user"}
+        for action in (client.session_history, client.delete_session):
+            with pytest.raises(NotFoundError):
+                action(2, 81, "other")
+        assert "delete" not in platform.calls
+        client.delete_session(2, 81, "mine")
+        assert platform.calls == ["delete"]
+    finally:
+        platform.stop()
+
+
+def test_a_history_of_another_user_is_not_opened():
+    platform = FakePlatform()
+    try:
+        client = platform.client()
+        platform.failures["GET", "/s1/events"] = (200, {"userId": "8", "events": [user("不是我的")]})
+        platform.failures["GET", "/s2/events"] = (200, {"userId": "7", "events": [user("我的")]})
+        with pytest.raises(NotFoundError):
+            client.session_history(2, 81, "s1")
+        assert client.session_history(2, 81, "s2") == [{"role": "user", "text": "我的"}]
+    finally:
+        platform.stop()

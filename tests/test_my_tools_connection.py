@@ -1,4 +1,4 @@
-"""工具連線 on the 我的工具 page: the three states, and 測試連線 with the 預設 agent (docs/adr/0009)."""
+"""工具連線 on the 我的工具 page: the three states, and 測試連線 with the 聊天對象 (docs/adr/0009)."""
 
 import asyncio
 import gc
@@ -53,6 +53,8 @@ def run_app(tmp_path, monkeypatch, platform):
 
     monkeypatch.setattr(server, "ROOT", tmp_path)
     monkeypatch.setattr(server.STATE, "tools_page", None)
+    monkeypatch.setattr(server.STATE, "agent_window", None)
+    monkeypatch.setattr(server.STATE, "agent_window_problem", "")
     monkeypatch.setattr(sys, "argv", ["app", "--no-browser"])
     run.root = tmp_path
     return run
@@ -141,8 +143,9 @@ def test_connected_needs_the_tool_in_the_events_and_a_request(run_app, platform)
 def assert_not_connected(answer: dict) -> None:
     assert (answer["ok"], answer["state"]) == (True, "waiting")
     checks = "\n".join(answer["checks"])
-    for words in ("Vans MCP", "list_my_tools", "use_my_tool", "VansPod", "這個資料夾", "問老師"):
+    for words in ("有沒有接「我的工具」", "VansPod", "這個資料夾", "0.5.17", "vans-mcp 是不是綠燈", "問老師"):
         assert words in checks
+    assert "開放" not in checks   # each account has 我的工具
 
 
 def test_the_tool_in_the_events_without_a_request_is_not_connected(run_app, platform):
@@ -185,6 +188,46 @@ def test_the_test_has_a_temporary_session_and_leaves_the_chat_alone(run_app, pla
         assert platform.sessions == set()
         assert platform.created[0].startswith("page-")   # GET /api/sessions leaves these out
         assert server.STATE.chat_session == "stage-1"
+
+    run_app(while_open)
+
+
+def test_the_test_asks_the_partner_of_the_chat(run_app, platform, monkeypatch):
+    monkeypatch.setenv("MITAC_BASE_URL", "http://platform.test")
+    monkeypatch.setenv("MITAC_EMAIL", "student@example.com")
+    agents = [{"name": name, "purpose": "", "app_id": app_id, "app_name": name} for name, app_id in (("海盜", 76), ("老師", 81))]
+    server.AGENTS_FILE.write_text(json.dumps({"space_id": 2, "default": "海盜", "agents": agents}), encoding="utf-8")
+    asked, create = [], server.STATE.client.create_session
+    monkeypatch.setattr(server.STATE.client, "create_session",
+                        lambda space, app_id, *more, **named: asked.append(app_id) or create(space, app_id, *more, **named))
+    platform.events = [USES_LIST, SAYS_DONE]
+    platform.on_question = lambda: call_tool_port(run_app.root)
+
+    def while_open():
+        assert connection()["partner"] == "海盜"   # the page says who gets the test, before the student presses
+        this_computer().post("/api/chat/partner", json={"app_id": 81})
+        assert connection()["partner"] == "老師"
+        assert press_test().json()["state"] == "connected"
+        assert asked == [81]
+        platform.events = [SAYS_DONE]
+        assert press_test().json()["checks"][0] == "「老師」有沒有接「我的工具」。"
+        this_computer().post("/api/chat/partner", json={"app_id": 76})
+        assert connection()["checks"][0] == "「老師」有沒有接「我的工具」。"   # who the failed test asked
+        this_computer().post("/api/chat/partner", json={"app_id": 81})
+        server.AGENTS_FILE.write_text(json.dumps({"space_id": 2, "default": "海盜", "agents": agents[:1]}), encoding="utf-8")
+        answer = press_test().json()
+        assert answer["ok"] is False and "「老師」不在了。請換一個人聊" in answer["message"]
+        assert connection()["partner"] is None
+        assert asked == [81, 81]   # nobody takes its place
+
+    run_app(while_open)
+
+
+def test_a_project_with_no_names_and_a_broken_list_show_no_name(run_app):
+    def while_open():
+        assert connection()["partner"] is None   # only the App of .env
+        server.AGENTS_FILE.write_text("{", encoding="utf-8")
+        assert connection()["partner"] is None
 
     run_app(while_open)
 
@@ -394,12 +437,12 @@ def test_a_platform_error_gives_the_reason_and_leaves_the_state(run_app, platfor
         call_tool_port(run_app.root)
         platform.app_gone = True
         answer = press_test().json()
-        assert answer["ok"] is False and "App" in answer["message"]
+        assert answer["ok"] is False and "平台上找不到現在的 agent" in answer["message"]
         assert connection()["state"] == "connected"   # the test did not tell anything about the tools
         platform.app_gone = False
         platform.events = [{"error": "模型太忙", "error_type": "Busy"}]
         answer = press_test().json()
-        assert answer["ok"] is False and "模型太忙" in answer["message"]
+        assert answer["ok"] is False and answer["message"] == "agent 沒有回答完。請等一下再試一次。"
         platform.events = [USES_LIST, SAYS_DONE]
         platform.on_question = lambda: call_tool_port(run_app.root)
         assert press_test().json()["state"] == "connected"

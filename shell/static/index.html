@@ -36,18 +36,20 @@
   <div class="dock-top">
     <button id="settings-back" title="回到對話">&lsaquo;</button>
     <span class="dt" id="dock-title">Remote Agent</span>
-    <button id="conn-chip" title="Agent 設定"><span class="dot" id="conn-dot"></span>
+    <button id="conn-chip" title="連線設定"><span class="dot" id="conn-dot"></span>
       <span id="conn-text"></span><svg class="gear" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     <button id="dock-close" title="收起對話">&rsaquo;</button>
   </div>
   <div id="elsewhere"></div>
   <div class="chatpane">
+    <div class="whobar" id="whobar"></div>
     <div class="sesshead">
       <select class="sesspick" id="sesspick" title="對話清單：選一個舊的對話，接著聊"></select>
       <button class="sessbtn" id="newchat" title="開始新對話">+ 新對話</button>
       <button class="sessbtn" id="delchat" title="從平台刪除這個對話">刪除</button>
     </div>
     <div id="relogin"></div>
+    <div id="page-hint"></div>
     <div class="messages" id="messages"></div>
     <div class="composer">
       <input id="dmsg" placeholder="輸入訊息&hellip;" autocomplete="off">
@@ -55,12 +57,23 @@
     </div>
   </div>
   <div class="settingspane" id="settings"></div>
+  <p class="sr-only" id="lists-say" aria-live="polite"></p>
 </aside>
 <button id="nav-reopen" title="打開選單">&#9776;</button>
 <button id="dock-reopen" title="打開對話"><span class="dot" id="conn-dot2"></span>&lsaquo; 對話</button>
+<div id="tip" aria-hidden="true" hidden></div>
 <!-- Classic scripts, one shared global scope, no build step. main.js loads last. -->
 <script src="/static/js/util.js"></script>
+<script src="/static/tools/dom.js"></script>
+<script src="/static/js/lights.js"></script>
 <script src="/static/js/settings.js"></script>
+<script src="/static/js/project-space.js"></script>
+<script src="/static/js/agent-list.js"></script>
+<script src="/static/js/agent-list-place.js"></script>
+<script src="/static/js/project-agents.js"></script>
+<script src="/static/js/agent-pages.js"></script>
 <script src="/static/js/dock.js"></script>
+<script src="/static/js/agent-window.js"></script>
+<script src="/static/js/page-hint.js"></script>
 <script src="/static/js/main.js"></script>
 </body></html>

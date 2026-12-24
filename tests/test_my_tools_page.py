@@ -223,6 +223,10 @@ def run_app(root, monkeypatch):
 
     monkeypatch.setattr(server, "ROOT", root)
     monkeypatch.setattr(server.STATE, "tools_page", None)
+    monkeypatch.setattr(server, "AGENTS_FILE", root / "agents.json")   # the window locks its folder
+    monkeypatch.setattr(server, "ENV_FILE", root / ".env")   # the app adds a line to it
+    monkeypatch.setattr(server.STATE, "agent_window", None)
+    monkeypatch.setattr(server.STATE, "agent_window_problem", "")
     return run
 
 

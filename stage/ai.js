@@ -1,0 +1,267 @@
+// ai.js：網頁朗讀、語音輸入和決策的唯一入口。
+// 它把內容送到殼層的 /api/ai/ 下面，每一種功能有自己的網址。課堂金鑰由殼層處理，網頁裡沒有金鑰。
+// 規則都在殼層：共用的在 shell/ai.py，每一種功能的在 shell/ai_speak.py、shell/ai_listen.py 和 shell/ai_decide.py。
+// 要改這個檔案，也要一起看那裡。
+//
+// 失敗時都丟出 Error：message 是可以直接給使用者看的中文說明，code 給程式判斷（例如 "busy"）。
+//
+// 每一種功能的規則：
+//   - 只在使用者按了以後才呼叫。不可以在打開網頁時或用計時器自動呼叫，因為會用掉額度。
+//   - 同一種一次一個。上一個還沒做完時，code 是 "busy"。
+//   - 等待時讓開始的按鈕不能按，按鈕上顯示「處理中…」。最多等 60 秒，超過時 code 是 "time_limit"。
+//   - 失敗時不可以自動再試。顯示 message，讓使用者自己決定。
+//   - 只有開這個專案的電腦可以用。別台電腦的 code 是 "not_this_computer"，網頁的其他部分要照常能用。
+//
+// 決策：對一段文字問一個問題，拿到固定形式的答案和把握。規則在 shell/ai_decide.py。
+//   const { answer, confidence } = await ai.yesNo(留言, "這是在問問題嗎？");               // answer 是 true 或 false
+//   const { answer, confidence } = await ai.choose(留言, "這是哪一種留言？", ["問題", "稱讚", "抱怨"]);
+//   const { answer, confidence } = await ai.score(留言, "有多急？", ["不急", "有點急", "很急"]);   // 從最低排到最高
+//   - choose 和 score 的 answer 是你寫的其中一個文字。
+//   - confidence 是把握，從 0 到 1。太低時（例如小於 0.6），網頁要顯示「不確定」。
+//   - 文字最多 4000 字。問題加上全部選項也最多 4000 字。
+//   - 選項 2 到 255 個，等級 2 到 10 個，不可以空白或重複。
+//   - AI 會判斷錯。結果只可以存進使用者剛新增的那一筆，不可以照結果自動刪除、隱藏或改其他資料。
+//
+// 朗讀：
+//   const sound = await ai.speak("歡迎來到九份");   // 聲音開始播就回來。準備聲音時被停止，也會回來
+//   ai.stopSpeaking();                              // 停止朗讀。準備聲音時和播的時候都可以用
+//   sound.stop();                                   // 只停止這一個
+//   await sound.finished;                           // 等它播完，或等它被停止
+//   await ai.speak("歡迎光臨！", { voice: "Puck", tone: "像海盜一樣大聲又開心" });   // 選聲音和語氣，都可以不寫
+//   - 文字最多 1000 字。語氣用一句話描述。
+//   - 可以用的聲音寫在 shell/ai_speak.py。名字不對時，message 會列出可以用的名字。
+//   - 網頁要寫明這是 AI 的聲音。
+//   - 播新的以前，先用 ai.stopSpeaking() 停止舊的，不然兩個聲音會一起播。
+//   - 準備聲音時被停止，不算失敗：ai.speak 不丟出 Error，聲音不會播，finished 已經完成。
+//   - 「停止」按鈕在等待時也要能按。
+//   - 一段接一段念時，網頁要自己記住使用者按了停止，不要再念下一段。
+//
+// 例子：
+//   stopButton.onclick = () => ai.stopSpeaking();
+//   speakButton.onclick = async () => {
+//     ai.stopSpeaking();
+//     speakButton.disabled = true;
+//     speakButton.textContent = "處理中…";
+//     message.textContent = "";
+//     try {
+//       await ai.speak(intro.textContent);
+//     } catch (e) {
+//       message.textContent = e.message;
+//     } finally {
+//       speakButton.textContent = "念出介紹（AI 語音）";
+//       speakButton.disabled = false;
+//     }
+//   };
+//
+// 語音輸入：
+//   const recording = await ai.listen();    // 麥克風打開，開始錄音就回來
+//   const text = await recording.stop();    // 停止錄音，等文字
+//   await recording.finished;               // 等錄音停止：stop()、到 60 秒自動停，或錄音中斷
+//   - 到 60 秒自動停，並且馬上轉成文字。之後呼叫 stop() 仍然拿得到文字。
+//   - stop() 可以呼叫很多次，都是同一個結果。錄音停止後，麥克風就關掉。
+//   - 網頁要寫明「錄音會送到 AI 服務」。錄音時顯示「正在錄音」，finished 以後就不要再顯示。
+//   - 沒有權限時 code 是 "microphone_blocked"，沒有麥克風時是 "no_microphone"，沒有聽到聲音時是 "no_sound"。
+//
+// 例子（同一個按鈕開始和停止）：
+//   let recording = null;
+//   talkButton.onclick = async () => {
+//     if (recording) { recording.stop(); return; }   // 下面的 stop() 拿文字和錯誤
+//     talkButton.disabled = true;
+//     try {
+//       recording = await ai.listen();
+//       message.textContent = "正在錄音，再按一次就停止";
+//       talkButton.textContent = "停止";
+//       talkButton.disabled = false;
+//       await recording.finished;
+//       talkButton.disabled = true;
+//       talkButton.textContent = "處理中…";
+//       message.textContent = "";
+//       input.value = await recording.stop();
+//     } catch (e) {
+//       message.textContent = e.message;
+//     } finally {
+//       recording = null;
+//       talkButton.textContent = "用說的";
+//       talkButton.disabled = false;
+//     }
+//   };
+
+const ai = (() => {
+  const fail = (message, code) => Object.assign(new Error(message), { code });
+
+  // 送到殼層。成功時回傳 Response，失敗時丟出有 code 的 Error。
+  async function send(path, type, body, signal) {
+    let response;
+    try {
+      response = await fetch(path, { method: "POST", headers: { "Content-Type": type }, body, signal });
+    } catch {   // VCStage does not run, or it stopped during the call
+      throw fail("連不到本機程式，請確認終端機裡的程式還在執行。", "network");
+    }
+    if (!response.ok) {   // the shell's Chinese text is in error
+      const result = await response.json().catch(() => ({}));
+      throw fail(result.error || `沒有成功（HTTP ${response.status}）。`, result.code || "failed");
+    }
+    return response;
+  }
+
+  const sendJson = (path, values, signal) => send(path, "application/json", JSON.stringify(values), signal);
+
+  async function decide(kind, text, question, names = {}) {
+    const response = await sendJson("/api/ai/decide",
+      { text: String(text ?? ""), kind, question: String(question ?? ""), ...names });
+    return response.json().catch(() => {
+      throw fail("答案沒有傳完，請再試一次。", "network");
+    });
+  }
+
+  const texts = (list) => Array.isArray(list) ? list.map(String) : list;   // the shell refuses what is no list
+
+  const yesNo = (text, question) => decide("yes_no", text, question);
+  const choose = (text, question, options) => decide("choose", text, question, { options: texts(options) });
+  const score = (text, question, levels) => decide("score", text, question, { levels: texts(levels) });
+
+  const buttonOf = (event) => event?.target?.closest?.("button") ?? null;
+
+  const LEAVE_TIME = 300;            // ms. The shell looks each 0.1 s if the page left. Until then, the next one is "busy"
+  const speaking = new Set();        // each 朗讀 that prepares its sound or plays: { preparing, startedBy, stop() }
+  let shellIsFree = Promise.resolve();
+  let stopEvent = null;              // the event of the newest stop. A page can start the next part in the same event
+
+  async function speak(text, { voice, tone } = {}) {
+    const stopped = new AbortController();
+    let audio = null;
+    let end;
+    const finished = new Promise((resolve) => { end = resolve; });
+    const stop = () => {
+      if (speaking.has(current)) stopEvent = window.event;
+      if (current.preparing && !stopped.signal.aborted) {
+        shellIsFree = new Promise((resolve) => { setTimeout(resolve, LEAVE_TIME); });
+      }
+      stopped.abort();   // it also ends the call to the shell
+      audio?.pause();
+      end();
+    };
+    const current = { preparing: true, startedBy: window.event === stopEvent ? null : buttonOf(window.event), stop };
+    speaking.add(current);
+    finished.then(() => speaking.delete(current));
+    try {
+      await shellIsFree;
+      const response = await sendJson("/api/ai/speak", { text: String(text ?? ""), voice, tone }, stopped.signal);
+      const blob = await response.blob().catch(() => {
+        throw fail("聲音沒有傳完，請再試一次。", "network");
+      });
+      if (!stopped.signal.aborted) {
+        audio = new Audio(URL.createObjectURL(blob));
+        audio.onended = audio.onerror = () => end();
+        finished.then(() => URL.revokeObjectURL(audio.src));
+        await start(audio);
+      }
+    } catch (e) {
+      end();
+      if (!stopped.signal.aborted) throw e;   // a stop is not a failure
+    } finally {
+      current.preparing = false;
+    }
+    return { finished, stop };
+  }
+
+  async function start(audio) {
+    try {
+      await audio.play();   // it returns when the sound starts
+    } catch (e) {
+      throw e.name === "NotAllowedError"
+        ? fail("瀏覽器還不讓這個網頁發出聲音。請在網頁上按一下，再試一次。", "sound_blocked")
+        : fail("瀏覽器播不出這個聲音，請再試一次。", "failed");
+    }
+  }
+
+  const stopSpeaking = () => speaking.forEach(({ stop }) => stop());
+
+  // Pages from before ai.stopSpeaking() have only sound.stop(), and no sound yet while it is prepared. 更新 VCStage does
+  // not change these pages. So a click on their stop button stops here: the id of the old example, or a label such as
+  // 「停止」 or 「停止朗讀」. The label 「停止計時」 is for something else. The button that started the 朗讀 does not count:
+  // its onclick can start a new one. It does count when the same click stopped a 朗讀 first.
+  const STOP_LABEL = /停止(朗讀|播放|聲音|語音(?!輸入)|念|唸|介紹|(?!\p{L}))/u;
+  document.addEventListener("click", (event) => {
+    const button = buttonOf(event);
+    if (!button || listening) return;   // 「停止」 can also be the button of a 語音輸入
+    if (button.id === "stopButton" || STOP_LABEL.test(`${button.textContent} ${button.getAttribute("aria-label") ?? ""}`)) {
+      speaking.forEach(({ preparing, startedBy, stop }) => {
+        if (preparing && startedBy !== button) stop();
+      });
+    }
+  }, true);   // before the page's own onclick, which can start a new one
+
+  const RECORDING_LIMIT = 60000;   // ms
+  let listening = false;           // from ai.listen() until its text or its error
+
+  async function openMicrophone() {
+    if (!window.isSecureContext) {   // http from another computer: the browser gives no microphone
+      throw fail("只有開這個專案的電腦可以用語音輸入。如果這就是那台電腦，請改用 127.0.0.1 的網址打開。", "not_this_computer");
+    }
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      if (e.name === "NotAllowedError") {
+        throw fail("沒有麥克風的權限。請按網址列左邊的圖示，允許使用麥克風，再試一次。", "microphone_blocked");
+      }
+      if (e.name === "NotFoundError") {
+        throw fail("找不到麥克風。請接上麥克風，再試一次。", "no_microphone");
+      }
+      throw fail("麥克風打不開，可能有別的程式正在用。請關掉那個程式，再試一次。", "microphone_failed");
+    }
+  }
+
+  async function transcribe(recording) {
+    const response = await send("/api/ai/listen", recording.type, recording);
+    const result = await response.json().catch(() => {
+      throw fail("文字沒有傳完，請再試一次。", "network");
+    });
+    return result.text;
+  }
+
+  async function listen() {
+    if (listening) throw fail("上一個還沒做完，請等一下。", "busy");
+    listening = true;
+    let microphone, timer;
+    const close = () => {
+      clearTimeout(timer);
+      microphone?.getTracks().forEach((track) => track.stop());
+    };
+    try {
+      microphone = await openMicrophone();
+      const recorder = new MediaRecorder(microphone);
+      const parts = [];
+      const recorded = new Promise((resolve, reject) => {
+        recorder.ondataavailable = (e) => parts.push(e.data);
+        recorder.onstop = resolve;   // also when the microphone is unplugged
+        recorder.onerror = () => reject(fail("錄音中斷了，請再試一次。", "recording_failed"));
+      }).finally(close);
+      recorder.start();
+      const text = recorded
+        .then(() => transcribe(new Blob(parts, { type: recorder.mimeType })))
+        .finally(() => { listening = false; });
+      text.catch(() => {});   // after the automatic stop, the page can ask for the error later
+      const stop = () => {
+        if (recorder.state !== "inactive") recorder.stop();
+        return text;
+      };
+      timer = setTimeout(stop, RECORDING_LIMIT);
+      return { finished: recorded.then(() => {}, () => {}), stop };
+    } catch (e) {
+      close();
+      listening = false;
+      throw typeof e.code === "string" ? e   // the code of a browser error is a number
+        : fail("這個瀏覽器不能錄音，請改用 Chrome。", "recording_failed");
+    }
+  }
+
+  return {
+    yesNo,
+    choose,
+    score,
+    speak,
+    stopSpeaking,
+    listen,
+  };
+})();

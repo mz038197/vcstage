@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>agent 的視窗</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/agent-window/window.css"></head>
+<!-- The 確認視窗 (docs/adr/0010). shell/agent_window.py serves it on its own port, and VCStage shows it in a frame
+     on top of everything. No text of an agent is in this file: the scripts ask for it. -->
+<body>
+<div class="win" id="win" role="dialog" aria-modal="true" aria-labelledby="title" tabindex="-1"></div>
+<!-- Classic scripts, one shared global scope, no build step. window.js comes before the windows, and starts after them.
+     Each window has its own file and puts itself in WINDOWS. -->
+<script src="/static/js/util.js"></script>
+<script src="/static/tools/dom.js"></script>
+<script src="/static/agent-window/form.js"></script>
+<script src="/static/agent-window/window.js"></script>
+<script src="/static/agent-window/ticks.js"></script>
+<script src="/static/agent-window/model.js"></script>
+<script src="/static/agent-window/agent.js"></script>
+<script src="/static/agent-window/compare.js"></script>
+<script src="/static/agent-window/names.js"></script>
+<script src="/static/agent-window/create.js"></script>
+<script src="/static/agent-window/edit.js"></script>
+<script src="/static/agent-window/continue.js"></script>
+<script src="/static/agent-window/connect.js"></script>
+<script src="/static/agent-window/review.js"></script>
+<script src="/static/agent-window/versions.js"></script>
+<script src="/static/agent-window/shared.js"></script>
+<script src="/static/agent-window/repair.js"></script>
+<script src="/static/agent-window/choose.js"></script>
+<script src="/static/agent-window/ready.js"></script>
+<script src="/static/agent-window/delete.js"></script>
+</body></html>

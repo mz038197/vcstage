@@ -1,0 +1,95 @@
+"""tests/groups.py: the workflow Tests runs each test in one group, and sees a test that did not run (VC-452).
+
+The commands run as in the workflow. Except for the first test, they run in a small project."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import groups
+
+REPO = Path(__file__).resolve().parent.parent
+TWO_TESTS = "import pytest\n@pytest.mark.parametrize('x', ['a::b', '中文'])\ndef test_it(x): pass\n"
+
+
+def test_each_test_file_is_in_exactly_one_group():
+    planned = groups.plan(groups.collect(REPO), 6)
+    assert len(planned) == 6 and all(planned)
+    on_disk = sorted(file.relative_to(REPO).as_posix() for file in (REPO / "tests").rglob("test_*.py"))
+    assert sorted(file for group in planned for file in group) == on_disk
+
+
+def test_the_groups_have_about_the_same_time():
+    counts = {"tests/test_a.py": 60, "tests/test_b.py": 50, "tests/test_c.py": 40, "tests/test_d.py": 30}
+    assert groups.plan(counts, 2) == [["tests/test_a.py", "tests/test_d.py"], ["tests/test_b.py", "tests/test_c.py"]]
+
+
+class Project:
+    def __init__(self, folder):
+        self.folder = folder
+        self.write("test_a", TWO_TESTS)
+        self.write("test_b", "class TestB:\n    def test_it(self): pass\n")
+
+    def write(self, name, text):
+        file = self.folder / "tests" / f"{name}.py"
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+
+    def command(self, *words):
+        done = subprocess.run([sys.executable, str(REPO / "tests/groups.py"), *words], cwd=self.folder,
+                              capture_output=True)
+        return done.returncode, done.stdout.decode("utf-8", "replace")
+
+    def run(self, group):
+        return self.command("run", str(group), "2", f"results/{group}/tests.xml")[0]
+
+    def check(self):
+        return self.command("check", "results")
+
+
+@pytest.fixture
+def project(tmp_path):
+    return Project(tmp_path)
+
+
+def test_all_groups_together_run_every_test(project):
+    assert [project.run(1), project.run(2)] == [0, 0]
+    code, said = project.check()
+    assert (code, said.strip()) == (0, "All 3 tests ran.")
+
+
+def test_a_group_that_did_not_run_is_a_failure(project):
+    project.run(1)
+    code, said = project.check()
+    assert code == 1
+    assert "tests/test_b.py: 1 tests, but 0 ran" in said
+
+
+def test_a_test_that_ran_two_times_is_a_failure(project):
+    for group in (1, 2):
+        project.run(group)
+    project.command("run", "2", "2", "results/again/tests.xml")
+    code, said = project.check()
+    assert code == 1
+    assert "tests/test_b.py: 1 tests, but 2 ran" in said
+
+
+def test_a_skipped_test_is_a_failure(project):
+    project.write("test_b", "import pytest\n@pytest.mark.skip(reason='not here')\ndef test_no(): pass\n")
+    assert [project.run(1), project.run(2)] == [0, 0]
+    code, said = project.check()
+    assert code == 1
+    assert "skipped: tests.test_b test_no" in said
+
+
+def test_a_failed_test_makes_its_group_fail(project):
+    project.write("test_b", "def test_no(): assert False\n")
+    assert [project.run(1), project.run(2)] == [0, 1]
+
+
+def test_a_test_file_that_pytest_cannot_read_makes_the_commands_fail(project):
+    project.write("test_b", "import nothing_like_this\n")
+    assert project.run(1) != 0
+    assert project.check()[0] != 0

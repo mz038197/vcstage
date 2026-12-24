@@ -22,7 +22,7 @@ class FakeResponse:
 
     def __init__(self, lines, status_code=200):
         self.lines, self.status_code, self.encoding, self.closed = lines, status_code, None, False
-        self.text = ""
+        self.content = b""
 
     def iter_lines(self, decode_unicode=False):
         yield from self.lines

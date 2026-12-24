@@ -2,6 +2,8 @@
 
 狀態：已同意（VC-370，2026-12-20）。VC-368 用同一套檢查，VC-359 只共用 `Host` 的函式。決定和理由在 `docs/adr/0007-the-account-of-the-student-only-from-this-computer.md`。
 
+VC-369 把右邊畫面的名字從「Agent 設定」改成「連線設定」。第 4 節的入口是 VC-369 以後的。
+
 「這台電腦」是執行 `uv run app` 的電腦。這份文件只寫規則和受保護的入口。
 
 ## 1. 規則
@@ -20,11 +22,13 @@
 {"error": "只有開這個專案的電腦可以聊天、問 agent 和改設定。如果這就是那台電腦，請改開 http://127.0.0.1:8790/。", "code": "not_this_computer", "url": "http://127.0.0.1:8790/"}
 ```
 
+`/api/ai/` 下面的入口（ADR 0012），`error` 的第一句是「只有開這個專案的電腦可以用朗讀、語音輸入和決策。」其他都一樣。
+
 連接埠用 VCStage 真正在聽的那一個，不用網址列上的。`url` 給右邊的說明用（第 5 節）。
 
 ## 2. 三個地方怎麼用
 
-| 檢查 | 聊天和 Agent 設定（VC-370） | 網頁提問（VC-368） | 工具連接埠（VC-359） |
+| 檢查 | 聊天和連線設定（VC-370） | 網頁提問（VC-368） | 工具連接埠（VC-359） |
 |---|---|---|---|
 | `Host` 是這台電腦 | 用共用的函式 | 同左 | 用共用的函式 |
 | 來源位址 | 檢查（兩張票同一套） | 同左 | 不另外檢查，因為它只綁定 `127.0.0.1` |
@@ -72,11 +76,14 @@ VC-368 只使用 `shell/this_computer.py`，不改它。
 |---|---|
 | 狀態 | `GET /api/status`、`GET /api/connection` |
 | 登入和登出 | `POST /api/login`、`POST /api/logout` |
-| 選 Space 和 App | `GET /api/spaces`、`GET /api/apps` |
+| 選 Space、重新建立名單 | `GET /api/spaces`、`POST /api/project-agents/space`、`POST /api/project-agents/rebuild` |
 | 授權和撤銷授權 | `GET /api/oauth_links`、`POST /api/oauth_revoke` |
 | 對話清單 | `GET /api/sessions`、`POST /api/session/open`、`POST /api/session/new`、`POST /api/session/delete` |
 | 聊天和停止 | `POST /api/chat`、`POST /api/chat/stop` |
-| 網頁提問和 agent 名單（VC-368） | `POST /api/agent/ask`、`GET /api/agents`、`POST /api/agents`、`GET /api/agents/check` |
+| 網頁提問（VC-368） | `POST /api/agent/ask` |
+| 朗讀、語音輸入和決策（ADR 0012） | `POST /api/ai/speak`、`POST /api/ai/listen`、`POST /api/ai/decide` |
+| 專案的 agent（VC-369） | `GET /api/project-agents`、`GET /api/project-agents/check`、`POST /api/project-agents/unnamed`、`POST /api/project-agents/needed/close` |
+| 聊天對象（VC-369） | `GET /api/chat/partner`、`POST /api/chat/partner`、`GET /api/chat/partner/tools` |
 | 「我的工具」畫面的網址（ADR 0009） | `GET /api/my-tools/page` |
 
 VCStage 不提供 `/openapi.json`，因為專案用不到它。
@@ -105,7 +112,7 @@ VCStage 不提供 `/openapi.json`，因為專案用不到它。
 > 執行 `uv run app --host 0.0.0.0`，同一個網路的同學就能打開你的舞台。
 >
 > - 同學可以：看舞台、使用舞台上的功能，也可以新增、修改和刪除你的資料。
-> - 同學不可以：和你的 Remote Agent 聊天、看你的對話、從舞台問 agent，或改 Agent 設定。
+> - 同學不可以：和你的 Remote Agent 聊天、看你的對話、從舞台問 agent、用朗讀、語音輸入和決策、改連線設定和 agent，或看「我的工具」。
 > - 你自己要聊天時，請在這台電腦開 `http://127.0.0.1:8790/`。用平板或別台電腦打開時，也不能聊天。
 >
 > > 警告：同學改壞資料時，可以用 git 還原，但只救得回 commit 過的資料。做法見「用 git 還原 app.db」。
@@ -128,7 +135,7 @@ VCStage 不提供 `/openapi.json`，因為專案用不到它。
 
 | 編號 | 要測什麼 | 預期 |
 |---|---|---|
-| A | 這台電腦用 `127.0.0.1` 和 `localhost` 各開一次，把登入、選 App、聊天、停止、刪除對話、授權和登出都做一遍 | 全部照舊 |
+| A | 這台電腦用 `127.0.0.1` 和 `localhost` 各開一次，把登入、選 Space、聊天、停止、刪除對話、授權和登出都做一遍 | 全部照舊 |
 | B | `--host 0.0.0.0`，從另一台電腦或手機打開 | 看得到舞台，可以登記資料，舞台會自動更新。右邊是第 5 節的畫面 |
 | C | 同一台電腦開自己的區網位址 | 和 B 相同，並說明要改開哪個網址 |
 | D | 經過轉送工具打開。要先得到同意，因為網址會公開 | 右邊是第 5 節的畫面 |

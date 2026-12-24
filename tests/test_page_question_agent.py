@@ -30,6 +30,9 @@ class FakeClient:
         self._call("apps", space_id)
         return [{"id": app_id, "name": f"app_{app_id}"} for app_id in self.apps]
 
+    def parent_agent(self, space_id, app_id):
+        return {"id": app_id + 1000, "name": "agent"}
+
     def create_session(self, space_id, app_id, name, session_id=None):
         self._call("create", app_id)
         return session_id
@@ -133,15 +136,17 @@ def test_two_mock_agents_give_different_answers(project, monkeypatch):
 # --- each refusal. No other agent gets the question. The similar question that passes is at the end of each test.
 
 
-BY_NAME_OR_DEFAULT = pytest.mark.parametrize("body", [{"agent": "海盜店長"}, {}], ids=["by name", "default"])
+CANNOT_ASK = "現在問不到「海盜店長」。請看右邊的說明。"   # the reason is only on the right (test_page_hint.py)
+NO_NAME = "現在問不到 agent。請看右邊的說明。"   # the page wrote no name, so it does not learn the one of the 預設 agent
+BY_NAME_OR_DEFAULT = pytest.mark.parametrize("body, text", [({"agent": "海盜店長"}, CANNOT_ASK), ({}, NO_NAME)],
+                                             ids=["by name", "default"])
 
 
 @BY_NAME_OR_DEFAULT
-def test_a_broken_list_is_refused_with_the_reason(project, body):
+def test_a_broken_list_is_refused(project, body, text):
     good = project.file.read_text(encoding="utf-8")
     project.file.write_text('{"space_id": 2,\n"default"}', encoding="utf-8")
-    assert error(ask(**body)) == (400, "list_broken", "agent 名單（agents.json）壞了：第 2 行的 JSON 寫錯了。"
-                                                      "請打開「Agent 設定」。")
+    assert error(ask(**body)) == (400, "list_broken", "agent 名單（agents.json）壞了。請打開右邊的「連線設定」。")
     assert project.platform.calls == []   # also not the App of .env
 
     project.file.write_text(good, encoding="utf-8")
@@ -149,68 +154,54 @@ def test_a_broken_list_is_refused_with_the_reason(project, body):
 
 
 @BY_NAME_OR_DEFAULT
-def test_an_agent_with_no_app_is_refused(project, body):
+def test_an_agent_with_no_app_is_refused(project, body, text):
     project.write({**PIRATE, "app_id": None}, TEACHER)
-    assert error(ask(**body)) == (400, "agent_no_app", "「海盜店長」還沒有選 App，請到「Agent 設定」選一個。")
+    assert error(ask(**body)) == (400, "agent_no_app", text)
     assert project.platform.calls == []
     assert ask(agent="出題老師").status_code == 200
 
 
 @pytest.mark.parametrize("step", ["create", "run"])
 @BY_NAME_OR_DEFAULT
-def test_an_app_without_access_is_refused(project, body, step):
+def test_an_app_without_access_is_refused(project, body, text, step):
     project.platform.failures[step, 76] = ForbiddenError("沒有權限（403）。")
-    assert error(ask(**body)) == (403, "agent_no_access",
-                                  "你的帳號不能用「海盜店長」，請到「Agent 設定」換成自己的 App。")
+    assert error(ask(**body)) == (403, "agent_no_access", text)
     assert project.platform.asked == {76}
     assert ask(agent="出題老師").status_code == 200
 
 
 @pytest.mark.parametrize("step", ["create", "run"])
 @BY_NAME_OR_DEFAULT
-def test_a_deleted_app_is_not_found(project, body, step):
+def test_a_deleted_app_is_not_found(project, body, text, step):
     project.platform.failures[step, 76] = NotFoundError("找不到（404）。")
     project.platform.apps = [81]
-    assert error(ask(**body)) == (404, "agent_not_found", "找不到「海盜店長」，目前可以用：出題老師。")
+    assert error(ask(**body)) == (404, "agent_not_found", text)
     assert project.platform.asked == {76}
     assert ask(agent="出題老師").status_code == 200
 
 
 def test_a_name_that_is_not_in_the_list_is_not_found(project):
-    assert error(ask(agent="算命師")) == (404, "agent_not_found", "找不到「算命師」，目前可以用：海盜店長、出題老師。")
-    assert project.platform.calls == [("apps", 2)]
+    assert error(ask(agent="算命師")) == (404, "agent_not_found", "現在問不到「算命師」。請看右邊的說明。")
+    assert project.platform.calls == []   # the files say it already
     assert ask(agent="海盜店長").status_code == 200
 
 
 @pytest.mark.parametrize("name", [5, {"name": "海盜店長"}, False])
 def test_a_name_that_is_not_text_is_not_found(project, name):
-    assert error(ask(agent=name)) == (404, "agent_not_found", f"找不到「{name}」，目前可以用：海盜店長、出題老師。")
+    assert error(ask(agent=name)) == (404, "agent_not_found", f"現在問不到「{name}」。請看右邊的說明。")
     assert project.platform.asked == set()
 
 
-def test_the_usable_agents_are_in_the_list_and_visible_for_this_account(project):
-    project.write(PIRATE, TEACHER, {**TEACHER, "name": "新的", "app_id": None})
-    project.platform.apps = [76, 99]   # 99 is not in the list, and 81 is not visible
-    assert error(ask(agent="算命師"))[2] == "找不到「算命師」，目前可以用：海盜店長。"
-
-
 @pytest.mark.parametrize("failure", [MitacError("伺服器回傳錯誤 500"), ForbiddenError("沒有權限（403）。")])
-def test_without_the_apps_of_the_space_the_text_gives_the_names_in_the_list(project, failure):
+def test_without_the_apps_of_the_space_the_answer_is_the_same(project, failure):
     project.platform.failures["apps", 2] = failure
-    assert error(ask(agent="算命師")) == (404, "agent_not_found", "找不到「算命師」，名單裡有：海盜店長、出題老師。")
     project.platform.failures["create", 76] = NotFoundError("找不到（404）。")
-    assert error(ask())[2] == "找不到「海盜店長」，名單裡有：出題老師。"
-
-
-def test_with_no_usable_agent_the_text_says_where_to_go(project):
-    project.platform.apps = []
-    assert error(ask(agent="算命師")) == (404, "agent_not_found",
-                                       "找不到「算命師」，目前沒有可以用的 agent，請打開「Agent 設定」。")
+    assert error(ask()) == (404, "agent_not_found", NO_NAME)
 
 
 @pytest.mark.parametrize("failure, expected", [
-    (ForbiddenError("沒有權限（403）。"), (403, "agent_no_access", "你的帳號不能用現在的 App，請到「Agent 設定」換成自己的 App。")),
-    (NotFoundError("找不到（404）。"), (404, "agent_not_found", "找不到現在的 App，請到「Agent 設定」重新選一個。"))])
+    (ForbiddenError("沒有權限（403）。"), (403, "agent_no_access", "現在問不到 agent。請看右邊的說明。")),
+    (NotFoundError("找不到（404）。"), (404, "agent_not_found", "現在問不到 agent。請看右邊的說明。"))])
 def test_the_app_of_an_old_project_has_the_same_codes(project, failure, expected):
     project.file.unlink()
     project.platform.failures["create", 74] = failure

@@ -14,9 +14,12 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 
 from . import my_tools
+from .my_tool_calls import MyToolCalls
+
+CALL_ID = "vcstage/call_id"   # in the _meta of use_my_tool: the call_id that /check gave
 
 INSTRUCTIONS = ("這裡是使用者在這個專案裡的「我的工具」。先用 list_my_tools 看清單，再用 use_my_tool 執行其中一個。\n"
-                "新增或修改工具以前，先讀專案裡的 tools/README.md，照裡面的規則寫。")
+                "新增或修改工具以前，先讀專案裡的 vcstage skill（.agents/skills/vcstage/SKILL.md），照裡面的規則寫。")
 
 LIST_MY_TOOLS = types.Tool(
     name="list_my_tools",
@@ -42,7 +45,13 @@ USE_MY_TOOL = types.Tool(
 )
 
 
-def make_server(root: Path) -> Server:
+def make_server(root: Path, calls: MyToolCalls | None = None) -> Server:
+    """calls: refuse a call that the student stopped. The stdio door has none: 停止 is for the Remote Agent."""
+    def use(call_id, tool_name, values) -> dict:
+        def run() -> dict:
+            return my_tools.use_my_tool(tool_name, values, root)
+        return run() if calls is None else calls.use(call_id, tool_name, values, run)
+
     async def list_tools(_context, _params) -> types.ListToolsResult:
         return types.ListToolsResult(tools=[LIST_MY_TOOLS, USE_MY_TOOL])
 
@@ -52,7 +61,7 @@ def make_server(root: Path) -> Server:
         if params.name == USE_MY_TOOL.name:
             given = params.arguments or {}
             return answer(await anyio.to_thread.run_sync(
-                my_tools.use_my_tool, given.get("tool_name"), given.get("values"), root))
+                use, (params.meta or {}).get(CALL_ID), given.get("tool_name"), given.get("values")))
         raise MCPError(types.INVALID_PARAMS, f"Unknown tool: {params.name}")
 
     return Server("my-tools", instructions=INSTRUCTIONS, on_list_tools=list_tools, on_call_tool=call_tool)

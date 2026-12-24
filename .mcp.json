@@ -3,6 +3,11 @@
     "my-tools": {
       "command": "uv",
       "args": ["run", "--no-sync", "python", "-m", "shell.my_tools_stdio"]
+    },
+    "vans-mcp": {
+      "type": "http",
+      "url": "https://mcp.vanscoding.com/mcp-oauth",
+      "tools": ["generate_image"]
     }
   }
 }

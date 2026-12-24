@@ -3,8 +3,8 @@
 // 提問的規則都在殼層（shell/page_question.py）。要改這個檔案，也要一起看那裡。
 //
 // 用法：
-//   const answer = await agent.ask("推薦一個配紅茶的點心");   // 問預設 agent：回傳回答的文字
-//   const answer = await agent.ask("推薦一個配紅茶的點心", { agent: "海盜店長" });   // 用名字指定 agent
+//   const answer = await agent.ask("推薦一個配紅茶的點心", { agent: "海盜店長" });   // 回傳回答的文字
+// 一定要直接寫出 agent 的名字，不要用變數。這樣 VCStage 才看得出哪一頁用到誰。
 // 失敗時丟出 Error：message 是可以直接給學生看的中文說明，code 給程式判斷（例如 "busy"）。
 //
 // 規則：
@@ -13,6 +13,9 @@
 //   - 等待時讓按鈕不能按，並顯示正在想。回答可能要等一兩分鐘，而且一次全部出現。
 //   - 最多等 3 分鐘，超過時 code 是 "time_limit"。使用者離開或重新整理網頁時，提問就停止。
 //   - 失敗時不可以自動再問：agent 可能已經做了一部分。
+//   - 問不到這個 agent 時，message 只有一句話，原因和下一步在 VCStage 的右邊。code 是其中一個：
+//     "agent_not_created"（Agent 設定寫好了，還沒有建立）、"agent_not_found"、"agent_no_access"、"agent_no_app"、
+//     "no_name"（沒有寫要問誰）、"no_list"（專案還沒有 agent 名單）。
 //   - 回答用 textContent 顯示。不可以用 innerHTML，也不可以當成程式執行。
 //   - agent 不記得上一次的問題，也看不到網頁。需要的資料要寫在問題裡。
 //
@@ -21,7 +24,7 @@
 //     button.disabled = true;
 //     output.textContent = "店長正在想…";
 //     try {
-//       output.textContent = await agent.ask("推薦一個配紅茶的點心");
+//       output.textContent = await agent.ask("推薦一個配紅茶的點心", { agent: "海盜店長" });
 //     } catch (e) {
 //       output.textContent = e.message;
 //     } finally {

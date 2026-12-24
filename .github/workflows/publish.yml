@@ -1,0 +1,185 @@
+name: Publish
+
+# Publishes the files of the students to vcstage-template, after the workflow Tests passed on the same commit of master.
+# - Automatic: starts when a Tests run for a push to master is complete. It publishes only when that run passed.
+# - Manual: run this workflow on the Actions page, on master. It needs a passed Tests run for that commit too.
+# AGENTS.md, "Publish to the students", says what to do when it fails.
+#
+# The checks run code of this repo and its packages, so they are in jobs that cannot get the key.
+# The job with the key runs only git, on the copy that the first job checked.
+
+on:
+  workflow_run:
+    workflows:
+      - Tests
+    types:
+      - completed
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # One run at a time, and a run in progress goes on. All other runs wait. Without "queue: max", a new run cancels
+  # the one that waits. Tests runs can end in the other order, so that could cancel the run of the newest commit.
+  # A run for an older commit publishes nothing.
+  group: publish
+  cancel-in-progress: false
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PUBLISH_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  UV_PYTHON: "3.14"
+
+jobs:
+  check:
+    name: check the copy
+    # A pull request from a fork can use a branch with the name master, so only a push in this repo counts.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'master' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # to read the result of Tests
+    outputs:
+      changed: ${{ steps.copy.outputs.changed }}
+    steps:
+      # The gate for a manual run, and one more check for the automatic path.
+      - name: Make sure that Tests passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$PUBLISH_SHA&branch=master&event=push&status=success" --jq .total_count)
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::master 的 $PUBLISH_SHA 沒有通過的 Tests，所以沒有發布。如果 Tests 還在跑，等它通過後再執行一次。"
+            exit 1
+          fi
+
+      - name: Make sure that this is the newest commit of master
+        id: newest
+        run: |
+          newest=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/master | cut -f1)
+          if [ "$newest" = "$PUBLISH_SHA" ]; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::master 現在是 $newest，所以不發布比較舊的 $PUBLISH_SHA。"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.newest.outputs.yes == 'true'
+        with:
+          ref: ${{ env.PUBLISH_SHA }}
+          fetch-depth: 0 # the publish command copies from this clone, and git cannot do that from a shallow one
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.newest.outputs.yes == 'true'
+        with:
+          enable-cache: false
+
+      - name: Make the copy and check it
+        id: copy
+        if: steps.newest.outputs.yes == 'true'
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          uv run --locked python -m publish.template --ref "$PUBLISH_SHA" --save "$RUNNER_TEMP/copy.bundle"
+          if [ -e "$RUNNER_TEMP/copy.bundle" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::學生那份已經一樣，不用發布。"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.copy.outputs.changed == 'true'
+        with:
+          name: copy
+          path: ${{ runner.temp }}/copy.bundle
+          if-no-files-found: error
+          overwrite: true # when somebody runs this job again
+          retention-days: 7
+
+  publish:
+    name: publish
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: publish # only master can use it, and it holds the key
+    outputs:
+      published: ${{ steps.push.outputs.published }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: copy
+          path: copy
+
+      - name: Push the checked copy to vcstage-template
+        id: push
+        env:
+          TEMPLATE_DEPLOY_KEY: ${{ secrets.TEMPLATE_DEPLOY_KEY }}
+          # The host key of github.com. Source: gh api meta --jq '.ssh_keys[]'
+          HOST_KEY: github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+        run: |
+          export -n TEMPLATE_DEPLOY_KEY # the programs below do not get the key in their environment
+          if [ -z "$TEMPLATE_DEPLOY_KEY" ]; then
+            echo "::error::缺金鑰：publish 環境沒有 TEMPLATE_DEPLOY_KEY，所以沒有發布。請 Vans 設定金鑰，再執行一次。"
+            exit 1
+          fi
+          git init --quiet template
+          git -C template fetch --quiet "$PWD/copy/copy.bundle" HEAD
+
+          # The key goes from stdin into the agent, and never into a file.
+          eval "$(ssh-agent -s)" > /dev/null
+          trap 'ssh-agent -k > /dev/null' EXIT
+          if ! printf '%s\n' "$TEMPLATE_DEPLOY_KEY" | ssh-add -q -; then
+            echo "::error::publish 環境的 TEMPLATE_DEPLOY_KEY 不是可以用的金鑰，所以沒有發布。請 Vans 重新設定。"
+            exit 1
+          fi
+          echo "$HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+          export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519"
+
+          # Directly before the push, because master can change during the checks.
+          newest=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" refs/heads/master | cut -f1)
+          if [ "$newest" != "$PUBLISH_SHA" ]; then
+            echo "::notice::master 現在是 $newest，所以不發布比較舊的 $PUBLISH_SHA。"
+            exit 0
+          fi
+          git -C template push git@github.com:mz038197/vcstage-template.git FETCH_HEAD:refs/heads/main
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+  check-published:
+    name: check the published copy
+    needs: publish
+    if: needs.publish.outputs.published == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.PUBLISH_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+
+      - name: Check what a student gets now
+        run: uv run --locked python -m publish.template --ref "$PUBLISH_SHA" --published

@@ -22,6 +22,7 @@ from starlette.routing import Route
 
 from . import my_tools, my_tools_mcp
 from .local_port import LocalPort
+from .my_tool_calls import MyToolCalls
 from .this_computer import host_names_this_computer
 
 
@@ -32,12 +33,13 @@ class AlreadyOpen(Exception):
 class ToolPort(LocalPort):
     """A running tool port. It holds the lock of the project folder until stop()."""
 
-    def __init__(self, root: Path, lock: IO):
+    def __init__(self, root: Path, lock: IO, calls: MyToolCalls):
         self.code = secrets.token_urlsafe(32)
+        self.calls = calls
         self._lock = lock
         self.reached = False   # a request with the right code arrived; tool_connection.py reads and clears it
-        app = my_tools_mcp.make_server(root).streamable_http_app(
-            stateless_http=True, json_response=True, custom_starlette_routes=[check_route(root)],
+        app = my_tools_mcp.make_server(root, calls).streamable_http_app(
+            stateless_http=True, json_response=True, custom_starlette_routes=[check_route(root, calls), stopped_route(calls)],
             # Guard has the rules for Host and Origin, so they are the same for each path
             transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
         super().__init__(Guard(app, self.code, self._saw_request))
@@ -50,14 +52,15 @@ class ToolPort(LocalPort):
         self._lock.close()
 
 
-def start(root: Path) -> ToolPort:
-    """Open the tool port of this project and write a new connection note. Raises AlreadyOpen for a second start."""
+def start(root: Path, calls: MyToolCalls | None = None) -> ToolPort:
+    """Open the tool port of this project and write a new connection note. Raises AlreadyOpen for a second start.
+    calls: the chat tells it which calls the student stopped."""
     folder = root / ".vcstage"
     folder.mkdir(exist_ok=True)
     lock = take_lock(folder / "tools.lock")
     port = None
     try:
-        port = ToolPort(root, lock)
+        port = ToolPort(root, lock, calls or MyToolCalls())
         port.run()
         (folder / "connection.key").write_text(json.dumps({"port": port.number, "code": port.code}), encoding="utf-8")
         return port
@@ -68,19 +71,38 @@ def start(root: Path) -> ToolPort:
         raise
 
 
-def check_route(root: Path) -> Route:
+def check_route(root: Path, calls: MyToolCalls) -> Route:
     """POST /check: VansPod asks if a call can run, before it asks the student. It is not an MCP tool."""
+    def answer(tool_name, values) -> dict:
+        return calls.check(tool_name, values, my_tools.check_my_tool(tool_name, values, root))
+
     async def check(request: Request) -> JSONResponse:
-        try:
-            given = json.loads(await request.body())
-        except (ValueError, RecursionError):
-            given = None
-        if not isinstance(given, dict):
+        given = await read_object(request)
+        if given is None:
             return JSONResponse(my_tools.invalid_request())
-        return JSONResponse(await anyio.to_thread.run_sync(
-            my_tools.check_my_tool, given.get("tool_name"), given.get("values"), root))
+        return JSONResponse(await anyio.to_thread.run_sync(answer, given.get("tool_name"), given.get("values")))
 
     return Route("/check", check, methods=["POST"])
+
+
+def stopped_route(calls: MyToolCalls) -> Route:
+    """POST /stopped: while the student decides, VansPod asks if the call of this call_id cannot run any more."""
+    async def stopped(request: Request) -> JSONResponse:
+        given = await read_object(request)
+        if given is None or not isinstance(given.get("call_id"), str):
+            return JSONResponse(my_tools.refuse("invalid_request", "要求的格式不對。請給 call_id（/check 回答的那個）。"))
+        return JSONResponse({"ok": True, "stopped": calls.is_stopped(given["call_id"])})
+
+    return Route("/stopped", stopped, methods=["POST"])
+
+
+async def read_object(request: Request) -> dict | None:
+    """The JSON object in the body, or None when there is another thing."""
+    try:
+        given = json.loads(await request.body())
+    except (ValueError, RecursionError):
+        return None
+    return given if isinstance(given, dict) else None
 
 
 def take_lock(path: Path) -> IO:

@@ -151,7 +151,7 @@ def test_the_time_to_make_the_session_counts(platform, monkeypatch):
     assert platform.sessions == set()
 
 
-# --- an agent that is not found: VCStage reads the App list to say which agents the page can use
+# --- an agent that is not found: VCStage asks the platform what is wrong with it
 
 
 @pytest.fixture
@@ -164,25 +164,20 @@ def agent_list(platform):
     platform.may_list.clear()
 
 
-UNKNOWN_OR_DELETED = pytest.mark.parametrize("name", ["算命師", "海盜店長"], ids=["unknown name", "deleted App"])
-
-
-@UNKNOWN_OR_DELETED
-def test_the_time_to_read_the_app_list_counts(platform, agent_list, page, monkeypatch, name):
+def test_the_time_to_read_the_app_list_counts(platform, agent_list, page, monkeypatch):
     monkeypatch.setattr(page_question, "TIME_LIMIT", 1.0)
     started = time.monotonic()
-    response = page(agent=name).getresponse()   # not ask(): its event loop would wait for the App list at the end
+    response = page(agent="海盜店長").getresponse()   # not ask(): its event loop would wait for the App list at the end
     assert (response.status, json.load(response)["code"]) == (504, "time_limit")
     assert time.monotonic() - started < 2
     assert platform.listing.is_set()
 
     platform.may_list.set()
-    assert error(ask(agent=name)) == (404, "agent_not_found", f"找不到「{name}」，目前可以用：出題老師。")
+    assert error(ask(agent="海盜店長")) == (404, "agent_not_found", "現在問不到「海盜店長」。請看右邊的說明。")
 
 
-@UNKNOWN_OR_DELETED
-def test_a_page_that_leaves_during_the_app_list_does_not_keep_the_place(platform, agent_list, page, name):
-    browser = page(agent=name)
+def test_a_page_that_leaves_during_the_app_list_does_not_keep_the_place(platform, agent_list, page):
+    browser = page(agent="海盜店長")
     assert platform.listing.wait(5)
     browser.close()
     platform.app_gone = False

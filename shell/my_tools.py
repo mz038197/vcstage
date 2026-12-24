@@ -30,13 +30,14 @@ from .my_tool_process import clean, find_returns
 
 ROOT = Path(__file__).resolve().parent.parent
 RUN_SECONDS = 30
+DIRECT_PREFIX = "my_"   # of a direct tool, with MY_TOOLS_DIRECT in vans-mcp-server: my_order_snack
 MAX_TEXT_CHARS = 100_000   # of a program that the student saves on the page
 SAVE_LOCK = threading.Lock()   # one save at a time
 NO_PREVIOUS = "還沒有可以還原的上一版。"
 CHANGED_LATER = "這個檔案後來被改過。要改回去，請告訴 Coding Agent。"
 TYPES = {"str": "text", "int": "integer", "float": "decimal", "bool": "yes_no"}
 NO_TOOLS = ("這個專案還沒有「我的工具」。請使用者在自己的電腦上對 Coding Agent 說："
-            "「先讀 tools/README.md，再幫我做一個工具：（想讓工具做的事）」。")
+            "「用 vcstage skill 幫我做一個工具：（想讓工具做的事）」。")
 
 # How the student sees each type in an error text
 TYPE_NAMES = {"text": "文字", "integer": "整數", "decimal": "小數", "yes_no": "是或否（true 或 false）"}
@@ -482,12 +483,13 @@ def failed(tool: MyTool, reason: str, file: str | None = None, line: int | None 
 
 
 def environment(root: Path) -> dict[str, str]:
-    """The environment of this process without the settings of the platform, which VCStage loads from .env."""
+    """The environment of this process without the settings that VCStage loads from .env, and without the 課堂金鑰."""
     file = root / ".env"
     text = file.read_text(encoding="utf-8", errors="replace") if file.is_file() else ""
     secret = {name.upper() for name in dotenv_values(stream=io.StringIO(text), interpolate=False)}
+    loaded = ("MITAC_", "VCR_API_KEY")   # also when they are not in the file any more: .env can change after the load
     return {name: value for name, value in os.environ.items()
-            if name.upper() not in secret and not name.upper().startswith("MITAC_")}   # .env can change after the load
+            if name.upper() not in secret and not name.upper().startswith(loaded)}
 
 
 def describe(tool: MyTool) -> dict:
@@ -526,8 +528,8 @@ def activity_text(tool: str, tool_name: str | None = None, root: Path = ROOT) ->
     if tool == "use_my_tool":
         if not tool_name:
             return "正在使用：我的工具"   # the args can come in a later event
-    elif tool.startswith("my_"):
-        tool_name = tool.removeprefix("my_")   # a direct tool, with MY_TOOLS_DIRECT in vans-mcp-server
+    elif tool.startswith(DIRECT_PREFIX):
+        tool_name = tool.removeprefix(DIRECT_PREFIX)
     else:
         return None
     try:

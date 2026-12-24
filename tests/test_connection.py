@@ -4,6 +4,8 @@ GET /api/v1/version (Ch.28, public) and GET /api/v1/spaces/{space}/apps/{app}/he
 A status of None means that the call got no answer: a timeout or a refused connection.
 """
 
+import json
+
 import pytest
 from clients import this_computer
 
@@ -77,3 +79,34 @@ def test_an_expired_token_forgets_the_login(chosen_app):
 
 def test_without_a_login_there_is_nothing_to_check(chosen_app):
     assert this_computer().get("/api/connection").json() == {"state": "setup"}
+
+
+def test_a_student_with_a_login_and_no_agent_sees_that(chosen_app, monkeypatch):
+    monkeypatch.setenv("MITAC_APP_ID", "")
+    assert this_computer().get("/api/connection").json() == {"state": "setup"}   # the login comes first
+    server.STATE.client = fake = FakeClient("ok")
+    assert this_computer().get("/api/connection").json() == {"state": "no_agent"}
+    assert fake.asked == []
+
+
+# --- with an agent 名單, the state is the one of the 聊天對象
+
+
+def test_the_endpoint_checks_the_partner_of_the_chat_and_not_the_default(chosen_app, monkeypatch):
+    monkeypatch.setenv("MITAC_BASE_URL", "http://platform.test")
+    monkeypatch.setenv("MITAC_EMAIL", "student@example.com")
+    agents = [{"name": name, "purpose": "", "app_id": app_id, "app_name": name} for name, app_id in (("海盜", 76), ("老師", 81))]
+    server.AGENTS_FILE.write_text(json.dumps({"space_id": 2, "default": "海盜", "agents": agents}), encoding="utf-8")
+    server.STATE.client = fake = FakeClient("ok")
+    this_computer().post("/api/chat/partner", json={"app_id": 81})
+    assert this_computer().get("/api/connection").json() == {"state": "ok"}
+    assert fake.asked == [(2, 81)]
+
+    fake.state = "unreachable"   # no answer does not mean that the agent is gone
+    assert this_computer().get("/api/connection").json() == {"state": "unreachable"}
+    assert this_computer().get("/api/chat/partner").json()["partner"]["state"] == "ok"
+    fake.asked.pop()
+
+    server.AGENTS_FILE.write_text(json.dumps({"space_id": 2, "default": "海盜", "agents": agents[:1]}), encoding="utf-8")
+    assert this_computer().get("/api/connection").json() == {"state": "app_missing"}   # gone, and nobody takes its place
+    assert fake.asked == [(2, 81)]

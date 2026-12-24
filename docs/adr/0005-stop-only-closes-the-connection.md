@@ -2,7 +2,9 @@
 
 Status: accepted.
 
-When the student clicks 停止, VCStage stops the screen and closes its `run_sse` connection to the Agent Builder platform. That is all it can do. The platform API v1.2.2 has no endpoint to cancel a run. Ch.14 lists only `CancelledError` ("用戶端斷線或請求被取消") and does not say if the run continues or if the reply goes into the Session.
+When the student clicks 停止, VCStage stops the screen and closes its `run_sse` connection to the Agent Builder platform. That is all it can do on the platform. The platform API v1.2.2 has no endpoint to cancel a run. Ch.14 lists only `CancelledError` ("用戶端斷線或請求被取消") and does not say if the run continues or if the reply goes into the Session.
+
+停止 also ends the 我的工具 calls of that reply that wait for the student, because VCStage runs those tools itself (ADR 0006, VC-410).
 
 So we design for the worst case: the platform finishes the run in the background and saves the full reply in the Session. The mark 「（已停止）」 is only on the screen and VCStage does not save it. When the student opens the Session again, the 對話記錄 can show the full reply, not the part that the student saw. The next message after 停止 goes to the same Session.
 

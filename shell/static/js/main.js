@@ -1,5 +1,5 @@
 // Page head, resizable columns, stage auto-reload, bootstrap. Loads LAST.
-// The left menu has the student's pages and 我的工具; the agent settings live in the dock.
+// The left menu has the student's pages and 我的工具; the connection settings live in the dock.
 
 // --- pages: the student lists them in stage/pages.json, so a new page needs no change in shell/.
 // [{"title": "舞台", "file": "index.html", "icon": "home"}, {"title": "關於", "file": "about.html", "icon": "info"}]
@@ -114,6 +114,7 @@ function showPage(){
 function onLoginChanged(){
   CHAT.length = 0; syncChatLog();
   loadSessions(true);   // a new login or a new App: open its newest Session
+  loadPageHint();   // the hint was for the last login
 }
 
 // --- stage scrollbars: the same thin scrollbars as the shell (style.css), on every stage page.
@@ -160,11 +161,14 @@ function watchStage(){
   es.addEventListener("hello", e => {
     const v = Number(e.data);
     if (STAGE_SEEN !== null) loadToolsPage().then(showPage);   // VCStage may have started again, with a new port
+    if (STAGE_SEEN !== null){ loadPageHint(); readAgentRequest(); }
+    if (STAGE_SEEN !== null) projectFilesChanged();   // and nobody knows what changed without a connection
     // a reconnect: the version may have changed while there was no connection
     if (STAGE_SEEN !== null && v > STAGE_SEEN) applyStageVersion(v);
     else STAGE_SEEN = v;   // the first connect, or a restarted server that counts from 0 again
   });
   es.addEventListener("change", e => applyStageVersion(Number(e.data)));
+  es.addEventListener("agents-change", () => { projectFilesChanged(); loadPageHint(); readAgentRequest(); });   // the stage does not reload
   // EventSource reconnects by itself after a server restart ("retry: 2000").
 }
 
@@ -216,9 +220,11 @@ function wireChrome(){
 }
 
 async function boot(){
-  wireChrome(); wireDock(); watchStage();
+  wireChrome(); wireDock(); wireAuth(); wireLights(); watchStage();
   document.getElementById("stage").addEventListener("load", styleStageScrollbars);
+  document.getElementById("stage").addEventListener("load", noteKeysOfStage);
   styleStageScrollbars();   // the first page may be loaded already
+  noteKeysOfStage();
   document.getElementById("tools-link").innerHTML = icon("tool") + "<span>我的工具</span>";
   await Promise.all([loadPages(), loadToolsPage()]);
   showPage();
@@ -229,8 +235,10 @@ async function boot(){
   await loadStatus();
   if (!STATUS){ syncConn(); return; }   // the chip says "連不到本機程式" or "不能在這台電腦聊天"
   document.body.classList.toggle("mock", !!STATUS.mock);
+  reopenAgentWindow();
+  loadPageHint();
   loadSessions(true);   // F5 or a restart: open the newest Session again
-  // First run: open the agent settings. After a restart (only the password is gone)
+  // First run: open the connection settings. After a restart (only the password is gone)
   // loadStatus -> syncConn already shows the re-login card in the dock instead.
   if (connState() === "setup") openSettings();
 }

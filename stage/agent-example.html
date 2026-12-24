@@ -163,7 +163,7 @@
     askButton.disabled = true;   // 一次只問一個，所以等待時不能再按
     answer.textContent = "店長正在想…";
     try {
-      // 沒有寫名字，所以問預設 agent。要指定 agent 時，寫「Agent 設定」第 2 步取的名字：
+      // 這是範例，所以沒有寫名字。你的網頁一定要寫名字，也就是「連線設定」第 2 步的名字：
       //   await agent.ask(question, { agent: "海盜店長" })
       answer.textContent = await agent.ask(question);   // 只當成文字顯示，不可以用 innerHTML
       // 重新整理網頁後，回答會消失。要留下來的回答，一收到就用 db.sql 存進 app.db。

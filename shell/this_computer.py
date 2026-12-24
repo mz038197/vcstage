@@ -58,8 +58,9 @@ class ThisComputerOnly:
 
 def refusal(scope) -> JSONResponse:
     url = f"http://127.0.0.1:{scope['server'][1]}/"   # the port that VCStage listens on, not the port in Host
+    use = "用朗讀、語音輸入和決策" if scope["path"].startswith("/api/ai/") else "聊天、問 agent 和改設定"
     return JSONResponse({
-        "error": f"只有開這個專案的電腦可以聊天、問 agent 和改設定。如果這就是那台電腦，請改開 {url}。",
+        "error": f"只有開這個專案的電腦可以{use}。如果這就是那台電腦，請改開 {url}。",
         "code": "not_this_computer",
         "url": url,
     }, status_code=403)

@@ -16,6 +16,7 @@ from clients import another_computer, this_computer
 
 from shell import page_question, server
 from shell.mitac import NetworkError, NotFoundError, ReplyStream
+from shell.page_agents import PageAgents
 from shell.stage_version import StageVersion
 
 
@@ -282,7 +283,7 @@ def test_a_question_over_the_time_limit_also_waits(stage, asking, clock, monkeyp
 
 
 def test_the_stage_waits_until_the_error_text_is_sent(stage, platform, clock):
-    """The App is gone, so VCStage reads the App list for the error text. The place 「進行中」 is free by then."""
+    """The App is gone, so VCStage reads the App list for the hint on the right. The place 「進行中」 is free by then."""
     server.AGENTS_FILE.write_text(json.dumps({"space_id": 2, "default": "海盜店長", "agents": [
         {"name": "海盜店長", "purpose": "", "app_id": 76, "app_name": "pirate_shop"}]}), encoding="utf-8")
     platform.create_error = NotFoundError("找不到。")
@@ -389,6 +390,81 @@ def test_a_change_of_the_data_sends_only_db_change(stage, browser):
     save_answer()
     assert events.next()[0] == "db-change"
     assert version() == before
+
+
+# --- agents-change: the files of the agents, and which page asks which agent
+
+
+@pytest.fixture
+def watcher(monkeypatch):
+    """The same check that VCStage makes each second. Call it after a change."""
+    monkeypatch.setattr(server, "PAGE_AGENTS", PageAgents())
+    server.check_project_files()
+    return server.check_project_files
+
+
+def test_a_change_of_the_agents_sends_only_a_number_and_no_reload(stage, browser, watcher):
+    before, number = version(), watcher()
+    events = Events(browser)
+    events.next()
+    changes = [server.AGENTS_FILE, server.AGENTS_FILE.parent / "agents" / "pirate.md",
+               server.AGENTS_FILE.parent / ".vcstage" / "chat.json",
+               server.AGENTS_FILE.parent / ".vcstage" / "made-agents.json"]   # a half-done work changes only this one
+    for path in changes:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("海盜店長", encoding="utf-8")
+        assert watcher() == number + 1 == watcher()   # the second check sees no change
+        number += 1
+        assert events.next() == ("agents-change", number)
+    assert version() == before
+
+
+def test_a_page_that_asks_another_agent_sends_agents_change_also_during_a_question(stage, asking, platform, browser, watcher):
+    number, before = watcher(), version()
+    events = Events(browser)
+    events.next()
+    question = asking()
+    (stage / "shop.html").write_text('<script>agent.ask(q, {agent: "海盜店長"})</script>', encoding="utf-8")
+    assert watcher() == number + 1
+    assert events.next() == ("agents-change", number + 1)   # the reload waits for the answer
+    assert version() == before
+    platform.may_answer.set()
+    question.result(5)
+
+
+def test_a_page_that_asks_the_same_agents_sends_no_agents_change(stage, watcher):
+    number = watcher()
+    change_page(stage)
+    assert watcher() == number
+
+
+def test_vcstage_looks_for_changes_by_itself(stage, monkeypatch):
+    monkeypatch.setattr(server, "POLL_SECONDS", 0.02)
+    monkeypatch.setattr(server, "AGENTS_LAST", None)
+    with this_computer():   # it starts the watcher
+        wait_for(lambda: server.AGENTS_LAST is not None)
+        time.sleep(0.1)
+        number = server.AGENTS_VERSION
+        server.AGENTS_FILE.write_text("{}", encoding="utf-8")
+        wait_for(lambda: server.AGENTS_VERSION == number + 1)
+
+
+def test_one_failed_look_does_not_end_the_watcher(stage, monkeypatch):
+    monkeypatch.setattr(server, "POLL_SECONDS", 0.02)
+    monkeypatch.setattr(server, "AGENTS_LAST", None)
+    failed = []
+
+    def fail_two_times():
+        if len(failed) < 2:
+            failed.append(1)
+            raise PermissionError(13, "in use")
+    with this_computer():
+        wait_for(lambda: server.AGENTS_LAST is not None)
+        monkeypatch.setattr(server, "copy_for_mock", fail_two_times)
+        wait_for(lambda: len(failed) == 2)
+        number = server.AGENTS_VERSION
+        server.AGENTS_FILE.write_text("{}", encoding="utf-8")
+        wait_for(lambda: server.AGENTS_VERSION == number + 1)
 
 
 def test_a_page_that_leaves_also_waits(stage, platform, browser, clock):

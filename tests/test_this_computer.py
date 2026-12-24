@@ -149,7 +149,8 @@ def test_the_refusal_gives_the_address_with_the_real_port():
 @pytest.mark.parametrize("path, body", [
     ("/api/login", {"base_url": "http://other", "email": "other@example.com", "password": "x"}),
     ("/api/logout", None),
-    ("/api/agents", {"space_id": 9, "default": "a", "agents": [{"name": "a", "app_id": 9, "app_name": "a"}]}),
+    ("/api/project-agents/space", {"space_id": 9, "confirmed": True}),
+    ("/api/project-agents/rebuild", {"space_id": 9}),
     ("/api/oauth_revoke", {"kind": "mcp", "id": 3}),
     ("/api/session/open", {"session_id": "s2"}),
     ("/api/session/new", None),
@@ -168,6 +169,11 @@ def test_a_refused_request_changes_nothing(student, path, body):
     assert (server.env("MITAC_SPACE_ID"), server.env("MITAC_APP_ID")) == ("2", "74")
     assert not server.ENV_FILE.exists()
     assert not server.AGENTS_FILE.exists()
+
+
+def test_the_refusal_of_speech_and_decisions_names_them():
+    text = another_computer().post("/api/ai/speak", json={"text": "你好"}).json()["error"]
+    assert text == "只有開這個專案的電腦可以用朗讀、語音輸入和決策。如果這就是那台電腦，請改開 http://127.0.0.1:8790/。"
 
 
 def test_this_computer_can_still_log_out():

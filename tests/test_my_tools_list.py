@@ -218,7 +218,7 @@ def test_a_broken_tool_still_shows_the_chinese_name_that_the_text_gives(project)
 def test_an_empty_list_says_how_to_ask_for_the_first_tool(project):
     answer = project()
     assert (answer["ok"], answer["tools"]) == (True, [])
-    assert "Coding Agent" in answer["message"] and "tools/README.md" in answer["message"]
+    assert "Coding Agent" in answer["message"] and "vcstage skill" in answer["message"]
 
 
 def test_a_project_with_no_tools_folder_has_an_empty_list(project):

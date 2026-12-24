@@ -1,0 +1,143 @@
+/* The 確認視窗. The colors, also for dark mode, and the small parts come from css/style.css. */
+html{background:transparent}
+body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays visible behind the window */
+.win{margin:auto;width:min(480px,100%);min-width:0;background:var(--panel);border:1px solid var(--line2);border-radius:12px;
+  box-shadow:0 18px 50px rgba(0,0,0,.28);padding:20px 22px}
+.win.wide{width:min(600px,100%)}
+.win:focus{outline:none}
+.win h1{font-size:17px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+.win p{font-size:13.5px;color:var(--ink2);margin-top:6px;overflow-wrap:anywhere}
+.win p.main{font-size:15px;color:var(--ink);white-space:pre-line}
+.win .foot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:18px}
+.win .foot p{flex:1 1 160px;margin:0;align-self:center;font-size:12.5px}
+.win .note{color:var(--ink);margin:12px 0 0}
+.save.danger{background:var(--bad);color:#fff}
+@media (prefers-color-scheme:dark){.save.danger{background:#b3372c}}
+.save:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.form{margin-top:14px}
+.form > p:first-child{margin-bottom:12px}   /* the only Space */
+.form textarea,.form input[type=text],.form select{display:block;width:100%;background:var(--bg);color:var(--ink);
+  border:1px solid var(--line2);border-radius:8px;padding:8px 12px;font:inherit;font-size:13.5px;line-height:1.55;resize:none}
+.form textarea{field-sizing:content;max-height:300px}
+#personality{min-height:100px}
+.form ::placeholder{color:var(--ink2)}
+.form textarea:focus,.form input[type=text]:focus,.form select:focus{outline:2px solid var(--accent);border-color:var(--accent)}
+.form [aria-invalid=true]{border-color:var(--bad)}
+.form .wrong{color:var(--bad);font-size:12.5px;margin:-8px 0 12px}
+.form .wrong:empty{display:none}
+.form fieldset{border:1px solid var(--line);border-radius:8px;padding:4px 12px 9px;min-width:0}
+.form legend{font-size:12.5px;color:var(--ink2);padding:0 4px;margin-left:-4px}
+.form fieldset + .wrong{margin:6px 0 0}
+.tool{display:flex;gap:8px;align-items:flex-start;padding:2px 0;font-size:13.5px}
+.tool input{margin-top:4px;accent-color:var(--accent)}
+.tool small{display:block;font-size:12px;color:var(--ink2)}
+.win .careful{background:var(--warn-soft);color:var(--ink);border-radius:8px;padding:7px 11px}
+.win .careful[hidden]{display:none}
+
+.win h2{font-size:12.5px;font-weight:600;margin-top:14px}
+.win mark{background:var(--warn-soft);color:var(--ink);box-shadow:inset 0 -2px var(--warn);padding:0 1px}
+.win .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.side{border:1px solid var(--line2);border-radius:8px;padding:10px 12px;min-width:0;max-height:240px;overflow-y:auto}
+.side:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.side b{display:block;font-size:12.5px;color:var(--ink2);font-weight:600}
+.win .side p{color:var(--ink);margin-top:4px;white-space:pre-wrap}
+.win ul{margin:10px 0 0;padding-left:20px;font-size:13.5px}
+.review{border:1px solid var(--line);border-radius:8px;margin-top:14px;font-size:13.5px}
+.review > div{display:grid;grid-template-columns:74px 1fr;gap:12px;padding:9px 12px}
+.review > div + div{border-top:1px solid var(--line)}
+.review dt{color:var(--ink2);font-size:12.5px}
+.review dd{margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.win .note-top{background:var(--accent-soft);color:var(--ink);border-radius:8px;padding:9px 12px;margin:0 0 14px}
+.review small{display:block;color:var(--ink2);font-size:12px;margin-top:3px}
+
+/* the names (names.js) */
+.about-name{background:var(--warn-soft);border-radius:8px;padding:7px 11px;margin:-6px 0 12px}
+.about-name[hidden]{display:none}
+.win .about-name p{color:var(--ink);margin:0;font-size:13px}
+.win .about-name p + p{margin-top:4px}
+.about-name .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:7px}
+.about-name .save.ghost{background:var(--panel)}
+.win .say{border:1px solid var(--line2);border-radius:8px;background:var(--bg);color:var(--ink);padding:10px 13px;margin-top:10px}
+
+/* the two choices (shared.js) */
+.choice{display:block;width:100%;text-align:left;font:inherit;color:var(--ink);background:var(--panel);cursor:pointer;
+  border:1px solid var(--line2);border-radius:10px;padding:13px 15px;margin-top:10px}
+.choice:hover{border-color:var(--accent);background:var(--accent-soft)}
+.choice:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.choice b{font-size:14.5px}
+.choice span{display:block;font-size:13px;color:var(--ink2);margin-top:2px}
+
+/* the list of agents (choose.js) */
+.win .find{margin-top:14px}
+.win .choices{max-height:min(330px,45vh);overflow-y:auto;margin-top:10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px}
+.win .choices .tool{padding:5px 0;cursor:pointer}
+.win .choices .tool span{min-width:0;overflow-wrap:anywhere}
+.win .choices [hidden]{display:none}
+
+/* one agent (agent.js): who it is on the left, what is in it on the right. Each side scrolls by itself */
+.win.large{padding:0;display:flex;flex-direction:column;width:min(520px,100%);max-height:calc(100vh - 40px);overflow:hidden}
+.win.large:has(.cols){width:min(1000px,100%);height:min(660px,calc(100vh - 40px))}
+.cols{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:0;flex:1}
+.cols .left{background:var(--bg);border-right:1px solid var(--line)}
+.scroll{overflow-y:auto;min-height:0;padding:18px 22px}
+.win.large .foot{flex:none;margin:0;padding:11px 22px;border-top:1px solid var(--line2)}
+.win .state{display:flex;align-items:center;gap:4px;margin-top:6px;font-size:13px;line-height:20px;color:var(--ink)}
+.state b{font-weight:600}
+.state .light{cursor:default;margin-left:-6px}   /* the dot is in line with the first letter of the name */
+.state .meta{color:var(--ink2);margin-left:10px;white-space:nowrap}
+.trouble{border-radius:8px;padding:9px 12px;margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:var(--line)}
+.trouble.bad{background:var(--bad-soft)}
+.win .trouble p{flex:1 1 220px;margin:0;color:var(--ink)}
+.trouble .ghost{background:var(--panel)}
+.win .part{margin-top:18px}
+.win .right > .part:first-child{margin-top:0}
+.win .part h2{font-size:13.5px;font-weight:650;margin:0;color:var(--ink)}
+.part > .save{margin-top:8px}
+.mine{display:flex;gap:8px;margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.members{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
+.members .save{max-width:100%;text-align:left;overflow-wrap:anywhere}
+
+/* the tools of an agent (ticks.js) */
+.win .group{border:1px solid var(--line);border-radius:8px;margin-top:8px;padding:9px 12px}
+.grouphead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.win .grouphead h3{font-size:13.5px;font-weight:650;margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.grouphead .no{white-space:nowrap;font-size:12.5px;color:var(--ink2)}
+.win .group p{font-size:12.5px;margin:4px 0 0}
+.win .group p.small{font-size:12px;margin-top:2px}
+.win .group .row{margin-top:5px}
+.win .group .row p{margin:0}
+.ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:2px 14px;margin-top:6px}
+.ticks:empty{display:none}
+.ticks .tool{cursor:pointer;min-width:0}
+.ticks .tool span{min-width:0;overflow-wrap:anywhere;font-size:13px;line-height:1.4}
+.ticks .tool input{margin-top:3px;flex:none}
+.tool input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* the provider and the model (model.js) */
+.model{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.model .fld{margin:0;min-width:0}
+.model .fld :is(select,input){width:100%;height:39px}
+.model .fld :is(select,input):focus-visible{outline:2px solid var(--accent)}
+.model .fld small{font-size:12px}
+.model .fld small:empty{display:none}
+.modelplace{min-width:0}
+
+.win .right > .failed:first-child,.win .right > .note:first-child{margin-top:0}
+.win .right > :is(.failed,.note) + .part{margin-top:14px}
+
+.failed{background:var(--bad-soft);border-radius:8px;padding:9px 12px;margin-top:14px}
+.failed p{color:var(--ink);margin:0;white-space:pre-line}
+.failed .platform-details,.failed .platform-details dt{color:var(--ink)}
+@media (max-width:700px){
+  body{padding:10px}
+  .win{padding:16px 15px}
+  .win .foot .save,.win .foot p{flex:1 1 100%}
+  .win.large,.win.large:has(.cols){padding:0;height:auto;max-height:none}
+  .cols{grid-template-columns:minmax(0,1fr)}
+  .cols .left{border-right:0;border-bottom:1px solid var(--line)}
+}
+@media (max-width:520px){
+  .win .two,.review > div,.model{grid-template-columns:1fr}
+  .review > div{gap:1px}
+}

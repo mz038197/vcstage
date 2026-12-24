@@ -1,4 +1,5 @@
-// Helpers for the 我的工具 page. The text of a tool must only be text: use el(), never innerHTML.
+// Helpers for the 我的工具 page and the 確認視窗; VCStage itself uses copyText().
+// The text of a tool must only be text: use el(), never innerHTML.
 
 // el("p", {class: "say"}, "text", otherElement). A string child becomes a text node. onclick and so on take a function.
 function el(tag, attributes, ...children){

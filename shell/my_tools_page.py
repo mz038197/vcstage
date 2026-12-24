@@ -115,10 +115,11 @@ async def read_object(request: Request) -> dict:
 
 
 class Guard:
-    """ASGI middleware with the rules of docs/design/my-tools-page.md, section 9, for each entry of the page."""
+    """ASGI middleware with the rules of docs/design/my-tools-page.md, section 9, for each entry of the page.
+    shell/agent_window.py uses it with its own rule and its own refusal."""
 
-    def __init__(self, app, stage_port: int):
-        self._app = app
+    def __init__(self, app, stage_port: int, rule=None, refuse=None):
+        self._app, self._rule, self._refuse = app, rule or is_allowed, refuse or refusal
         stage = " ".join(f"http://{host}:{stage_port}" for host in ("127.0.0.1", "localhost"))
         self._policy = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
                         f"base-uri 'none'; form-action 'none'; frame-ancestors {stage}")
@@ -132,8 +133,8 @@ class Guard:
                 headers["Cache-Control"] = "no-store"
             await send(message)
 
-        allowed = scope["type"] == "lifespan" or is_allowed(scope)
-        await (self._app if allowed else refusal())(scope, receive, send_with_policy)
+        allowed = scope["type"] == "lifespan" or self._rule(scope)
+        await (self._app if allowed else self._refuse(scope))(scope, receive, send_with_policy)
 
 
 def is_allowed(scope) -> bool:
@@ -145,6 +146,6 @@ def is_allowed(scope) -> bool:
     return from_this_computer(scope) and (reads or "origin" in headers)
 
 
-def refusal() -> JSONResponse:
+def refusal(_scope) -> JSONResponse:
     return JSONResponse({"ok": False, "error": "forbidden",
                          "message": "只有這台電腦上 VCStage 的「我的工具」畫面可以這樣做。"}, status_code=403)
