@@ -134,7 +134,7 @@ RUNS = "from pathlib import Path\nPath('it_ran').touch()\n"   # when somebody ru
     (["order_snack", "bad"], ["bad", "不能用", "tools/bad.py 第 1 行", "Coding Agent"]),
     (["order_snack", "add_note", "order_snack"], ["重複", "order_snack"]),
     ([LONG], [LONG, "64"]),
-    ([{"name": "show_menu", "purpose": "顯示菜單"}], ["網頁自己的功能"]),
+    (["order_snack", {"name": "show_menu"}], ["網頁的功能", "show_menu", "用途"]),   # test_ai_call_page_tools.py has more
     ([5], ["英文名字"]), ([None], ["英文名字"]), ([["order_snack"]], ["英文名字"]),
     ("order_snack", ["清單"]), ({}, ["清單"]), (0, ["清單"]),
 ])
