@@ -127,6 +127,7 @@ def test_the_window_of_an_agent_has_its_pages_and_two_buttons(ship):
     assert (agent["name"], agent["purpose"], agent["agent_state"], agent["next"]) == ("船長", "開船", "ok", None)
     assert [page["file"] for page in agent["pages"]] == ["sea.html"] == [page["file"] for page in ship.rows()["captain"]["pages"]]
     assert [one["ask"] for one in agent["mine"]] == [{"do": "edit", "file": "captain"}, {"do": "delete", "file": "captain"}]
+    assert agent["model"] == {"chosen": None, "open": [{"id": None, "name": "自動"}], "note": None}   # 模擬模式 asks no router
 
 
 # --- 建立 and 修改

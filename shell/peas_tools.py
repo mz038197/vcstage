@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from . import peas_choices
+from .agent_work import Stop
 from .peas_choices import BadChoices
 
 MY_TOOLS = "my-tools"   # the name of a server is only for VCStage and the PEAS program
@@ -83,10 +84,10 @@ def shown(root: Path, file: str, my_tools_port: MyToolsPort) -> dict:
                     "on": choices["my_tools"]}]}]}
 
 
-def choices_of(ticks) -> dict | None:
-    """The keys of peas_choices.py from what the window sends: {id of a tick: true or false}. None: not of this window."""
-    if not isinstance(ticks, dict) or not all(key == "my_tools" and isinstance(on, bool) for key, on in ticks.items()):
-        return None
+def choices_of(ticks) -> dict:
+    """The keys of peas_choices.py from what the window sends: {id of a tick: true or false}. A Stop: not of this window."""
+    if not isinstance(ticks, dict) or not ticks or not all(key == "my_tools" and isinstance(on, bool) for key, on in ticks.items()):
+        raise Stop("wrong_choice")
     return dict(ticks)
 
 

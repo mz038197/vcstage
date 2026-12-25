@@ -73,7 +73,12 @@ const FAILED = { ok: false, details: null, retry: true, file: null };
 
 const AGENT = { name: "船長", purpose: "開船", agent_id: null, file: "captain", agent_state: "ok", unhealthy: null, fix: null, next: null, about: null,
   notes: [], details: null, to_copy: null, rename: null, pages: [], unnamed_pages: [], maybe_pages: [], unloaded_files: [], use_text: null,
-  type: "llm", members: null, model: null, unknown_save: null, mine: [] };
+  type: "llm", members: null, model: null, tools: null, unknown_save: null, mine: [{ text: "修改個性", ask: { do: "edit", file: "captain" } }] };
+const AUTO = { id: null, name: "自動" }, FIRST = { id: "openai@one", name: "one" }, SECOND = { id: "openrouter@x/two", name: "x/two" };
+const withModel = (model, more) => base("agent", { do: "agent", kind: "look", agent: { ...AGENT, model: { note: null, ...model } }, ...more });
+const options = () => field("model").children.map(one => [one.textContent, one.disabled]);
+const pick = value => { field("model").value = value; field("model").onchange(); };
+const noProvider = () => { assert.doesNotMatch(text(), /provider|openai|openrouter/); assert.equal(field("provider"), undefined); };
 const tools = (on, ...more) => base("agent", { do: "agent", kind: "look", agent: { ...AGENT, tools: { peas: true, note: null,
   groups: [{ name: "我的工具", note: null, ticks: [{ id: "my_tools", name: "可以用我的工具", about: "全部一起打開或關掉。", on }, ...more] }] } } });
 const tick = () => page.win.all.find(one => one.tag === "input");
@@ -251,6 +256,26 @@ const tests = {
     }
   },
 
+  async the_switch_and_the_model_are_saved_with_one_press(){
+    const both = (chosen, on) => { const made = tools(on); made.agent.model = { note: null, chosen, open: [FIRST, SECOND] }; return made; };
+    plan = both(null, true);
+    await open("#do=agent&file=captain");
+    pick(SECOND.id);
+    flip(false);
+    results.push({ ...DONE, kind: "look" });
+    plan = both(SECOND.id, false);
+    await press("儲存");
+    assert.deepEqual(sent[0].changes, { model: { id: SECOND.id }, tools: { my_tools: false } });
+    assert.match(text(), /存好了/);
+    plan = both("openai@old", true);   // the model is closed, and the student changes only the switch
+    plan.agent.model.open = [];
+    await open("#do=agent&file=captain");
+    flip(false);
+    results.push({ ...DONE, kind: "look" });
+    await press("儲存");
+    assert.deepEqual(sent[1].changes, { tools: { my_tools: false } });
+  },
+
   // With more settings or groups, the student can change one, and somebody else another one.
   async a_choice_between_two_versions_names_both(){
     plan = tools(true, { id: "other", name: "別的", about: "", on: false });
@@ -275,6 +300,83 @@ const tests = {
     await open("#do=agent&file=captain");
     assert.match(text(), /不是正確的 JSON/);
     assert.equal(button("儲存"), undefined);
+  },
+
+  async with_auto_there_is_only_auto(){
+    plan = withModel({ chosen: null, open: [AUTO] });
+    await open("#do=agent&file=captain");
+    assert.deepEqual(options(), [["自動", false]]);
+    assert.match(text(), /沒有修改/);
+    assert.equal(button("儲存").disabled, true);
+    noAgentBuilder(); noProvider();
+  },
+
+  async the_student_chooses_an_open_model(){
+    plan = withModel({ chosen: null, open: [FIRST, SECOND] });
+    await open("#do=agent&file=captain");
+    assert.deepEqual(options(), [["還沒有選，現在用 one", true], ["one", false], ["x/two", false]]);
+    noProvider();
+    pick(SECOND.id);
+    assert.match(text(), /有修改，還沒儲存/);
+    results.push({ ...DONE, kind: "look" });
+    plan = withModel({ chosen: SECOND.id, open: [FIRST, SECOND] }, { plan_id: "p2" });
+    await press("儲存");
+    assert.deepEqual([sent[0].plan_id, sent[0].choice, sent[0].changes], ["p1", "save", { model: { id: SECOND.id } }]);
+    assert.match(text(), /存好了。/);
+    assert.deepEqual([field("model").value, options().length], [SECOND.id, 2]);
+    noAgentBuilder(); noProvider();
+  },
+
+  async a_model_that_is_closed_asks_for_another_one(){
+    plan = withModel({ chosen: "openai@old", open: [AUTO] });
+    await open("#do=agent&file=captain");
+    assert.deepEqual(options(), [["請重選一個", true], ["自動", false]]);
+    assert.match(text(), /你選的模型這堂課沒有開放/);
+    assert.doesNotMatch(text(), /old/);
+    assert.equal(button("儲存").disabled, true);
+    pick("");
+    results.push({ ...DONE, kind: "look" });
+    plan = withModel({ chosen: null, open: [AUTO] });
+    await press("儲存");
+    assert.deepEqual(sent[0].changes, { model: { id: null } });
+    assert.doesNotMatch(text(), /沒有開放/);
+  },
+
+  async without_a_list_the_window_has_the_reason_and_no_choice(){
+    plan = withModel({ chosen: "openai@old", open: [], note: "連不到 router。你之前選的模型沒有改變。" });
+    await open("#do=agent&file=captain");
+    assert.match(text(), /模型.*連不到 router。你之前選的模型沒有改變。/);
+    assert.equal(field("model"), undefined);
+    assert.equal(button("儲存"), undefined);
+    assert.doesNotMatch(text(), /old/);
+    noAgentBuilder();
+  },
+
+  async a_choice_of_somebody_else_is_a_question(){
+    plan = withModel({ chosen: null, open: [FIRST, SECOND] });
+    await open("#do=agent&file=captain");
+    pick(FIRST.id);
+    results.push({ ...FAILED, code: "choices_changed", message: "剛剛有人改過", retry: false,
+                   plan: withModel({ chosen: SECOND.id, open: [FIRST, SECOND] }, { plan_id: "p2" }) });
+    await press("儲存");
+    assert.match(text(), /剛剛有人改過.*你改的模型：\none.*專案裡的模型：\nx\/two/s);
+    noAgentBuilder(); noProvider();
+    results.push({ ...DONE, kind: "look" });
+    await press("用我改的");
+    assert.deepEqual([sent[1].plan_id, sent[1].changes], ["p2", { model: { id: FIRST.id } }]);
+  },
+
+  async a_choice_that_the_teacher_closed_meanwhile_is_not_saved(){
+    plan = withModel({ chosen: null, open: [FIRST, SECOND] });
+    await open("#do=agent&file=captain");
+    pick(SECOND.id);
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false });
+    plan = withModel({ chosen: null, open: [FIRST] }, { plan_id: "p2" });
+    await press("儲存");
+    assert.equal(sent.length, 1);
+    assert.match(text(), /現在不能這樣改了，所以沒有儲存/);
+    assert.deepEqual(options(), [["還沒有選，現在用 one", true], ["one", false]]);
+    noProvider();
   },
 
   async the_window_of_an_agent_has_no_number_and_no_space(){

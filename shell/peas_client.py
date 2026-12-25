@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 
-from . import agent_files, ai, my_tools, peas_install, peas_tools, platform_errors, router_link, router_models
+from . import agent_files, ai, my_tools, peas_install, peas_model, peas_tools, platform_errors, router_link
 from .mitac import (AuthError, MitacError, NetworkError, NotFoundError, ReplyStream, delta_item, message_parts, session_list,
                     thinking_item, tool_item)
 from .peas import peas_protocol as protocol
@@ -40,11 +40,10 @@ WHY_GONE = {
     CLOSED: "VCStage 正在關閉，所以沒有回答完。",
 }
 CLASS_NOT_STARTED = "課堂還沒開始，所以 agent 還不能回答。請等上課後再試。"
-NO_MODEL = "這堂課沒有開放 agent 可以用的模型。請告訴老師。"
 TOO_MANY = "現在很多人在用，agent 還不能回答。請過一下再試。"
 TOO_LONG = "這則訊息太長了，agent 讀不完。請縮短，或分成幾則再送。"
 MODEL_FAILED = "模型沒有給出可以用的回答。請過一下再試，還是不行就問老師。"
-REFUSED_BY_CODE = {"api_key_not_started": CLASS_NOT_STARTED, "model_not_allowed": NO_MODEL, "upstream_busy": TOO_MANY,
+REFUSED_BY_CODE = {"api_key_not_started": CLASS_NOT_STARTED, "model_not_allowed": peas_model.NO_MODEL, "upstream_busy": TOO_MANY,
                    "context_length_exceeded": TOO_LONG}
 REFUSED_BY_STATUS = {403: "router 不讓 agent 用模型。請告訴老師。", 413: TOO_LONG, 429: TOO_MANY, 503: TOO_MANY}
 FAILED = {   # category: (the class of the error, the text)
@@ -188,6 +187,7 @@ class Run:
         self._sent_text, self._instructions = sent_text, instructions
         self._id = uuid.uuid4().hex
         self._lock = threading.Lock()
+        self._model, self._is_choice = "", False   # its id at the router, and if the student chose it
         self._program: PeasProcess | None = None   # it has the message
         self._stopped = False
         self._items: queue.SimpleQueue[dict | MitacError | None] = queue.SimpleQueue()   # None: the end
@@ -204,6 +204,8 @@ class Run:
             while before and not before.ended.wait(WAIT_SECONDS):   # two replies must not write one chat file
                 if self._stopped:
                     return
+            if not self._ask_model():
+                return
             program = self._client.program(self._root)
             with self._lock:
                 if self._stopped:
@@ -223,6 +225,18 @@ class Run:
                 raise item
             yield item
 
+    def _ask_model(self) -> bool:
+        """Ask the router which model it is now. False: 停止 came first."""
+        call = ai.RouterCall(lambda send: peas_model.for_message(self._root, self._chat.ids[1], self._key, send))
+        try:
+            while not call.finished.wait(WAIT_SECONDS):
+                if self._stopped:
+                    return False
+            self._model, self._is_choice = call.result()
+        finally:
+            call.close()
+        return True
+
     def stop(self) -> None:
         with self._lock:
             self._stopped, program = True, self._program
@@ -238,7 +252,7 @@ class Run:
         return {"id": self._id, "chat_file": str(self._chat.file), "project": str(self._root),
                 "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
                 "instructions": self._instructions, "message": self._sent_text, "max_tool_rounds": MAX_TOOL_ROUNDS,
-                "model": {"url": ai.ROUTER, "name": router_models.AUTO, "key": self._key},
+                "model": {"url": ai.ROUTER, "name": self._model, "key": self._key},
                 "mcp_servers": given.servers}
 
     # --- from the program, on its thread
@@ -294,12 +308,9 @@ class Run:
             of, text = FAILED[category]
             return of(text, details=details)
         if status == 401:   # only the key: the router gives another status for its own provider
-            try:
-                router_link.key_refused(self._root, self._key)
-            except OSError:
-                pass
-            problem = router_link.linked_key(self._root).problem   # None: there is a new key now
-            return AuthError(problem or "剛剛換了課堂金鑰。請再送一次訊息。", status, code, details)
+            return AuthError(peas_model.key_refused(self._root, self._key), status, code, details)
+        if code == "model_not_allowed" and self._is_choice:   # the teacher closed it in this moment
+            return MitacError(peas_model.NOT_OPEN, status, code, details)
         return MitacError(REFUSED_BY_CODE.get(code) or REFUSED_BY_STATUS.get(status, MODEL_FAILED), status, code, details)
 
 

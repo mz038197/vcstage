@@ -158,7 +158,7 @@ class RouterCall:
 
 
 def send(method: str, key: str, path: str, connected: Callable[[socket.socket], None] = lambda _sock: None,
-         **content) -> requests.Response:
+         timeout: float | None = None, **content) -> requests.Response:
     """用這把金鑰問 router 一次。不是 HTTP 200 時丟 AiError。connected：連線以後，拿到它的 socket。"""
     def with_key(request):   # 用 auth，requests 才不會換成 .netrc 的帳號
         request.headers["Authorization"] = f"Bearer {key}"
@@ -169,7 +169,7 @@ def send(method: str, key: str, path: str, connected: Callable[[socket.socket], 
         with requests.Session() as http:
             for scheme in ("http://", "https://"):
                 http.mount(scheme, SocketAdapter(connected))
-            response = http.request(method, ROUTER + path, auth=with_key, timeout=TIME_LIMIT,
+            response = http.request(method, ROUTER + path, auth=with_key, timeout=timeout or TIME_LIMIT,
                                     allow_redirects=False,   # 不把金鑰和內容送到別的網址
                                     **content)
     except requests.ConnectTimeout:

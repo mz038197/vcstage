@@ -155,8 +155,11 @@ def test_the_choice_is_in_git_next_to_the_agent_and_other_choices_stay(tools, wi
 def test_choices_that_nobody_can_read_give_no_tools_and_stay_as_they_are(tools, window, text):
     choices(tools).write_text(text, encoding="utf-8")
     events = tools.say("清單")
-    assert "agents/captain.peas.json" in events[0]["notice"] and "Coding Agent" in events[0]["notice"]
-    assert words(events) == "沒有 list_my_tools"
+    if "my_tools" in text:   # only this choice is wrong
+        assert "agents/captain.peas.json" in events[0]["notice"] and "Coding Agent" in events[0]["notice"]
+        assert words(events) == "沒有 list_my_tools"
+    else:   # the model is not known either, so there is no answer (test_peas_model.py)
+        assert "agents/captain.peas.json" in events[0]["error"] and tools.starts() == []
     shown = window.plan("agent", "captain")["agent"]["tools"]
     assert shown["groups"] is None and "agents/captain.peas.json" in shown["note"]
     result = turn(window, "captain", True)
@@ -169,6 +172,31 @@ def test_choices_that_nobody_can_read_give_no_tools_and_stay_as_they_are(tools, 
 def test_a_choice_that_the_window_does_not_have_changes_nothing(tools, window, changes):
     result = window.answer(window.plan("agent", "captain"), "save", changes=changes)
     assert not result["ok"] and not choices(tools).exists()
+
+
+def test_the_model_and_the_tools_of_one_agent_are_saved_together(tools, window, router):  # noqa: F811
+    router.picked = True
+    [_first, second] = window.plan("agent", "captain")["agent"]["model"]["open"]
+    changes = {"model": {"id": second["id"]}, "tools": {"my_tools": False}}
+    assert window.answer(window.plan("agent", "captain"), "save", changes=changes)["ok"]
+    assert json.loads(choices(tools).read_text(encoding="utf-8")) == {"model": second["id"], "my_tools": False}
+    assert words(tools.say("清單")) == "沒有 list_my_tools" and tools.starts()[-1]["model"]["name"] == second["id"]
+    wrong = {"model": {"id": "openai@not-open"}, "tools": {"my_tools": True}}
+    assert not window.answer(window.plan("agent", "captain"), "save", changes=wrong)["ok"]   # all or nothing
+    assert switch(window, "captain") is False
+
+
+@pytest.mark.parametrize("trouble", ["no list", "closed", "changed since then", "not a name"])
+def test_the_switch_works_when_the_model_does_not(tools, window, router, trouble):  # noqa: F811
+    router.picked, model = True, 5 if trouble == "not a name" else "openai@closed"
+    if trouble == "no list":
+        router.list_answer = 500, {}
+    if trouble != "changed since then":
+        choices(tools).write_text(json.dumps({"model": model}), encoding="utf-8")
+    plan = window.plan("agent", "captain")
+    choices(tools).write_text(json.dumps({"model": model}), encoding="utf-8")
+    assert window.answer(plan, "save", changes={"tools": {"my_tools": False}})["ok"]
+    assert json.loads(choices(tools).read_text(encoding="utf-8")) == {"model": model, "my_tools": False}
 
 
 def test_a_deleted_agent_gets_no_choices(tools, window):

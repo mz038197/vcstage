@@ -11,7 +11,9 @@
 const whereItIs = plan => inPeas(plan) ? "專案裡" : "平台上";   // PEAS has no platform
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
-const SETTINGS = {model: a => a.model && makeModel(a.model), tools: a => a.tools && (a.tools.peas ? makePeasTools : makeTicks)(a.tools)};   // null: this agent does not have the setting
+// null: this agent does not have the setting. A PEAS agent has settings of its own (peas-model.js and peas-tools.js)
+const SETTINGS = {model: a => a.model && (a.model.open ? makePeasModel : makeModel)(a.model),
+                  tools: a => a.tools && (a.tools.peas ? makePeasTools : makeTicks)(a.tools)};
 
 // All settings of one agent, or null when it has none that the student can change. typed: {tools: …}, from before F5.
 function makeSettings(a, typed = {}){
