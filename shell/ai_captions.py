@@ -16,6 +16,7 @@ import array
 import asyncio
 import re
 import time
+from collections import defaultdict
 
 from starlette.websockets import WebSocket
 from websockets.exceptions import ConnectionClosed
@@ -23,7 +24,7 @@ from websockets.exceptions import ConnectionClosed
 from . import taiwan
 from .ai import AiError
 from .ai_access import Access, FirstOf
-from .ai_live import CHECK_SECONDS, RATE, Entry, Live, RouterLine, answers_to, first, sound_event
+from .ai_live import CHECK_SECONDS, RATE, TRANSCRIPT, Entry, InOrder, Live, RouterLine, answers_to, first, sound_event
 
 LANGUAGES = ("zh-tw", "en")   # 網頁沒有寫時
 
@@ -68,8 +69,6 @@ BROKEN = {
     "failed": f"AI 服務出了問題，所以即時字幕停止了。{AGAIN}還是不行就問老師。",
 }
 clock = time.monotonic   # 測試可以換掉它，所以不用真的等
-
-TRANSCRIPT = "conversation.item.input_audio_transcription."
 
 
 async def captions(page: WebSocket, access: Access, mock: bool) -> None:
@@ -316,8 +315,8 @@ class Words:
     """每一段的文字，照說話的順序。router 不保證哪一段先完成，所以用 item_id 排。"""
 
     def __init__(self):
-        self._order: list[str] = []
-        self._text: dict[str, str] = {}
+        self._order = InOrder()
+        self._text: defaultdict[str, str] = defaultdict(str)
         self._final: set[str] = set()
 
     def take(self, event: dict) -> None:
@@ -325,39 +324,28 @@ class Words:
         if not isinstance(item, str):
             return
         if kind == "input_audio_buffer.committed":
-            self._place(item, event.get("previous_item_id"))
+            self._order.place(item, event.get("previous_item_id"))
         elif kind == TRANSCRIPT + "delta" and item not in self._final:
-            self._place(item)
+            self._order.place(item)
             self._text[item] += str(event.get("delta") or "")
         elif kind == TRANSCRIPT + "completed":
-            self._place(item)
+            self._order.place(item)
             self._text[item] = str(event.get("transcript") or "")
             self._final.add(item)
         elif kind == TRANSCRIPT + "failed":   # 不會再有文字，所以留下草稿
-            self._place(item)
+            self._order.place(item)
             self._final.add(item)
 
-    def _place(self, item: str, previous=None) -> None:
-        if isinstance(previous, str) and previous != item:
-            self._place(previous)
-            if item in self._order and self._order.index(item) < self._order.index(previous):
-                self._order.remove(item)
-            if item not in self._order:
-                self._order.insert(self._order.index(previous) + 1, item)
-        elif item not in self._order:
-            self._order.append(item)
-        self._text.setdefault(item, "")
-
     def end(self) -> None:
-        self._final.update(self._order)
+        self._final.update(self._order.items)
 
     def all_final(self, count: int) -> bool:
-        return len(self._order) >= count and self._final.issuperset(self._order)
+        return len(self._order.items) >= count and self._final.issuperset(self._order.items)
 
     def shown(self) -> tuple[str, str]:
         """(已經定下來的文字, 還可能改的文字)。前面的段落還沒完成時，後面的都還可能移動。兩個接起來就是全部。"""
         whole, settled, open_part = "", 0, False
-        for item in self._order:
+        for item in self._order.items:
             text = self._text[item].strip()
             if whole and text and text[0].isalnum() and not NO_SPACE.match(whole[-1]) and not NO_SPACE.match(text[0]):
                 whole += " "

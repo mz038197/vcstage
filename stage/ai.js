@@ -107,6 +107,7 @@
 //     這時草稿馬上定下來，最後一刻說的話可能沒有字。網頁不可以自己再開始，要由使用者再按一次。
 //   - 斷線或出錯時也會停，不會自動重連。已經出現的字會留著。關掉或重新整理網頁時，馬上停。
 //   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務轉成字幕」，按以前就看得到。進行中顯示「正在聽」，finished 以後就不要再顯示。
+//   - 按了開始，到「正在聽」出現以前說的話，不會變成字。所以網頁也要在按鈕旁邊請使用者等「正在聽」出現再說話。
 //   - 「停止」按鈕永遠可以按，等待時也一樣。等待時被停止，不算失敗：ai.captions 不丟出 Error，finished 的 code 是 "stopped"。
 //   - 一次一個，也不能和語音輸入同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
 //   - 網頁本來就有朗讀時，它的停止按鈕要用 ai.stopSpeaking()。舊的網頁只有 sound?.stop()，加了即時字幕以後，
@@ -134,7 +135,7 @@
 // 例子（即時字幕）：
 //   <button id="captionButton">開始字幕</button>
 //   <button id="stopCaptionButton">停止字幕</button>
-//   <small>聲音會送到 AI 服務轉成字幕。</small>
+//   <small>聲音會送到 AI 服務轉成字幕。請等「正在聽」出現再說話。</small>
 //   <p id="captionStatus" role="status"></p>
 //   <p style="white-space: pre-wrap"><span id="captionText"></span><span id="captionDraft" style="opacity: 0.6; text-decoration: underline dotted"></span></p>
 //   <script src="ai.js"></script>
@@ -208,6 +209,7 @@ const ai = (() => {
   let stopEvent = null;              // the event of the newest stop. A page can start the next part in the same event
 
   async function speak(text, { voice, tone } = {}) {
+    if (calling.size) throw fail("上一個還沒做完，請等一下。", "busy");   // the voice of the 即時通話. The shell says it for the other tabs
     const stopped = new AbortController();
     let audio = null;
     let end;
@@ -262,6 +264,7 @@ const ai = (() => {
   // 「停止」 or 「停止朗讀」. The label 「停止計時」 is for something else. The button that started the 朗讀 does not count:
   // its onclick can start a new one. It does count when the same click stopped a 朗讀 first.
   // 「停止」 can also be the button of a 即時字幕, and that one stops no 朗讀. So this is only for a page without 即時字幕.
+  // A 即時通話 needs no such exception: no 朗讀 is prepared during a call, and this stops nothing else.
   const STOP_LABEL = /停止(朗讀|播放|聲音|語音(?!輸入)|念|唸|介紹|(?!\p{L}))/u;
   document.addEventListener("click", (event) => {
     const button = buttonOf(event);
@@ -681,26 +684,38 @@ const ai = (() => {
   }
 
   // 即時通話. The rules are in shell/ai_call.py: it also has the form of the messages.
-  async function call({ instructions, greeting, voice } = {}) {
+  async function call({ instructions, onWords, greeting, words, voice } = {}) {
+    let turns = [];   // all words of both sides: { who, text, done } for each turn
+    const show = (now) => {
+      turns = now;
+      onWords?.(now);
+    };
     let player = null;
     let item = null;   // the sentence of the AI that the next sound belongs to
     return live({
       use: "即時通話",
       path: "/api/ai/call",
       running: calling,
-      settings: { instructions, greeting, voice },
+      settings: { instructions, greeting, words, voice },
       stoppedText: "即時通話結束了。",
       unusable: "call_failed",
       audio: { echoCancellation: true },   // without it, the AI hears its own voice and interrupts itself
-      open: () => { player = soundPlayer(); },
+      open: () => {
+        stopSpeaking();   // two voices at the same time are hard to understand
+        player = soundPlayer();
+      },
       take: (message, tell) => {
-        if (message.type === "speaking") item = message.item;
+        if (message.type === "words") show(message.turns);
+        else if (message.type === "speaking") item = message.item;
         else if (message.type === "interrupted") player.drop().forEach((heard) => tell({ type: "heard", ...heard }));
       },
       hear: (sound) => player.play(item, sound),
       beforeStop: async (microphone) => {
         player.close();
         microphone.off();
+      },
+      cutOff: () => {
+        if (turns.some(({ done }) => !done)) show(turns.map((turn) => ({ ...turn, done: true })));   // no more words come
       },
       close: () => player?.close(),
     });

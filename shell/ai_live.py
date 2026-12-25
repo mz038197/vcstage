@@ -13,6 +13,7 @@ import base64
 import json
 import logging
 import ssl
+import threading
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Callable, Mapping
@@ -28,6 +29,7 @@ from .ai import AiError, ModelNotAllowed
 from .ai_access import Access, FirstOf, with_model
 from .page_question import PageLeft
 
+TRANSCRIPT = "conversation.item.input_audio_transcription."   # 使用者的文字：後面是 delta、completed 或 failed
 RATE = 24000             # 每秒幾個聲音的點。每一點 2 個 byte（PCM16、單聲道）
 
 MOST_BYTES = 16 * 1024 * 1024   # router 的一個事件最多這麼大，和 router 從 OpenAI 收的上限一樣。聲音可以很長
@@ -50,7 +52,8 @@ class Entry:
     # begins(送出的設定)：給這一次連線一個新的檢查。它看 router 的每一個事件，回傳 True 時就是開始了
     begins: Callable[[dict], Callable[[dict], bool]]
     query: Mapping[str, str] = field(default_factory=dict)          # 網址的參數，不寫 model
-    router_codes: Mapping[str, str] = field(default_factory=dict)   # router 的 code: 我們的 code，加在 ai.ROUTER_CODES 後面
+    # router 的 code: 我們的 code，加在 ai.ROUTER_CODES 後面。code 不在 ai.ERRORS 時，寫成 (code, 說明)
+    router_codes: Mapping[str, str | tuple[str, str]] = field(default_factory=dict)
     other_model: tuple[str, ...] = ()   # 除了 model_not_allowed，還有哪些 code 是現在不能用這個模型
 
     def address(self, model: str) -> str:
@@ -64,7 +67,8 @@ class Entry:
             return KeyRefused()
         if code == "model_not_allowed" or code in self.other_model:
             return ModelNotAllowed()
-        return AiError({**ai.ROUTER_CODES, **self.router_codes}.get(code, "failed"))
+        ours = {**ai.ROUTER_CODES, **self.router_codes}.get(code, "failed")
+        return AiError(ours) if isinstance(ours, str) else AiError(*ours)
 
     def why_closed(self, closed: ConnectionClosed) -> AiError:
         """router 關閉時，原因就是它的 code。沒有原因時是斷線。"""
@@ -81,10 +85,12 @@ class KeyRefused(AiError):
 
 
 class Microphone:
-    """一次即時的功能拿著 ai.MICROPHONE。最後一定要 free()，沒有拿到時也可以。clock：看時間的函式。"""
+    """一次即時的功能拿著 ai.MICROPHONE。最後一定要 free()，沒有拿到時也可以。clock：看時間的函式。
+    running：拿著的時候要打開的 Event，可以不寫。"""
 
-    def __init__(self, clock: Callable[[], float]):
+    def __init__(self, clock: Callable[[], float], running: threading.Event | None = None):
         self._clock = clock
+        self._running = running or threading.Event()
         self._taken = False
 
     async def take(self) -> None:
@@ -94,18 +100,21 @@ class Microphone:
                 raise AiError("busy")
             await asyncio.sleep(CHECK_SECONDS)
         self._taken = True
+        self._running.set()
 
     def free(self) -> None:
         if self._taken:
             self._taken = False
+            self._running.clear()
             ai.MICROPHONE.release()
 
 
 class Live:
-    """一次即時的功能：網頁和 router 中間的工作。每一種功能繼承它，寫 run()。line：RouterLine，或模擬模式的。"""
+    """一次即時的功能：網頁和 router 中間的工作。每一種功能繼承它，寫 run()。line：RouterLine，或模擬模式的。
+    running：進行中要打開的 Event，讓其他功能知道。可以不寫。"""
 
-    def __init__(self, page: WebSocket, line, clock: Callable[[], float]):
-        self._page, self._line, self._microphone = page, line, Microphone(clock)
+    def __init__(self, page: WebSocket, line, clock: Callable[[], float], running: threading.Event | None = None):
+        self._page, self._line, self._microphone = page, line, Microphone(clock, running)
 
     async def run(self) -> tuple[str, str]:
         """回傳結束的 code 和說明。失敗時丟 AiError，網頁離開時丟 PageLeft。"""
@@ -276,6 +285,24 @@ async def shut(connection: ClientConnection) -> None:
 def sound_event(sound: bytes) -> dict:
     """把麥克風的聲音送給 router 的事件。"""
     return {"type": "input_audio_buffer.append", "audio": base64.b64encode(sound).decode()}
+
+
+class InOrder:
+    """對話的每一句（item）的 id，照說話的順序。AI 服務不保證哪一句的文字先來，所以用它說的「前一句」來排。"""
+
+    def __init__(self):
+        self.items: list[str] = []
+
+    def place(self, item: str, previous=None) -> None:
+        """previous：前一句的 id。不知道時不寫，新的一句就先放在最後。"""
+        if isinstance(previous, str) and previous != item:
+            self.place(previous)
+            if item in self.items and self.items.index(item) < self.items.index(previous):
+                self.items.remove(item)
+            if item not in self.items:
+                self.items.insert(self.items.index(previous) + 1, item)
+        elif item not in self.items:
+            self.items.append(item)
 
 
 def answers_to(read: Callable[[object], object]) -> Callable[[dict], Callable[[dict], bool]]:

@@ -133,12 +133,16 @@ _Avoid_: 語音 (it does not tell which direction), TTS on the screen of the stu
 Words that the user speaks to the page of the student, and that the page gets as text.
 _Avoid_: 語音 (it does not tell which direction), STT on the screen of the student, 語音對話 (nobody answers)
 
+**即時字幕** (live captions):
+Words that appear on the page of the student while a person speaks. They end when the user stops them, when a limit passes, or when the page closes or loads again. They also end after a lost connection, after the microphone is lost, or after an error that ends the connection.
+_Avoid_: 語音輸入 (that gives the text once, after the recording), 逐字稿 (VCStage saves nothing), 即時口譯 (that is another language), 字幕 without 即時
+
 **決策** (decision):
 One question about a text that the page of the student asks a model, with an answer in a fixed form: yes or no, one of several choices, or a score. No Remote Agent takes part.
 _Avoid_: 網頁提問 (that asks a Remote Agent and gets free text), 判斷, 分類 (that is only one use)
 
 **課堂金鑰** (classroom key):
-The key that a student gets with the invite code of the teacher for one class session. The pages of the student use it for 朗讀, 語音輸入 and 決策. A PEAS agent uses it for its model and for vans-mcp, but only the one that VCStage got with 連結, never the one in `.env`. It stops when that class session ends, so the student gets a new one for each class session.
+The key that a student gets with the invite code of the teacher for one class session. The pages of the student use it for 朗讀, 語音輸入, 即時字幕 and 決策. A PEAS agent uses it for its model and for vans-mcp, but only the one that VCStage got with 連結, never the one in `.env`. It stops when that class session ends, so the student gets a new one for each class session.
 _Avoid_: 密碼 (that is for Agent Builder), 授權 (that is the consent, not the key), API Key without 課堂
 
 **Coding Agent**:
