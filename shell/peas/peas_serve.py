@@ -38,8 +38,11 @@ class Reply:
     def thinking(self) -> None:
         self._say("thinking", id=self.id)
 
-    def tool(self, call: str, phase: str, tool: str, status: str | None = None) -> None:
-        self._say("tool", id=self.id, call=call, phase=phase, tool=tool, status=status)
+    def tool(self, call: str, phase: str, tool: str, status: str | None = None, tool_name: str | None = None) -> None:
+        self._say("tool", id=self.id, call=call, phase=phase, tool=tool, status=status, tool_name=tool_name)
+
+    def no_server(self, server: str, why: str) -> None:
+        self._say("no_server", id=self.id, server=server, why=why)
 
     def on_stop(self, callback: Callable[[], None]) -> None:
         """Call it one time when the student stops the reply, also when that was before."""

@@ -22,7 +22,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import agent_files, agent_list, agent_names, agent_state, my_tools, peas_choices, peas_model
+from . import agent_files, agent_list, agent_names, agent_state, my_tools, peas_choices, peas_model, peas_tools
 from .agent_files import AgentFile
 from .agent_work import Desk, Plan, Stop, check_file_name, no_such_file, not_written, settings_from
 from .mitac import MitacError
@@ -100,13 +100,15 @@ class PeasAgents:
     delete_chats(file): all chats of the agent on this computer, or none and an error.
     no_reply(file): nobody answers for this agent while it is open, or a Stop.
     open_models: the models of this class session (peas_model.open_with_link), or a MitacError.
-    closed: why PEAS does not work here, or None. is_busy: does a work of Agent Builder still run?"""
+    closed: why PEAS does not work here, or None. is_busy: does a work of Agent Builder still run?
+    my_tools_port: the open tool port, or why there is none."""
 
     def __init__(self, root: Path, pages: Callable[[], Found], partner: Callable[[], str | None],
                  delete_chats: Callable[[str], None], no_reply: Callable[[str], ContextManager],
                  open_models: Callable[[], list[str]], closed: Callable[[], str | None] = lambda: None,
                  is_busy: Callable[[], bool] = lambda: False,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, my_tools_port: peas_tools.MyToolsPort = lambda: (None, "")):
+        self._my_tools_port = my_tools_port
         self._root, self._pages, self._partner, self._delete_chats = root, pages, partner, delete_chats
         self._open_models = open_models
         self._no_reply, self._closed, self._is_busy, self._clock = no_reply, closed, is_busy, clock
@@ -215,24 +217,31 @@ class PeasAgents:
             "use_text": None if is_broken else f"請讓我的網頁用「{row.name}」。先問我要放在哪一頁。",
             "mine": [{"text": one["text"], "ask": {"do": one["do"], "file": file}} for one in listed["buttons"]],
             # The right side of the window. type "llm" opens it, for the settings that agent.js knows (SETTINGS).
-            "type": None if is_broken else "llm", "members": None, "tools": None, "model": model, "unknown_save": None}},
+            "type": None if is_broken else "llm", "members": None, "model": model, "unknown_save": None,
+            "tools": None if is_broken else peas_tools.shown(self._root, file, self._my_tools_port)}},
             {} if is_broken else {"save": PeasAgents.save_choices}, model=model)
 
     def save_choices(self, plan: Plan, given: dict) -> dict:
-        """儲存 in the window of the agent. The changes go into agents/<file>.peas.json and count from the next message."""
+        """儲存 in the window of the agent. given["changes"] has only the settings that the student changed, so the others cannot
+        stop it. All of them go into agents/<file>.peas.json at once, and they count from the next message."""
         changes = given.get("changes")
-        if not isinstance(changes, dict) or changes.keys() != {"model"}:
+        if not isinstance(changes, dict) or not changes or not changes.keys() <= {"model", "tools"}:
             raise Stop("wrong_choice")
-        seen = plan.seen["model"]
-        model = peas_model.check(changes["model"], seen)
+        new, seen = {}, plan.seen["model"]
+        if "model" in changes:
+            new["model"] = peas_model.check(changes["model"], seen)
+        if "tools" in changes:
+            new.update(peas_tools.choices_of(changes["tools"]))
         self._file(plan.file)   # it is still there
         try:
-            now = peas_model.choice(self._root, plan.file)
+            if "tools" in changes:   # each tick is on or off, so there are never two different new values
+                peas_tools.read(self._root, plan.file)
+            if "model" in changes and peas_model.choice(self._root, plan.file) not in (seen["chosen"], new["model"]):
+                # the student sees what is there now
+                raise Stop("choices_changed", "剛剛有人改過這個 agent 的模型，所以沒有儲存。請再看一次。", plan=self.plan_agent(plan.file))
+            peas_choices.change(self._root, plan.file, new)
         except peas_choices.BadChoices as bad:   # nobody writes over it
             raise Stop("not_written", f"沒有儲存。{bad}")
-        if now not in (seen["chosen"], model):   # the student sees what is there now
-            raise Stop("choices_changed", "剛剛有人改過這個 agent 的模型，所以沒有儲存。請再看一次。", plan=self.plan_agent(plan.file))
-        peas_choices.change(self._root, plan.file, {"model": model})
         return self._result(plan.file, plan.name)
 
     # --- 建立

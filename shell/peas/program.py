@@ -26,7 +26,8 @@ def load():
         model = start["model"]
 
         def on_tool(event: ToolEvent) -> None:
-            reply.tool(event.id, event.phase, event.name, event.status)
+            tool_name = event.args.get("tool_name")   # of use_my_tool. The model can write anything there
+            reply.tool(event.id, event.phase, event.name, event.status, tool_name if isinstance(tool_name, str) else None)
 
         try:
             agent = Agent.create(
@@ -34,7 +35,10 @@ def load():
                         "dream": {"enabled": False}},
                 workspace=start["workspace"], project_root=start["project"], host_context=start["instructions"],
                 builtin_tools=[], max_tool_rounds=start["max_tool_rounds"],
-                long_term_memory=False, session_file=start["chat_file"], save_session=start["chat_file"] is not None)
+                long_term_memory=False, session_file=start["chat_file"], save_session=start["chat_file"] is not None,
+                mcp_servers=start["mcp_servers"])
+            for server, why in agent.mcp_failed.items():
+                reply.no_server(server, why)
             agent.chat(start["message"], on_token=reply.text, on_reasoning=lambda _text: reply.thinking(),
                        on_tool_event=on_tool, stop=stop)
         except openai.APIStatusError as error:

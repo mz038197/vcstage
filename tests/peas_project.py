@@ -200,6 +200,8 @@ def peas(router, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(server, "AGENTS_FILE", root / "agents.json")
     for name in ("client", "chat_session", "chat_session_app", "peas"):
         monkeypatch.setattr(server.STATE, name, None)
+    monkeypatch.setattr(server.STATE, "tool_port", None)
+    monkeypatch.setattr(server.STATE, "tool_port_problem", "")   # nobody opened it yet
     monkeypatch.setattr(peas_install, "python", lambda _root: (Path(sys.executable), None))
     monkeypatch.setattr(peas_client, "PROGRAM", STAND_IN)
     monkeypatch.setenv("FAKE_PEAS", str(control))

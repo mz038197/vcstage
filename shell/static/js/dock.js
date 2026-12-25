@@ -12,6 +12,7 @@ const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, activi
                   // activity: the newest agent 動態 of a pending reply ({activity, tool, text}), or null.
                   // It is only on the screen: it is not saved, and it goes away when the reply ends.
                   // stopped: the student clicked 停止. "（已停止）" is only on the screen (docs/adr/0005).
+                  // notices: what the agent could not use (shell/peas_tools.py). Only on the screen too.
 let SENDING = false;
 let CURRENT_REPLY = null;  // while SENDING: {id, abort: AbortController, request: the POST /api/chat/stop or null, reply}
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
@@ -298,15 +299,16 @@ function renderChatLog(){
     return `<div class="empty">${STATUS.link === "expired" ? "課堂金鑰不能用了，可能已經下課。上課時請重新連結" : "還沒連結 vans-mcp，所以 agent 還不能回答。請先連結"}：打開「連線設定」，在第 3 步按「連結」。${errorHint("auth")}</div>`;
   if (!CHAT.length)
     return `<div class="empty">在這裡和${STATUS && STATUS.agent ? `「${esc(STATUS.agent)}」聊` : "你在 Agent Builder 做的 agent 對話"}。它改了 <code>stage/</code> 裡的檔案，中間的舞台會自動更新。</div>`;
-  return CHAT.map((m, i) => {
-    if (m.role === "user") return `<div class="bubble">${esc(m.text)}</div>`;
+  const card = (m, i) => {
     if (m.error) return `<div class="card error">${m.text ? `<div class="r">${esc(m.text)}</div><hr style="border:none;border-top:1px solid var(--line2);margin:8px 0">` : ""}
       <div class="r">${esc(m.error)}</div>${errorHint(m.code)}${detailsBox(m.details, m.open, `CHAT[${i}].open = this.open`)}</div>`;
     if (m.pending && !m.text) return `<div class="card"><div class="meta activity">${activityText(m)}</div></div>`;
     if (m.stopped) return `<div class="card">${m.text ? `<div class="r">${esc(m.text)}</div>` : ""}<div class="meta stopped">（已停止）</div></div>`;
     const line = m.pending && m.activity ? `<div class="meta activity">${activityText(m)}</div>` : "";
     return `<div class="card"><div class="r">${esc(m.text)}${m.pending && !m.activity ? '<span class="caret"></span>' : ""}</div>${line}</div>`;
-  }).join("");
+  };
+  return CHAT.map((m, i) => m.role === "user" ? `<div class="bubble">${esc(m.text)}</div>`
+    : (m.notices || []).map(text => `<div class="note">${esc(text)}</div>`).join("") + card(m, i)).join("");
 }
 
 function syncChatLog(){
@@ -346,6 +348,7 @@ async function sendChat(){
   const app = chatAppId();   // who the student sees at the top
   await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app}, ev => {
     if (reply.stopped) return;
+    if (ev.notice) (reply.notices ||= []).push(ev.notice);
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
     if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool, text: ev.text};
     if (ev.error){ reply.error = ev.error; reply.code = ev.code; reply.details = ev.details; }
