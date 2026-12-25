@@ -1,10 +1,12 @@
-"""Run a command in a new process, and stop it with every process that it started when the time is up."""
+"""Run a command in a new process, and stop it with every process that it started: run() when the time is up, and
+Running.stop() when the caller wants it."""
 
 from __future__ import annotations
 
 import os
 import signal
 import subprocess
+import threading
 from pathlib import Path
 from typing import IO
 
@@ -20,6 +22,47 @@ def run(command: list[str], *, seconds: float, cwd: Path, env: dict[str, str], o
     return (_run_windows if os.name == "nt" else _run_posix)(command, seconds, options)
 
 
+class Running:
+    """A process that stays, with its stdin and stdout. Its other output goes nowhere. An OSError when it cannot start.
+
+    On Windows, it also ends when this process ends in any way (_Job). On other systems it must end by itself when its
+    stdin ends."""
+
+    def __init__(self, command: list[str], *, cwd: Path, env: dict[str, str]):
+        self._lock = threading.Lock()
+        self._code: int | None = None
+        options = dict(cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if os.name != "nt":
+            self._process = subprocess.Popen(command, start_new_session=True, **options)
+        else:
+            self._job = _Job()
+            try:
+                self._process = _start_in_job(self._job, command, options)
+            except BaseException:
+                self._job.close()
+                raise
+        self.stdin, self.stdout = self._process.stdin, self._process.stdout
+
+    def stop(self, wait: float = 0) -> int:
+        """Stop it and all that it started, and give its exit code. Any thread can call it, also a second time.
+        wait: seconds for a process that ends by itself now, so that the code is its own one."""
+        with self._lock:
+            if self._code is None:
+                if os.name != "nt":   # an exit that began keeps its code. Before wait(): then the number still belongs to it
+                    try:
+                        os.killpg(self._process.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):   # macOS: it ended, and nobody asked for its code yet
+                        pass
+                else:
+                    try:
+                        self._process.wait(wait)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    self._job.close()
+                self._code = self._process.wait()
+            return self._code
+
+
 def _run_posix(command: list[str], seconds: float, options: dict) -> int:
     process = subprocess.Popen(command, start_new_session=True, **options)   # a session is also a process group
     try:
@@ -31,24 +74,27 @@ def _run_posix(command: list[str], seconds: float, options: dict) -> int:
 
 
 def _run_windows(command: list[str], seconds: float, options: dict) -> int:
-    """A job object holds the process and all that it starts, also after the process between them ended.
-
-    The process starts suspended, so it cannot start another one before it is in the job.
-    (The python.exe of a .venv is a launcher: it starts the real Python at once.)
-    """
+    """A job object holds the process and all that it starts, also after the process between them ended."""
     job = _Job()
     try:
-        process = subprocess.Popen(command, creationflags=_CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW, **options)
-        try:
-            job.add(process)
-            code = process.wait(seconds)
-        except BaseException:
-            process.kill()   # for the case that it is not in the job
-            raise
+        process = _start_in_job(job, command, options)
+        code = process.wait(seconds)
         job.keep_processes()   # a program that the tool opened for the student stays open
         return code
     finally:
         job.close()
+
+
+def _start_in_job(job: _Job, command: list[str], options: dict) -> subprocess.Popen:
+    """The process starts suspended, so it cannot start another one before it is in the job.
+    (The python.exe of a .venv is a launcher: it starts the real Python at once.)"""
+    process = subprocess.Popen(command, creationflags=_CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW, **options)
+    try:
+        job.add(process)
+    except BaseException:
+        process.kill()   # it is not in the job
+        raise
+    return process
 
 
 if os.name == "nt":

@@ -31,7 +31,7 @@ from pydantic import BaseModel, field_validator
 from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, peas_chat, peas_install, page_question_cleanup, project_agents_list, router_link,
+               page_question, my_tools_elsewhere, peas_chat, peas_client, peas_install, page_question_cleanup, project_agents_list, router_link,
                space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
@@ -55,8 +55,7 @@ ENV_FILE = ROOT / ".env"
 AGENTS_FILE = ROOT / "agents.json"
 DEFAULT_PORT = 8790
 POLL_SECONDS = 1.0
-# Why nobody can choose PEAS yet, or None. VC-566 makes it None: then the choice installs PEAS, and its agents can answer.
-PEAS_CLOSED: str | None = "這個版本的 VCStage 還不能用 PEAS。"
+PEAS_CLOSED: str | None = None   # why nobody can choose PEAS in this version, or None
 
 load_dotenv(ENV_FILE)
 MOCK = os.getenv("MITAC_MOCK") == "1"  # 模擬模式
@@ -98,6 +97,7 @@ SPACE_MEMORY = space_agents.Memory()   # what the platform said about the agents
 PAGE_HINT = page_hint.PageHint()   # 「這個網頁需要…」 on the right
 MY_TOOL_CALLS = MyToolCalls()   # 停止 tells it which calls it ended, and the tool port refuses them
 ANSWERING = Answering()   # the Apps that answer the chat, a page or a test now: nobody can delete their agent
+PEAS_LOCK = threading.Lock()   # for STATE.peas
 REPLY_LOCK = threading.Lock()   # for STATE.reply, STATE.stopped_reply and STATE.messages
 
 
@@ -327,13 +327,27 @@ def chat_source() -> ChatSource:
     root = AGENTS_FILE.parent
     if agent_source.load(root).id != agent_source.PEAS:
         return AGENT_BUILDER
-    if not MOCK:   # no client yet: VC-566 starts PEAS with the Python program of peas_install.python()
-        why = None if PEAS_CLOSED else peas_install.python(root)[1]
-        return peas_chat.PeasChat(root, None, closed=why or peas_chat.CLOSED)
+    if not MOCK:
+        why = peas_chat.CLOSED if PEAS_CLOSED else peas_install.python(root)[1]
+        return peas_chat.PeasChat(root, None if why else peas(peas_client.PeasClient), closed=why or "", needs_link=True)
     from . import mock_peas   # 模擬模式
-    if STATE.peas is None:
-        STATE.peas = mock_peas.MockPeas(lambda: AGENTS_FILE.parent)
-    return peas_chat.PeasChat(root, STATE.peas, mock_peas.PRACTICE)
+    return peas_chat.PeasChat(root, peas(mock_peas.MockPeas), mock_peas.PRACTICE)
+
+
+def peas(make):
+    """The one client of PEAS. It has the chats and the running program. make: its class, for the first call."""
+    with PEAS_LOCK:
+        if STATE.peas is None:
+            STATE.peas = make(lambda: AGENTS_FILE.parent)
+        return STATE.peas
+
+
+def close_peas() -> None:
+    """VCStage closes. A second call does nothing."""
+    with PEAS_LOCK:
+        client, STATE.peas = STATE.peas, None
+    if isinstance(client, peas_client.PeasClient):
+        client.close()
 
 
 def closed_sources() -> dict[str, str]:
@@ -496,6 +510,7 @@ async def lifespan(_app):
     task = asyncio.create_task(watch_stage())
     yield
     task.cancel()
+    await asyncio.to_thread(close_peas)
 
 
 class AnswerSent:
@@ -1649,6 +1664,7 @@ def main() -> None:
         uvicorn.run(app, host=args.host, port=args.port, log_level="warning",
                     timeout_graceful_shutdown=1)
     finally:
+        close_peas()   # also when the end of the server did not come to lifespan()
         for port in ports:
             port.stop()
         if MOCK:   # 模擬模式

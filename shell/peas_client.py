@@ -1,0 +1,307 @@
+"""The chat with the agents of PEAS on this computer (docs/adr/0014): the chat_source.ChatClient of peas_chat.py.
+
+The agents run in a program of their own (shell/peas_process.py). It starts with the first message, and again after it ended.
+Only a message starts a call of the model, and it uses only the linked key (shell/router_link.py), never the one in .env.
+The program keeps what the agent remembers in .vcstage/peas/chats/. The list of the Sessions and their text are here, in the
+memory.
+"""
+
+from __future__ import annotations
+
+import queue
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterator
+
+from . import agent_files, ai, my_tools, peas_install, platform_errors, router_link, router_models
+from .mitac import (AuthError, MitacError, NetworkError, NotFoundError, ReplyStream, delta_item, message_parts, session_list,
+                    thinking_item, tool_item)
+from .peas import peas_protocol as protocol
+from .peas_process import CLOSED, ENDED, GONE, HANGS, NOT_STARTED, OTHER_VERSION, TOO_SLOW, PeasProcess
+
+PROGRAM = Path(__file__).resolve().parent / "peas" / "program.py"   # a test puts another program here
+MAX_TOOL_ROUNDS = 10   # for one reply (docs/adr/0014). An estimate, and the only place with the number
+WAIT_SECONDS = 0.1     # between two looks at the stopped reply before this one
+TRACES = ("LANGSMITH_", "LANGCHAIN_")   # settings of a developer. With them, the packages can send each chat to another service
+
+LIMIT_NOTE = f"（我已經用了 {MAX_TOOL_ROUNDS} 輪工具，所以先停在這裡。要我接著做的話，請說「繼續」。）"
+AGAIN = "再送一次訊息，就會重新啟動它。"
+WHY_GONE = {
+    ENDED: "PEAS 的程式自己結束了{code}，所以沒有回答完。" + AGAIN,
+    NOT_STARTED: "PEAS 的程式啟動不了{code}。請更新 VCStage，再試一次。還是不行就問老師。",
+    TOO_SLOW: "等了很久，PEAS 的程式還沒有啟動好。請先關掉不用的程式。" + AGAIN,
+    OTHER_VERSION: "VCStage 更新過了，和正在執行的不一樣。請關掉 VCStage，再執行 uv run app。",
+    HANGS: "PEAS 的程式沒有反應，所以 VCStage 關掉了它。" + AGAIN,
+    CLOSED: "VCStage 正在關閉，所以沒有回答完。",
+}
+CLASS_NOT_STARTED = "課堂還沒開始，所以 agent 還不能回答。請等上課後再試。"
+NO_MODEL = "這堂課沒有開放 agent 可以用的模型。請告訴老師。"
+TOO_MANY = "現在很多人在用，agent 還不能回答。請過一下再試。"
+TOO_LONG = "這則訊息太長了，agent 讀不完。請縮短，或分成幾則再送。"
+MODEL_FAILED = "模型沒有給出可以用的回答。請過一下再試，還是不行就問老師。"
+REFUSED_BY_CODE = {"api_key_not_started": CLASS_NOT_STARTED, "model_not_allowed": NO_MODEL, "upstream_busy": TOO_MANY,
+                   "context_length_exceeded": TOO_LONG}
+REFUSED_BY_STATUS = {403: "router 不讓 agent 用模型。請告訴老師。", 413: TOO_LONG, 429: TOO_MANY, 503: TOO_MANY}
+FAILED = {   # category: (the class of the error, the text)
+    protocol.NETWORK: (NetworkError, "連不到 router，或連線斷了，所以沒有回答完。請檢查網路，再試一次。"),
+    protocol.TIMEOUT: (MitacError, "等太久了，模型還沒有回答。請過一下再試。"),
+    protocol.TOO_LONG: (MitacError, TOO_LONG),
+    protocol.NOT_SAVED: (MitacError, "讀不了或寫不了這個對話的檔案，所以 agent 不會記得這則訊息。"
+                                     "請關掉正在使用 .vcstage 資料夾的程式，再試一次。"),
+    protocol.FAILED: (MitacError, "agent 沒有回答完。請再試一次，還是不行就按「新對話」。"),
+}
+
+
+@dataclass
+class Chat:
+    """One Session. messages: what the student and the agent said, and what the agent remembers too."""
+    id: str
+    ids: tuple
+    name: str
+    file: Path
+    updated: float = field(default_factory=time.time)
+    messages: list[dict] = field(default_factory=list)   # {"role": "user" | "agent", "text"}
+    last: Run | None = None   # the newest reply. After 停止 it can still run
+    deleted: bool = False
+
+
+class PeasClient:
+    def __init__(self, root: Callable[[], Path]):
+        """root: the project folder. It is asked again for each message."""
+        self._root = root
+        self._lock = threading.Lock()   # for the chats and for the program
+        self._chats: dict[str, Chat] = {}
+        self._program: PeasProcess | None = None
+        self._closed = False
+
+    # --- chat_source.ChatClient
+
+    def list_sessions(self, place, file) -> list[dict]:
+        with self._lock:
+            return session_list([{"id": chat.id, "sessionName": chat.name, "lastUpdateTime": chat.updated}
+                                 for chat in self._chats.values() if chat.ids == (place, file)])
+
+    def session_history(self, place, file, session_id: str) -> list[dict]:
+        with self._lock:
+            return list(self._chat(place, file, session_id).messages)
+
+    def create_session(self, place, file, name: str, session_id: str | None = None) -> str:
+        root, id = self._root(), session_id or uuid.uuid4().hex
+        linked(root)
+        with self._lock:
+            self._chats[id] = Chat(id, (place, file), name, peas_install.folder(root) / "chats" / file / f"{id}.jsonl")
+        return id
+
+    def delete_session(self, place, file, session_id: str) -> None:
+        with self._lock:
+            chat = self._chat(place, file, session_id)
+            if chat.last is None or chat.last.ended.is_set():
+                try:
+                    remove_file(chat)
+                except OSError as error:
+                    raise MitacError("刪不掉這個對話的檔案。請關掉正在使用 .vcstage 資料夾的程式，再試一次。") from error
+            chat.deleted = True   # a stopped reply that still runs writes its file at its end
+            del self._chats[chat.id]
+
+    def run_sse(self, place, file, session_id: str, text: str, after_stop: bool = False) -> ReplyStream:
+        root = self._root()
+        with self._lock:
+            chat = self._chat(place, file, session_id)
+        key = linked(root)
+        run = Run(self, root, chat, text, message_parts(text, after_stop)[0]["text"], key, instructions(root, file))
+        return ReplyStream(run.items(), run.stop)
+
+    def close(self) -> None:
+        """VCStage closes: no program stays."""
+        with self._lock:
+            self._closed, program = True, self._program
+        if program:
+            program.stop()
+
+    # ---
+
+    def _chat(self, place, file, session_id: str) -> Chat:
+        chat = self._chats.get(session_id)
+        if chat is None or chat.ids != (place, file):
+            raise NotFoundError("找不到這個對話。請按「新對話」再試一次。")
+        return chat
+
+    def program(self, root: Path) -> PeasProcess:
+        """The program that runs, or a new one. After an update of the packages it is another one."""
+        python, why = peas_install.python(root)
+        if python is None:
+            raise MitacError(why)
+        command = [str(python), "-I", "-X", "utf8", str(PROGRAM)]   # -I: no setting and no folder of this computer changes it
+        with self._lock:
+            old = self._program
+            if self._closed:
+                raise MitacError(WHY_GONE[CLOSED])
+            if old and old.works and old.command == command:
+                return old
+            env = {name: value for name, value in my_tools.environment(root).items() if not name.upper().startswith(TRACES)}
+            try:
+                self._program = PeasProcess(command, root, env)
+            except OSError as error:
+                raise MitacError(WHY_GONE[NOT_STARTED].format(code=f"（{type(error).__name__}）")) from error
+            new = self._program
+        if old:
+            old.retire()
+        return new
+
+    def ended(self, chat: Chat, *messages: dict) -> None:
+        """A reply of this chat ended, and the agent remembers these messages."""
+        with self._lock:
+            if messages:
+                chat.messages += messages
+                chat.updated = time.time()
+            if chat.deleted:
+                try:
+                    remove_file(chat)
+                except OSError:
+                    pass   # nobody can see it
+
+
+class Run:
+    """One reply, from the message of the student to its end. The program can need longer than the screen: after 停止, the
+    stream ends at once, and hear() still gets the end."""
+
+    def __init__(self, client: PeasClient, root: Path, chat: Chat, text: str, sent_text: str, key: str, instructions: str):
+        self._client, self._root, self._chat, self._text, self._key = client, root, chat, text, key
+        self._sent_text, self._instructions = sent_text, instructions
+        self._id = uuid.uuid4().hex
+        self._lock = threading.Lock()
+        self._program: PeasProcess | None = None   # it has the message
+        self._stopped = False
+        self._items: queue.SimpleQueue[dict | MitacError | None] = queue.SimpleQueue()   # None: the end
+        self._said = ""
+        self._activity: dict | None = None   # the last one, until text comes
+        self._used_tool = False   # since the last text
+        self.ended = threading.Event()
+
+    def items(self) -> Iterator[dict]:
+        """The items of the stream. Nothing happens before the first read, so a 停止 before it sends nothing."""
+        with self._client._lock:
+            before, self._chat.last = self._chat.last, self
+        try:
+            while before and not before.ended.wait(WAIT_SECONDS):   # two replies must not write one chat file
+                if self._stopped:
+                    return
+            program = self._client.program(self._root)
+            with self._lock:
+                if self._stopped:
+                    return
+                self._program = program
+            program.reply(self._start(), self.hear)
+            if self._stopped:   # 停止 came between these lines, when the program did not know the reply yet
+                program.stop_reply(self._id)
+        finally:
+            if self._program is None:
+                self.ended.set()
+        while (item := self._items.get()) is not None:
+            if isinstance(item, MitacError):
+                raise item
+            yield item
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stopped, program = True, self._program
+        self._items.put(None)
+        if program and not self.ended.is_set():
+            program.stop_reply(self._id)
+
+    def _start(self) -> dict:
+        python = Path(self._program.command[0])
+        return {"id": self._id, "chat_file": str(self._chat.file), "project": str(self._root),
+                "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
+                "instructions": self._instructions, "message": self._sent_text, "max_tool_rounds": MAX_TOOL_ROUNDS,
+                "model": {"url": ai.ROUTER, "name": router_models.AUTO, "key": self._key}}
+
+    # --- from the program, on its thread
+
+    def hear(self, message: dict) -> None:
+        kind = message["kind"]
+        if kind == "text":
+            self._say(message["text"])
+        elif kind == "thinking":
+            self._show(thinking_item())
+        elif kind == "tool":
+            self._used_tool = True
+            self._show(tool_item(message["tool"]) if message["phase"] == "start" else thinking_item())
+        elif kind == "end":
+            self._end(message["reason"])
+        else:
+            error = why_gone(message) if kind == GONE else self._why_failed(message)
+            self._client.ended(self._chat)
+            self._finish(error)
+
+    def _say(self, text: str) -> None:
+        if self._used_tool and self._said:   # what it says after a tool is a new paragraph
+            text = "\n\n" + text
+        self._used_tool, self._activity = False, None
+        self._said += text
+        self._items.put(delta_item(text))
+
+    def _show(self, activity: dict) -> None:
+        if activity != self._activity:
+            self._activity = activity
+            self._items.put(activity)
+
+    def _end(self, reason: str) -> None:
+        messages = [{"role": "user", "text": self._text}]
+        if reason == protocol.ROUND_LIMIT:
+            self._used_tool = True
+            self._say(LIMIT_NOTE)
+        if reason != protocol.STOPPED and self._said.strip():   # the agent does not remember a stopped answer
+            messages.append({"role": "agent", "text": self._said.strip()})
+        self._client.ended(self._chat, *messages)
+        self._finish(None)
+
+    def _finish(self, last: MitacError | None) -> None:
+        self.ended.set()
+        self._items.put(last)
+
+    def _why_failed(self, message: dict) -> MitacError:
+        category, status, code = message["category"], message["status"], message["code"]
+        details = platform_errors.details(platform_errors.CHAT, status, error_type=code or message["error_type"])
+        if category != protocol.REFUSED:
+            of, text = FAILED[category]
+            return of(text, details=details)
+        if status == 401:   # only the key: the router gives another status for its own provider
+            try:
+                router_link.key_refused(self._root, self._key)
+            except OSError:
+                pass
+            problem = router_link.linked_key(self._root).problem   # None: there is a new key now
+            return AuthError(problem or "剛剛換了課堂金鑰。請再送一次訊息。", status, code, details)
+        return MitacError(REFUSED_BY_CODE.get(code) or REFUSED_BY_STATUS.get(status, MODEL_FAILED), status, code, details)
+
+
+def linked(root: Path) -> str:
+    """The linked key, or an AuthError that sends the student to step 3."""
+    found = router_link.linked_key(root)
+    if found.key is None:
+        raise AuthError(found.problem)
+    return found.key
+
+
+def instructions(root: Path, file: str) -> str:
+    """Who the agent is, from its Agent 設定 of this moment."""
+    found = agent_files.read_all(root).get(file)
+    if found is None:
+        raise NotFoundError("這個 agent 不在了。")
+    if found.settings is None:
+        raise MitacError(f"這個 agent 現在不能聊天。{file}.md：{found.problem}")
+    return f"你的名字：{found.settings.name}\n你的用途：{found.settings.purpose}\n\n{found.settings.personality}"
+
+
+def why_gone(message: dict) -> MitacError:
+    code = message["code"]
+    return MitacError(WHY_GONE[message["why"]].format(code="" if code is None else f"（代碼 {code}）"))
+
+
+def remove_file(chat: Chat) -> None:
+    for path in (chat.file, chat.file.with_name(chat.file.name + ".tmp")):   # .tmp: a program that ended in the middle
+        path.unlink(missing_ok=True)

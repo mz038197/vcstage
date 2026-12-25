@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from . import agent_files
+from . import agent_files, router_link
 from .chat_partner import GONE, OK
 from .chat_source import ApiError, ChatClient, Ids, no_agent
 
@@ -28,10 +28,11 @@ def chat_path(root: Path) -> Path:
 
 class PeasChat:
     def __init__(self, root: Path, client: ChatClient | None, practice: dict | None = None,
-                 closed: str = CLOSED):
+                 closed: str = CLOSED, needs_link: bool = False):
         """client: None when PEAS cannot run here, and closed says why. practice: {file, name}, the agent of a project that
-        has none, or None."""
+        has none, or None. needs_link: the agents need the key of 連結 (router_link.py)."""
         self._root, self._client, self._practice, self._closed = root, client, practice, closed
+        self._needs_link = needs_link
 
     # --- the agents
 
@@ -101,9 +102,11 @@ class PeasChat:
         return PLACE, partner["app_id"]
 
     def status(self) -> dict:
-        """The fields of Agent Builder are empty: PEAS has no login and no Space."""
+        """The fields of Agent Builder are empty: PEAS has no login and no Space.
+        link: ok | none | expired, as the file of the key says, or None when no key is necessary."""
         empty = {"logged_in": False, "base_url": "", "email": "", "space_id": "", "app_id": "", "agent": "",
-                 "partner": None, "no_agent": False, "list_error": None}
+                 "partner": None, "no_agent": False, "list_error": None,
+                 "link": router_link.linked_key(self._root).state if self._needs_link else None}
         if self._client is None:
             return {**empty, "list_error": self._closed}
         partner = self.partner(self.agents())
@@ -113,9 +116,11 @@ class PeasChat:
         return {**empty, "agent": partner["name"], "partner": partner["state"], "app_id": partner["app_id"] if works else ""}
 
     def connection(self) -> str:
+        """The program of PEAS does not start for this question, and no model works."""
         status = self.status()
         if status["app_id"]:
-            return "ok"
+            link = router_link.check(self._root) if self._needs_link else router_link.OK
+            return {router_link.OK: "ok", router_link.UNKNOWN: "unknown"}.get(link, "unlinked")
         return "no_agent" if status["no_agent"] else "app_missing" if status["partner"] == GONE else "setup"
 
     def people(self) -> dict:
