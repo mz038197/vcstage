@@ -9,6 +9,7 @@ import os
 import subprocess
 import threading
 import time
+import warnings
 
 import pytest
 from clients import this_computer
@@ -23,7 +24,9 @@ from shell import peas_agreement, peas_client, peas_install, peas_tools, server
 from shell.peas_install import python as ready_python   # the fixture peas puts another one in its place
 
 PROGRAM = peas_client.PROGRAM   # the real one, as above
-INSTALL_SECONDS = 10 * 60
+INSTALL_SECONDS = 10 * 60   # for all the tries together: the workflow Tests gives a group 20 minutes
+INSTALL_TRIES = 3   # GitHub or PyPI can fail for a moment
+REST_SECONDS = 15   # before the next try
 NAP = 40   # seconds that a command of the agent would take
 
 
@@ -40,14 +43,24 @@ def installed(tmp_path_factory):
             patch.setattr(server.STATE, name, None)
         patch.setattr(server.STATE, "peas_packages", peas_install.PeasInstall())
         student = Classroom(root)
-        assert student.choose("peas").json() == {"ok": True, "installing": True}
         end = time.monotonic() + INSTALL_SECONDS
-        while (now := student.status()["source"]["install"])["state"] == "running":
-            assert time.monotonic() < end, now
-            time.sleep(0.2)
-        log = (root / ".vcstage" / "peas" / "install.log").read_text(encoding="utf-8", errors="replace")
+        for left in reversed(range(INSTALL_TRIES)):
+            now, log = install(student, end)
+            if now["state"] != "failed" or not left:
+                break
+            warnings.warn(f"PEAS was not installed, {left} more tries: {now['text']}\n{log}")
+            time.sleep(REST_SECONDS)
         assert now == {"state": "ready", "text": None} and student.source() == "peas", log
     return root
+
+
+def install(student, end):
+    """One try, as a student does it: (what the screen says at its end, the log of uv)."""
+    assert student.choose("peas").json() == {"ok": True, "installing": True}
+    while (now := student.status()["source"]["install"])["state"] == "running":
+        assert time.monotonic() < end, now
+        time.sleep(0.2)
+    return now, (student.root / ".vcstage" / "peas" / "install.log").read_text(encoding="utf-8", errors="replace")
 
 
 @pytest.fixture
