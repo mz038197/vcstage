@@ -128,5 +128,6 @@ class Agent:
 
 module("httpx", TimeoutException=TimeoutException, TransportError=TransportError)
 module("openai", APIStatusError=APIStatusError, APITimeoutError=APITimeoutError, APIConnectionError=APIConnectionError)
+module("peas_agent_tools", exec_tools=types.SimpleNamespace())   # tests/test_peas_real.py has the real one
 module("peas_agent", Agent=Agent, StopSignal=StopSignal, ToolEvent=ToolEvent)
 runpy.run_path(str(PROGRAM), run_name="__main__")

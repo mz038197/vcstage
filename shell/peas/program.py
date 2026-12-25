@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))   # python -I leaves this folder out
 
+import peas_exec  # noqa: E402
 import peas_files  # noqa: E402
 import peas_protocol as protocol  # noqa: E402
 import peas_results  # noqa: E402
@@ -32,6 +33,9 @@ def load():
     import httpx
     import openai
     from peas_agent import Agent, StopSignal, ToolEvent
+    from peas_agent_tools import exec_tools
+
+    peas_exec.install(exec_tools)
 
     def answer(start: dict, reply: Reply) -> str:
         """A new Agent for each reply: so a change of the Agent 設定 counts from the next message."""
