@@ -288,7 +288,7 @@
 //   ai.stopInterpreting();                  // 停止。開始以前的等待和進行中都可以用。沒有即時口譯時也可以呼叫
 //   interpreting.stop();                    // 一樣是停止
 //   const { code, message } = await interpreting.finished;   // 等它結束，聲音也播完。message 是結束的原因，可以直接顯示
-//   await ai.interpret({ to: "zh", onText, sound: false, original: true });   // 全部的選項
+//   await ai.interpret({ to: "zh", onText, onMicrophoneOff, sound: false, original: true });   // 全部的選項
 //   - to：要翻成的語言，不寫時是 "en"。只能用這些代碼："en"（英文）、"ja"（日文）、"ko"（韓文）、"zh"（中文）、
 //     "es"（西班牙文）、"fr"（法文）、"de"（德文）、"pt"（葡萄牙文）、"it"（義大利文）、"ru"（俄文）、"hi"（印地文）、
 //     "id"（印尼文）、"vi"（越南文）。"zh-tw" 和 "zh" 一樣。不用寫說話的人用什麼語言，AI 會自己聽出來。
@@ -296,6 +296,8 @@
 //   - 譯文或原文每次有變化，就呼叫 onText({ text, original })。text 是到現在為止的全部譯文，所以直接換掉畫面上的字，不要接在後面。
 //   - sound：不寫時是 true，會播出翻譯的聲音。false 是只有譯文，用掉的額度一樣。不能選聲音，它會模仿說話的人的語氣。
 //   - original：不寫時是 false，onText 的 original 是空的。true 時，original 是到現在為止的全部原文，也會多用額度。
+//   - onMicrophoneOff：麥克風關掉時呼叫一次，不管是使用者停止、自己停，或麥克風斷了。這時最後的聲音可能還在播。
+//     從這時起，網頁不可以再顯示「正在口譯」。沒有聲音要播時，會直接結束，可能只有 finished。
 //   - 一次只翻一個方向。兩個人說不同的語言時，放兩個按鈕，一個方向一個。要換方向或換語言，先停止，再開始。
 //   - 第一次停止：麥克風關掉，最後一句還會翻譯，聲音播完才結束。等最後一句最多等 8 秒。
 //   - 再停止一次：馬上安靜，也馬上結束，還沒來的譯文就沒有了。用 stop() 或 ai.stopInterpreting() 都一樣。
@@ -304,7 +306,7 @@
 //   - 說的就是要翻成的語言時，可能沒有聲音，也沒有譯文。
 //   - 關掉或重新整理網頁時，馬上停。stage/ 裡的檔案改變時，VCStage 會重新整理網頁，所以也會停。改資料庫不會。
 //   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務翻譯。翻譯是 AI 語音，會模仿說話的人的語氣。」，按以前就看得到。
-//     進行中顯示「正在口譯」，finished 以後就不要再顯示。
+//     進行中顯示「正在口譯」，onMicrophoneOff 或 finished 以後就不要再顯示，因為麥克風已經關了。
 //   - 按了開始，到「正在口譯」出現以前說的話，不會翻譯。所以網頁也要請使用者等「正在口譯」出現再說話。
 //   - 建議聽的人戴耳機。用喇叭時，麥克風可能聽到翻譯的聲音，又翻譯一次。
 //   - 「停止」按鈕永遠可以按，等待時也一樣。等待時被停止，不算失敗：ai.interpret 不丟出 Error，finished 的 code 是 "stopped"。
@@ -351,6 +353,9 @@
 //         const interpreting = await ai.interpret({
 //           to,
 //           onText: ({ text }) => { interpretText.textContent = before + text; },
+//           onMicrophoneOff: () => {   // 自己停的時候，聲音可能還在播
+//             if (interpretStatus.textContent === "正在口譯") interpretStatus.textContent = "正在結束，麥克風已經關了。";
+//           },
 //         });
 //         interpretStatus.textContent = "正在口譯";
 //         const end = await interpreting.finished;
@@ -364,7 +369,7 @@
 //     toEnglishButton.onclick = () => startInterpreting("en");
 //     toChineseButton.onclick = () => startInterpreting("zh");
 //     stopInterpretButton.onclick = () => {
-//       if (interpretStatus.textContent === "正在口譯") {
+//       if (toEnglishButton.disabled && interpretStatus.textContent !== "準備中…") {   // 已經開始，還沒結束
 //         interpretStatus.textContent = "正在停止，最後一句會播完。再按一次就馬上安靜。";
 //       }
 //       ai.stopInterpreting();
@@ -690,15 +695,16 @@ const ai = (() => {
   //   hear(sound)        sound of the shell, as an ArrayBuffer
   //   beforeStop(microphone)   what a stop does before the shell gets it. The stop waits for its promise
   //   cutOff()           the connection ended, and the shell gave no reason
+  //   microphoneOff()    after the start, once, when the microphone is off and the function did not end yet
   //   playRest()         after the end, what the user still hears. The end waits for its promise. With it, the second stop() of
   //                      the user ends all at once. The first one never does, also when the microphone was off before it
   //   open(), close()    at its start and at its end, for what the function has of its own
-  async function live({ use, path, running, settings, stoppedText, unusable, audio, take, hear, beforeStop, cutOff, playRest, open, close }) {
+  async function live({ use, path, running, settings, stoppedText, unusable, audio, take, hear, beforeStop, microphoneOff, cutOff, playRest, open, close }) {
     refuseWhenMicrophoneIsUsed();
     let socket, end;
     let lost = null;   // the end when the microphone is gone. What VCStage still has comes first
     let result = null;   // the end from the shell, while playRest() goes on
-    let started = false, stopping = false, pressed = false, over = false;
+    let started = false, stopping = false, pressed = false, toldOff = false, over = false;
     const finished = new Promise((resolve) => { end = resolve; });
     const send = (data) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(data);
@@ -709,10 +715,17 @@ const ai = (() => {
       send,
       onLost: (why) => {
         lost = why;
-        if (started) endMicrophone();
-        else failStart(fail(why.message, why.code));
+        if (started) {
+          endMicrophone();
+          tellMicrophoneOff();
+        } else failStart(fail(why.message, why.code));
       },
     });
+    const tellMicrophoneOff = () => {   // last in each place: an error of the page then stops nothing else
+      if (over || toldOff) return;
+      toldOff = true;
+      microphoneOff?.();
+    };
     const finish = (code, message) => {
       if (over) return;
       over = true;
@@ -725,7 +738,7 @@ const ai = (() => {
     const finishAfterRest = (code, message) => {
       if (!playRest) return finish(code, message);
       result = { code, message };
-      microphone.end();
+      microphone.end().then(tellMicrophoneOff);
       playRest().then(() => finish(code, message));
     };
     const endMicrophone = () => {
@@ -733,6 +746,7 @@ const ai = (() => {
       stopping = true;
       beforeStop(microphone).then(() => {
         if (!over && !result) tell({ type: "stop" });   // the shell gives the end, and what comes before it
+        tellMicrophoneOff();
       });
     };
     const stop = () => {   // only for the user
@@ -984,7 +998,7 @@ const ai = (() => {
 
   // 即時口譯. The rules are in shell/ai_interpret.py: it also has the form of the messages.
   // The first stop() ends the microphone, and the last translation still plays. The second one is silent at once.
-  async function interpret({ to, onText, sound, original } = {}) {
+  async function interpret({ to, onText, onMicrophoneOff, sound, original } = {}) {
     let player = null;   // it stays null when the page turns the sound off
     let part = 0;   // each sound is an item of its own, so the player forgets it when it ended
     return live({
@@ -1003,6 +1017,7 @@ const ai = (() => {
       },
       hear: (translated) => player?.play(part++, translated),
       beforeStop: (microphone) => microphone.end(),   // the last sound is also translated
+      microphoneOff: () => onMicrophoneOff?.(),
       playRest: async () => player?.ended(),
       close: () => player?.close(),
     });

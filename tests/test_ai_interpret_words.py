@@ -115,6 +115,13 @@ def test_the_limits_are_the_limits_of_vcstage():
     assert f"{ai_interpret.START_SECONDS:.0f} 秒還不能開始" in STARTS
 
 
+def test_the_explanation_says_when_the_microphone_is_off():
+    told = rule("onMicrophoneOff：")
+    assert "麥克風" in told and "自己停" in told and "正在口譯" in told
+    assert "onMicrophoneOff" in EXAMPLE
+    assert "onMicrophoneOff" in rule("進行中顯示「正在口譯」")
+
+
 def test_the_explanation_says_what_the_first_and_the_second_stop_do():
     assert all(words in rule("第一次停止") for words in ("麥克風", "最後一句", "播完"))
     assert "馬上安靜" in rule("再停止一次")

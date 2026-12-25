@@ -208,6 +208,61 @@ const tests = {
     }
   },
 
+  async the_page_knows_at_once_that_the_microphone_is_off_while_the_sound_still_plays() {
+    const byItself = (socket) => socket.says({ type: "ended", code: "no_words", message: "3 分鐘。" });
+    const stopped = (socket) => socket.closes();
+    const byTheUser = () => ai.stopInterpreting();
+    const unplugged = () => { const { track } = asked.at(-1); track.readyState = "ended"; track.onended(); };
+    for (const end of [byItself, stopped, byTheUser, unplugged]) {
+      const told = [];
+      const onMicrophoneOff = (...given) => told.push([asked.at(-1).track.readyState, ...given]);
+      const { interpreting, socket } = await start({ onMicrophoneOff });
+      translates(socket, second());
+      await settle();
+      assert.deepEqual(told, []);   // it is on
+      end(socket);
+      await until(() => told.length);
+      assert.equal(playing().length, 1);
+      assert.ok(await isOpen(interpreting.finished));
+      if (end === byTheUser || end === unplugged) {
+        await stopWasSent(socket);
+        socket.says({ type: "ended", ...STOPPED });
+      }
+      playing()[0].ends();
+      await interpreting.finished;
+      await settle();
+      assert.deepEqual(told, [["ended"]]);   // one time, and the microphone was off
+      everythingIsOff();
+    }
+  },
+
+  async the_page_does_not_hear_of_the_microphone_after_the_end_or_before_the_start() {
+    let told = 0;
+    const onMicrophoneOff = () => { told += 1; };
+    const { interpreting, socket } = await start({ onMicrophoneOff });
+    socket.says({ type: "ended", code: "class_ended", message: "下課了。" });   // no sound is left
+    await interpreting.finished;
+    const before = told;
+    await settle();
+    assert.equal(told, before);
+    told = 0;
+    const starting = ai.interpret({ onMicrophoneOff });
+    ai.stopInterpreting();
+    await (await starting).finished;
+    await settle();
+    assert.equal(told, 0);
+  },
+
+  async an_error_in_onMicrophoneOff_does_not_keep_the_stop_from_vcstage() {
+    const { interpreting, socket } = await start({ onMicrophoneOff: () => { throw new Error("the page is wrong"); } });
+    process.once("unhandledRejection", () => {});
+    interpreting.stop();
+    await stopWasSent(socket);
+    socket.says({ type: "ended", ...STOPPED });
+    assert.deepEqual(plain(await interpreting.finished), STOPPED);
+    everythingIsOff();
+  },
+
   async the_first_sound_also_waits_a_moment() {   // the clock of a new speaker starts at 0
     now = 0;
     const { socket } = await start();

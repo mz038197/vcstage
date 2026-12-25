@@ -95,6 +95,34 @@ const tests = {
     }
   },
 
+  async after_an_automatic_end_the_example_does_not_say_that_it_still_listens() {
+    for (const presses of [0, 1, 2]) {
+      const elements = open();
+      const socket = await begin(elements);
+      translates(socket, second());
+      socket.says({ type: "ended", code: "time_limit_reached", message: "到 15 分鐘了。" });
+      await until(() => asked.at(-1).track.readyState === "ended");
+      await settle();
+      assert.equal(playing().length, 1);
+      assert.match(elements.interpretStatus.textContent, /麥克風已經關了/);
+      assert.doesNotMatch(elements.interpretStatus.textContent, /正在口譯|再按一次/);   // one click does not end the sound
+      assert.ok(canOnlyStop(elements));
+      if (presses) {
+        elements.stopInterpretButton.onclick();
+        await settle();
+        assert.equal(playing().length, 1);
+        assert.match(elements.interpretStatus.textContent, /最後一句.*再按一次/);
+      }
+      if (presses === 2) elements.stopInterpretButton.onclick();
+      else playing()[0].ends();
+      await settle();
+      assert.equal(playing().length, 0);
+      assert.equal(elements.interpretStatus.textContent, "到 15 分鐘了。");
+      assert.ok(canStart(elements));
+      everythingIsOff();
+    }
+  },
+
   async each_direction_has_a_button_and_the_text_before_it_stays() {
     const elements = open();
     const first = await begin(elements, "toEnglishButton");
