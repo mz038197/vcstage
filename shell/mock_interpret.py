@@ -9,6 +9,7 @@ import asyncio
 from typing import AsyncIterator
 
 WORDS = "This is a translation of the mock mode.".split(" ")
+ORIGINAL = ("這是", "模擬", "模式", "的", "原文", "，", "不是", "你說的話。")   # 和 WORDS 一樣多
 SOUNDS_PER_WORD = 3   # 每一個聲音是 0.1 秒
 
 
@@ -18,9 +19,10 @@ class MockLine:
     def __init__(self):
         self._events: asyncio.Queue[dict] = asyncio.Queue()
         self._sounds = self._said = 0
+        self._has_original = False
 
-    async def start(self, _session: dict) -> None:
-        pass
+    async def start(self, session: dict) -> None:
+        self._has_original = session["audio"]["input"]["transcription"] is not None
 
     async def send(self, event: dict) -> None:
         if event["type"] == "session.close":
@@ -35,6 +37,8 @@ class MockLine:
     def _say_word(self) -> None:
         word = WORDS[self._said % len(WORDS)]
         self._events.put_nowait({"type": "session.output_transcript.delta", "delta": f" {word}" if self._said else word})
+        if self._has_original:
+            self._events.put_nowait({"type": "session.input_transcript.delta", "delta": ORIGINAL[self._said % len(ORIGINAL)]})
         self._said += 1
 
     async def events(self) -> AsyncIterator[dict]:

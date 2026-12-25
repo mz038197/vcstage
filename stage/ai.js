@@ -725,23 +725,25 @@ const ai = (() => {
 
   // 即時口譯. The rules are in shell/ai_interpret.py: it also has the form of the messages.
   // The first stop() ends the microphone, and the last translation still plays. The second one is silent at once.
-  async function interpret({ onText } = {}) {
-    let player = null;
+  async function interpret({ to, onText, sound, original } = {}) {
+    let player = null;   // it stays null when the page turns the sound off
     let part = 0;   // each sound is an item of its own, so the player forgets it when it ended
     return live({
       use: "即時口譯",
       path: "/api/ai/interpret",
       running: interpreting,
-      settings: {},
+      settings: { to, sound, original },
       stoppedText: "即時口譯停止了。",
       unusable: "interpret_failed",
-      open: () => { player = soundPlayer(); },
+      open: () => {
+        if (sound !== false) player = soundPlayer();
+      },
       take: ({ type, text, original }) => {
         if (type === "words") onText?.({ text, original });
       },
-      hear: (sound) => player.play(part++, sound),
+      hear: (translated) => player?.play(part++, translated),
       beforeStop: (microphone) => microphone.end(),   // the last sound is also translated
-      playRest: () => player.ended(),
+      playRest: async () => player?.ended(),
       close: () => player?.close(),
     });
   }
