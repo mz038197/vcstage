@@ -2,7 +2,8 @@
 agent gets with one message, and what the student reads when one is missing.
 
 servers() is asked again for each message, because the address, the code, the key and the choices of the student can change.
-The code and the linked key go only through stdin to the PEAS program (peas/peas_protocol.py): never into a file, a log, an error or a chat.
+The code and the linked key go only through stdin to the PEAS program (peas/peas_protocol.py): this file never puts them into a
+file, a log, an error or a chat.
 """
 
 from __future__ import annotations
@@ -83,9 +84,9 @@ def read(root: Path, file: str) -> dict:
 
 
 def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str | None = None) -> dict:
-    """The setting "tools" of the window (peas-tools.js): {peas: true, groups, note}. groups: [{name, note, ticks: [{id, name, about, on, warning}]}],
-    or None when the student cannot change them here, and note says why. warning: what the student reads when they tick it, or
-    None. link_problem: why the linked key does not work, or None."""
+    """The setting "tools" of the window (peas-tools.js): {peas: true, groups, note}. groups:
+    [{name, note, ticks: [{id, name, about, on, warning}]}], or None when the student cannot change them here, and note says why.
+    warning: what the student reads when they tick it, or None. link_problem: why the linked key does not work, or None."""
     try:
         choices = read(root, file)
     except BadChoices as bad:

@@ -252,7 +252,8 @@ class Run:
             self._items.put(notice_item(notice))
         return {"id": self._id, "chat_file": str(self._chat.file), "project": str(self._root),
                 "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
-                "instructions": "\n\n".join([self._instructions, *given.about]), "message": self._sent_text, "max_tool_rounds": MAX_TOOL_ROUNDS,
+                "instructions": "\n\n".join([self._instructions, *given.about]), "message": self._sent_text,
+                "max_tool_rounds": MAX_TOOL_ROUNDS,
                 "model": {"url": ai.ROUTER, "name": self._model, "key": self._key},
                 "mcp_servers": given.servers}
 
