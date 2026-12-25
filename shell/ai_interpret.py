@@ -7,8 +7,8 @@
 網頁送來：{"type": "start"}，然後是聲音，最後是 {"type": "stop"}。沒有人說話時也要一直送聲音，不然 AI 服務會把前後接在一起。
 網頁收到：{"type": "started"}、譯文的聲音、{"type": "words", "text", "original"}，最後一定是 {"type": "ended", "code", "message"}。
 聲音都是 PCM16、24 kHz、單聲道。text 是到現在為止的全部譯文。沒有 started 就 ended，是還沒開始就失敗。
-
-時間的上限由 router 計時，所以這裡沒有。
+結束的 code：stopped、time_limit_reached、no_words、class_ended、replaced，或失敗的 code。15 分鐘、3 分鐘沒有新的譯文和下課
+都由 router 判斷，這裡不計時。
 """
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ import time
 from starlette.websockets import WebSocket
 from websockets.exceptions import ConnectionClosed
 
+from . import ai
 from .ai import AiError
 from .ai_access import Access, FirstOf
-from .ai_live import CHECK_SECONDS, Entry, Live, RouterLine, answers_to, first
+from .ai_live import CHECK_SECONDS, Entry, KeyRefused, Live, RouterLine, answers_to, first
 
 LANGUAGE = "en"   # 目標語言
 
@@ -30,7 +31,17 @@ LANGUAGE = "en"   # 目標語言
 START_SECONDS = 15.0     # 從按開始到 router 說可以開始，也包括換金鑰和換模型
 STOP_SECONDS = 8.0       # 按停止以後，等最後的聲音和文字。router 自己結束時，最多等 AI 服務 5 秒
 
+AGAIN = "再按一次就可以重新開始。"
 STOPPED = "stopped", "即時口譯停止了。"
+# 開始以後才失敗時的說明。沒有寫的 code 用 ai.ERRORS 的
+BROKEN = {
+    "network": f"和 AI 服務的連線斷了，所以即時口譯停止了。請檢查網路，{AGAIN}",
+    "failed": f"AI 服務出了問題，所以即時口譯停止了。{AGAIN}還是不行就問老師。",
+    "too_many": "現在很多人在用，所以即時口譯停止了。請過一下再試。",
+    "not_open": "現在沒有開放可以口譯的模型，所以即時口譯停止了。請問老師。",
+    # 用哪一把金鑰和怎麼換，要看 agent 來源。再按一次時，Access 會換一把，或說明怎麼換
+    "key_rejected": "課堂金鑰不能用了，所以即時口譯停止了。請再按一次，畫面會告訴你怎麼換金鑰；有另一把可以用時，會直接開始。",
+}
 clock = time.monotonic   # 測試可以換掉它，所以不用真的等
 
 
@@ -48,7 +59,7 @@ class Interpretation(Live):
     """給網頁的東西先排隊，所以網頁收得慢時，仍然一直收 router 的事件：超過 8 MB 沒有收，router 會結束口譯。"""
 
     def __init__(self, page: WebSocket, line, clock):
-        super().__init__(page, line, clock)
+        super().__init__(page, line, clock, ai.CALLING)
         self._begun = asyncio.Event()        # 網頁說了開始
         self._sound: asyncio.Queue[bytes | None] = asyncio.Queue()   # None：網頁按了停止
         self._stop_at: float | None = None
@@ -122,9 +133,10 @@ class Interpretation(Live):
                 elif kind == "session.output_transcript.delta" and delta:
                     self._text += delta
                     self._for_page.put_nowait({"type": "words", "text": self._text, "original": ""})
-        except AiError:
+        except AiError as error:
             if self._stop_at is None:
-                raise
+                code = "key_rejected" if isinstance(error, KeyRefused) else error.code   # 已經開始了，所以不是課堂還沒開始
+                raise AiError(code, BROKEN.get(code, error.message)) from None
         return STOPPED   # 使用者已經按了停止，所以斷線不是失敗
 
     async def _send_sound(self) -> tuple[str, str]:
@@ -144,6 +156,8 @@ def session(language: str) -> dict:
 
 # --- router
 
+TIME_LIMIT = "time_limit_reached", f"即時口譯一次最多 15 分鐘，時間到了，所以即時口譯停止了。{AGAIN}"
+
 
 def settings_of(session) -> tuple:
     """(目標語言, 原文是不是開的)：session() 寫的，或 router 回答的。"""
@@ -161,4 +175,20 @@ ENTRY = Entry(
     models="/realtime/translations/models",
     only=FirstOf("openai"),   # router 只能用 OpenAI 的模型做即時口譯
     begins=answers_to(settings_of),   # router 自己的設定和我們的一樣（英文、沒有原文），所以它的回答也算
+    # 來源是 vans_coding_router 的 src/domain/realtime_translation_end.py 和 errors.py。其他的都是 failed，
+    # 例如 realtime_translation_too_slow、realtime_translation_check_failed 和 realtime_translation_user_required
+    router_codes={
+        "realtime_translation_idle": (
+            "no_words", f"連續 3 分鐘沒有新的譯文，所以即時口譯停止了。說的就是目標語言時，可能沒有譯文。{AGAIN}"),
+        "realtime_translation_time_limit": TIME_LIMIT,
+        "realtime_translation_sound_limit": TIME_LIMIT,
+        "realtime_translation_class_ended": ("class_ended", "下課了，所以即時口譯停止了。下次上課時可以再用。"),
+        "realtime_translation_replaced": (
+            "replaced", f"你在別的地方開始了新的即時口譯，所以這裡的即時口譯停止了。{AGAIN}但是另一個會停止。"),
+        "realtime_translation_disabled": "not_open",
+        "realtime_translation_not_supported": "not_open",   # 開放的都不是 OpenAI 的模型
+        "realtime_translation_model_removed": "not_open",
+        # router 只在口譯進行中檢查到金鑰失效時送它。課堂沒有在進行時是 class_ended，所以可以把金鑰當成不能用
+        "realtime_translation_key_invalid": "key_rejected",
+    },
 )

@@ -245,4 +245,5 @@ const tests = {
   },
 };
 
-run(tests);
+if (require.main === module) run(tests);
+else module.exports = { playing, second, start, STOPPED, stopWasSent, translates };
