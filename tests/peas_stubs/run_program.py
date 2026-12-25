@@ -58,7 +58,16 @@ class Agent:
     def create(cls, **given):
         with (CONTROL / "made.jsonl").open("a", encoding="utf-8") as file:
             file.write(json.dumps(given) + "\n")
-        return cls()
+        made = cls()
+        made.file = Path(given["session_file"])
+        return made
+
+    def keep(self, *rows):
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        with self.file.open("a", encoding="utf-8") as file:
+            if not file.tell():
+                file.write(json.dumps({"_type": "metadata"}) + "\n")
+            file.writelines(json.dumps({"role": role, "content": text}) + "\n" for role, text in rows)
 
     def chat(self, text, *, on_token, on_reasoning, on_tool_event, stop):
         print("a package prints the answer")
@@ -68,12 +77,14 @@ class Agent:
         if text == "stop":
             on_token("開頭")
             self.end_reason = "stopped" if stop.wait(60) else "done"
+            self.keep(("user", text))
             return
         rounds = int(text) if text.isdigit() else 0
         for number in range(min(rounds, 10)):
             on_tool_event(ToolEvent(str(number), "start"))
             on_tool_event(ToolEvent(str(number), "end", "ok"))
         on_token("答案")
+        self.keep(("user", text), ("assistant", "答案"))
         self.end_reason = "round_limit" if rounds > 10 else "done"
 
 

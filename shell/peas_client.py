@@ -2,8 +2,7 @@
 
 The agents run in a program of their own (shell/peas_process.py). It starts with the first message, and again after it ended.
 Only a message starts a call of the model, and it uses only the linked key (shell/router_link.py), never the one in .env.
-The program keeps what the agent remembers in .vcstage/peas/chats/. The list of the Sessions and their text are here, in the
-memory.
+The program keeps what the agent remembers in .vcstage/peas/chats/, and the student reads it from there (shell/peas_sessions.py).
 """
 
 from __future__ import annotations
@@ -13,13 +12,13 @@ import shutil
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
-from . import agent_files, ai, my_tools, peas_install, platform_errors, router_link, router_models
-from .mitac import (AuthError, MitacError, NetworkError, NotFoundError, ReplyStream, delta_item, message_parts, session_list,
-                    thinking_item, tool_item)
+from . import agent_files, ai, my_tools, peas_install, peas_sessions, platform_errors, router_link, router_models
+from .mitac import (AuthError, MitacError, NetworkError, NotFoundError, ReplyStream, delta_item, message_parts, thinking_item,
+                    tool_item)
 from .peas import peas_protocol as protocol
 from .peas_process import CLOSED, ENDED, GONE, HANGS, NOT_STARTED, OTHER_VERSION, TOO_SLOW, PeasProcess
 
@@ -59,13 +58,10 @@ FAILED = {   # category: (the class of the error, the text)
 
 @dataclass
 class Chat:
-    """One Session. messages: what the student and the agent said, and what the agent remembers too."""
+    """A Session that somebody used since the start of VCStage. All the others are only in their files."""
     id: str
     ids: tuple
-    name: str
     file: Path
-    updated: float = field(default_factory=time.time)
-    messages: list[dict] = field(default_factory=list)   # {"role": "user" | "agent", "text"}
     last: Run | None = None   # the newest reply. After 停止 it can still run
     deleted: bool = False
 
@@ -82,19 +78,20 @@ class RealPeas:
     # --- peas_chat.PeasClient
 
     def list_sessions(self, place, file) -> list[dict]:
-        with self._lock:
-            return session_list([{"id": chat.id, "sessionName": chat.name, "lastUpdateTime": chat.updated}
-                                 for chat in self._chats.values() if chat.ids == (place, file)])
+        return peas_sessions.listed(chats_folder(self._root(), file))
 
     def session_history(self, place, file, session_id: str) -> list[dict]:
         with self._lock:
-            return list(self._chat(place, file, session_id).messages)
+            chat = self._chat(place, file, session_id)
+        return peas_sessions.messages(chat.file)
 
     def create_session(self, place, file, name: str, session_id: str | None = None) -> str:
         root, id = self._root(), session_id or uuid.uuid4().hex
         linked(root)
-        with self._lock:
-            self._chats[id] = Chat(id, (place, file), name, chats_folder(root, file) / f"{id}.jsonl")
+        try:
+            peas_sessions.create(chats_folder(root, file) / f"{id}.jsonl", name)
+        except OSError as error:
+            raise MitacError("寫不了這個對話的檔案。請關掉正在使用 .vcstage 資料夾的程式，再試一次。") from error
         return id
 
     def delete_session(self, place, file, session_id: str) -> None:
@@ -106,7 +103,7 @@ class RealPeas:
                 except OSError as error:
                     raise MitacError("刪不掉這個對話的檔案。請關掉正在使用 .vcstage 資料夾的程式，再試一次。") from error
             chat.deleted = True   # a stopped reply that still runs writes its file at its end
-            del self._chats[chat.id]
+            self._chats.pop(chat.id, None)
 
     def delete_chats(self, place, file) -> None:
         folder = chats_folder(self._root(), file)
@@ -126,7 +123,7 @@ class RealPeas:
         with self._lock:
             chat = self._chat(place, file, session_id)
         key = linked(root)
-        run = Run(self, root, chat, text, message_parts(text, after_stop)[0]["text"], key, instructions(root, file))
+        run = Run(self, root, chat, message_parts(text, after_stop)[0]["text"], key, instructions(root, file))
         return ReplyStream(run.items(), run.stop)
 
     def close(self) -> None:
@@ -139,10 +136,10 @@ class RealPeas:
     # ---
 
     def _chat(self, place, file, session_id: str) -> Chat:
-        chat = self._chats.get(session_id)
-        if chat is None or chat.ids != (place, file):
+        path = peas_sessions.chat_file(chats_folder(self._root(), file), session_id)
+        if path is None:   # also after another program deleted it
             raise NotFoundError("找不到這個對話。請按「新對話」再試一次。")
-        return chat
+        return self._chats.setdefault(session_id, Chat(session_id, (place, file), path))
 
     def program(self, root: Path) -> PeasProcess:
         """The program that runs, or a new one. After an update of the packages it is another one."""
@@ -166,12 +163,9 @@ class RealPeas:
             old.retire()
         return new
 
-    def ended(self, chat: Chat, *messages: dict) -> None:
-        """A reply of this chat ended, and the agent remembers these messages."""
+    def ended(self, chat: Chat) -> None:
+        """A reply of this chat ended."""
         with self._lock:
-            if messages:
-                chat.messages += messages
-                chat.updated = time.time()
             if chat.deleted:
                 try:
                     remove_file(chat)
@@ -183,8 +177,8 @@ class Run:
     """One reply, from the message of the student to its end. The program can need longer than the screen: after 停止, the
     stream ends at once, and hear() still gets the end."""
 
-    def __init__(self, client: RealPeas, root: Path, chat: Chat, text: str, sent_text: str, key: str, instructions: str):
-        self._client, self._root, self._chat, self._text, self._key = client, root, chat, text, key
+    def __init__(self, client: RealPeas, root: Path, chat: Chat, sent_text: str, key: str, instructions: str):
+        self._client, self._root, self._chat, self._key = client, root, chat, key
         self._sent_text, self._instructions = sent_text, instructions
         self._id = uuid.uuid4().hex
         self._lock = threading.Lock()
@@ -268,13 +262,14 @@ class Run:
             self._items.put(activity)
 
     def _end(self, reason: str) -> None:
-        messages = [{"role": "user", "text": self._text}]
         if reason == protocol.ROUND_LIMIT:
             self._used_tool = True
             self._say(LIMIT_NOTE)
-        if reason != protocol.STOPPED and self._said.strip():   # the agent does not remember a stopped answer
-            messages.append({"role": "agent", "text": self._said.strip()})
-        self._client.ended(self._chat, *messages)
+            try:
+                peas_sessions.add_note(self._chat.file, LIMIT_NOTE)
+            except (MitacError, OSError):
+                pass   # it is only missing when the student opens this Session again
+        self._client.ended(self._chat)
         self._finish(None)
 
     def _finish(self, last: MitacError | None) -> None:
@@ -326,5 +321,5 @@ def why_gone(message: dict) -> MitacError:
 
 
 def remove_file(chat: Chat) -> None:
-    for path in (chat.file, chat.file.with_name(chat.file.name + ".tmp")):   # .tmp: a program that ended in the middle
+    for path in (chat.file, chat.file.with_name(chat.file.name + ".tmp"), peas_sessions.about(chat.file)):   # .tmp: a program that ended in the middle
         path.unlink(missing_ok=True)
