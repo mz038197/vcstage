@@ -32,6 +32,7 @@ class FakeClient:
 def student(tmp_path, monkeypatch):
     """A student who is logged in and has an open Session. The .env file and the stage are copies."""
     shutil.copytree(server.STAGE / "db" / "migrations", tmp_path / "stage" / "db" / "migrations")
+    monkeypatch.setattr(server, "ROOT", tmp_path)   # no test reads or revokes the key of a real 連結
     monkeypatch.setattr(server, "STAGE", tmp_path / "stage")
     monkeypatch.setattr(server, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(server, "AGENTS_FILE", tmp_path / "agents.json")
