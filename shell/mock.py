@@ -27,7 +27,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from shell import db
 from shell.agent_list import replace_file
@@ -179,16 +179,78 @@ def case_from_env() -> str:
 AGENTS = MockAgents(ready=True, case=case_from_env())
 
 
-class MockClient:
+class MockSessions:
+    """假的 Session 和回覆，只在記憶體。別的類別說哪些 agent 可以用（_check_app）。"""
+
+    def __init__(self):
+        # 形狀和平台的一樣：{id: {"id", "sessionName", "lastUpdateTime", "events", "app"}}
+        self.sessions: dict[str, dict] = {}
+
+    def _check_app(self, space_id, app_id) -> None:
+        raise NotImplementedError
+
+    def list_sessions(self, space_id, app_id) -> list[dict]:
+        self._check_app(space_id, app_id)
+        return session_list([s for s in self.sessions.values() if s["app"] == (space_id, app_id)])
+
+    def _session(self, space_id, app_id, session_id: str) -> dict | None:
+        """這個 App 的 Session。別的 App 的 Session 看不到，和平台一樣。"""
+        s = self.sessions.get(session_id)
+        return s if s and s["app"] == (space_id, app_id) else None
+
+    def session_history(self, space_id, app_id, session_id: str) -> list[dict]:
+        return chat_history((self._session(space_id, app_id, session_id) or {}).get("events", []))
+
+    def create_session(self, space_id, app_id, name: str, session_id: str | None = None) -> str:
+        self._check_app(space_id, app_id)
+        sid = session_id or f"mock-{uuid.uuid4().hex[:8]}"
+        self.sessions[sid] = {"id": sid, "sessionName": name, "lastUpdateTime": time.time(), "events": [],
+                              "app": (space_id, app_id)}
+        return sid
+
+    def delete_session(self, space_id, app_id, session_id: str) -> None:
+        if self._session(space_id, app_id, session_id):
+            del self.sessions[session_id]
+
+    def _reply(self, s: dict | None, reply: str, text: str, stopped: threading.Event,
+               after_stop: bool, tool: dict | None = None,
+               use_tool: Callable[[str], None] = lambda text: None) -> Iterator[dict]:
+        if text == QUESTION:   # 「測試連線」：只看清單，不新增筆記。模擬模式沒有 VansPod，所以不會接通
+            yield tool_item(LIST_TOOL)
+            yield delta_item("好")
+            return
+        # agent 動態：先思考，再用工具，再思考，然後才回覆文字。沒有 tool 時不用工具。
+        yield thinking_item()
+        if stopped.wait(STEP_SECONDS * THINK_STEPS):
+            return
+        if tool:
+            yield tool
+            use_tool(text)
+            if stopped.wait(STEP_SECONDS * THINK_STEPS):
+                return
+            yield thinking_item()
+            if stopped.wait(STEP_SECONDS * THINK_STEPS):
+                return
+        for i in range(0, len(reply), 3):
+            if stopped.wait(STEP_SECONDS):
+                return   # 停止的回覆不存進 Session
+            yield delta_item(reply[i:i + 3])
+        if s is not None:
+            parts = message_parts(text, after_stop)   # 和平台一樣：存送出的 parts，含停止後的提示
+            s["events"] += [{"author": "user", "content": {"role": "user", "parts": parts}},
+                            {"author": "mock_agent", "content": {"role": "model", "parts": [{"text": reply}]}}]
+            s["lastUpdateTime"] = time.time()
+
+
+class MockClient(MockSessions):
     def __init__(self, base_url: str, made: MockAgents | None = None, project_space: int | None = None):
         """project_space：專案的名單裡的 Space。它也在假的平台上，所以已經有名單的專案也可以試。"""
+        super().__init__()
         self.base = base_url.rstrip("/") or "http://mock.local"
         self.made, self.project_space = made or MockAgents(), project_space
         self.email: str | None = None
         self.token: str | None = None
         self.user_id: str | None = None
-        # 假的 Session，形狀和平台的一樣：{id: {"id", "sessionName", "lastUpdateTime", "events", "app"}}
-        self.sessions: dict[str, dict] = {}
         self.revoked: set[tuple[str, int]] = set()   # 撤銷過的授權：(組名, id)
 
     def login(self, email: str, password: str) -> str:
@@ -385,29 +447,6 @@ class MockClient:
     def check_api(self, space_id: int, server_id: int) -> dict:
         return {"kind": "healthy" if self._connected(space_id, "w1", server_id) else "credential_required"}
 
-    def list_sessions(self, space_id: int, app_id: int) -> list[dict]:
-        self._check_app(space_id, app_id)
-        return session_list([s for s in self.sessions.values() if s["app"] == (space_id, app_id)])
-
-    def _session(self, space_id: int, app_id: int, session_id: str) -> dict | None:
-        """這個 App 的 Session。別的 App 的 Session 看不到，和平台一樣。"""
-        s = self.sessions.get(session_id)
-        return s if s and s["app"] == (space_id, app_id) else None
-
-    def session_history(self, space_id: int, app_id: int, session_id: str) -> list[dict]:
-        return chat_history((self._session(space_id, app_id, session_id) or {}).get("events", []))
-
-    def create_session(self, space_id: int, app_id: int, name: str, session_id: str | None = None) -> str:
-        self._check_app(space_id, app_id)
-        sid = session_id or f"mock-{uuid.uuid4().hex[:8]}"
-        self.sessions[sid] = {"id": sid, "sessionName": name, "lastUpdateTime": time.time(), "events": [],
-                              "app": (space_id, app_id)}
-        return sid
-
-    def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
-        if self._session(space_id, app_id, session_id):
-            del self.sessions[session_id]
-
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str,
                 after_stop: bool = False) -> ReplyStream:
         stopped = threading.Event()   # close() sets it, so a wait ends at once
@@ -416,36 +455,10 @@ class MockClient:
         reply = PRACTICE_REPLY if app_id == 20 + space_id else CANNED_REPLY
         if agent:
             reply = f"你好！我是「{names_of(agent)[0]}」（現在是模擬模式，所以我只會說這一句）。"
-        return ReplyStream(self._reply(s, reply, text, stopped, after_stop, adds_note=agent is None), stopped.set)
-
-    def _reply(self, s: dict | None, reply: str, text: str, stopped: threading.Event,
-               after_stop: bool, adds_note: bool) -> Iterator[dict]:
-        if text == QUESTION:   # 「測試連線」：只看清單，不新增筆記。模擬模式沒有 VansPod，所以不會接通
-            yield tool_item(LIST_TOOL)
-            yield delta_item("好")
-            return
-        # agent 動態：先思考，再用「我的工具」新增筆記，再思考，然後才回覆文字。
         # 這裡建立的 agent 不新增筆記：試著建立 agent 時，專案的檔案一個都不變。
-        yield thinking_item()
-        if stopped.wait(STEP_SECONDS * THINK_STEPS):
-            return
-        if adds_note:
-            yield tool_item(MOCK_TOOL, MOCK_TOOL_NAME)
-            add_note(text)  # 不執行 tools/add_note.py，直接新增一筆 note
-            if stopped.wait(STEP_SECONDS * THINK_STEPS):
-                return
-            yield thinking_item()
-            if stopped.wait(STEP_SECONDS * THINK_STEPS):
-                return
-        for i in range(0, len(reply), 3):
-            if stopped.wait(STEP_SECONDS):
-                return   # 停止的回覆不存進 Session
-            yield delta_item(reply[i:i + 3])
-        if s is not None:
-            parts = message_parts(text, after_stop)   # 和平台一樣：存送出的 parts，含停止後的提示
-            s["events"] += [{"author": "user", "content": {"role": "user", "parts": parts}},
-                            {"author": "mock_agent", "content": {"role": "model", "parts": [{"text": reply}]}}]
-            s["lastUpdateTime"] = time.time()
+        # 不執行 tools/add_note.py，直接新增一筆 note
+        uses = {} if agent else {"tool": tool_item(MOCK_TOOL, MOCK_TOOL_NAME), "use_tool": add_note}
+        return ReplyStream(self._reply(s, reply, text, stopped, after_stop, **uses), stopped.set)
 
 
 def details(step: str, status: int | None, says: str = "") -> dict:
