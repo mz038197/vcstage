@@ -88,5 +88,6 @@ function peopleStep(){
 
 function noLinksStep(){
   if (sourceIsClosed()) return stepCard(3, "授權 MCP 工具", `<p>先完成第 1 步。</p>`, {locked: true});
+  if (sourceHas("router_link") && !STATUS.mock) return routerLinkStep();   // router-link.js
   return stepCard(3, "授權 MCP 工具", `<p>模擬模式不用授權。</p>`, {ok: true});
 }

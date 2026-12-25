@@ -84,6 +84,7 @@ async function projectFilesChanged(){
   readGoneAgain();
   await syncAgent();   // the 聊天對象 can be another one
   if (!SETTINGS_OPEN || !STATUS) return;   // openSettings() reads the list again
+  if (!sourceHas("tool_links")) loadRouterLink();
   const read = PROJECT_READ;
   await PROJECT_CHECK;
   if (read !== PROJECT_READ) return;   // a newer read has the new files

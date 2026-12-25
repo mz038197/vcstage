@@ -21,7 +21,8 @@ FEATURES = {
     AGENT_BUILDER: ("login", "space", "agent_list", "tool_links"),
     # login: step 1 has the login. space: the project has a Space. agent_list: step 2 has the list and the 確認視窗.
     # tool_links: step 3 has the tools of the Space
-    PEAS: (),
+    # router_link: step 3 has vans-mcp, with 連結 and 撤銷 (router_link.py)
+    PEAS: ("router_link",),
 }
 
 

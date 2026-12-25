@@ -9,7 +9,7 @@ let PLATFORM_BUSY = false;
 const PLATFORM_EVERY_MS = 60000;   // each check runs the App health check on the platform: keep it rare
 
 // The agent 來源 (docs/adr/0014). The backend says what each source has, so the screen asks for a part and not for a name:
-// login, space, agent_list, tool_links (FEATURES in shell/agent_source.py).
+// login, space, agent_list, tool_links, router_link (FEATURES in shell/agent_source.py).
 const sourceId = () => STATUS && STATUS.source ? STATUS.source.id : "agent_builder";
 const sourceHas = part => !STATUS || !STATUS.source || STATUS.source.features.includes(part);
 // The student can use the agents of this source: logged in, when it has a login.
