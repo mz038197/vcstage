@@ -206,6 +206,16 @@ def test_a_vcstage_that_closes_in_the_middle(computer):
     assert computer.finish()["state"] == "ready" and computer.source() == "peas"
 
 
+def test_the_installation_works_when_mcp_cannot_load(tmp_path):
+    """The packages of VCStage can be broken. Then the stage and step 1 still open, and step 1 looks at the lock."""
+    (tmp_path / ".vcstage" / "peas").mkdir(parents=True)
+    (tmp_path / ".vcstage" / "peas" / "started").touch()
+    code = ("import sys; from pathlib import Path; sys.modules['mcp'] = None; from shell import peas_install; "
+            "print(peas_install.PeasInstall().for_screen(Path(sys.argv[1]))['state'])")
+    ran = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=REPO, capture_output=True, text=True, timeout=60)
+    assert ran.stdout.strip() == "failed", ran.stderr[-500:]
+
+
 # --- a project that has the choice already
 
 

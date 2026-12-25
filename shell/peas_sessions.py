@@ -23,7 +23,7 @@ from typing import IO, Iterator
 
 from .agent_files import read_json, write_json
 from .agent_list import RETRY_SECONDS, with_file
-from .agent_window import AlreadyOpen, take_lock
+from .file_lock import AlreadyOpen, take_lock
 from .mitac import MitacError, session_list, without_note
 
 ID = re.compile(r"[0-9a-f]{32}")   # it becomes a part of a path

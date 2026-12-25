@@ -22,6 +22,7 @@ from typing import Callable
 
 from . import agent_files, my_tools, process_tree
 from .agent_work import Stop
+from .file_lock import AlreadyOpen, take_lock
 from .update_vcstage.uv_settings import without_other_work
 
 PACKAGES = Path(__file__).resolve().parent / "peas" / "packages.txt"
@@ -135,7 +136,6 @@ class PeasInstall:
         return {"state": "running", "text": ELSEWHERE} if _is_locked(root) else {"state": "failed", "text": STOPPED}
 
     def _take_lock(self, root: Path):
-        from .tool_port import AlreadyOpen, take_lock   # here: it needs mcp, and the stage must open without it
         try:
             folder(root).mkdir(parents=True, exist_ok=True)
             return take_lock(folder(root) / "install.lock")
@@ -246,7 +246,6 @@ def _uv() -> list[str]:
 
 
 def _is_locked(root: Path) -> bool:
-    from .tool_port import AlreadyOpen, take_lock
     try:
         take_lock(folder(root) / "install.lock").close()
     except AlreadyOpen:

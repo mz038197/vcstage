@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import hmac
 import json
-import os
 import secrets
 from contextlib import suppress
 from dataclasses import dataclass
@@ -44,12 +43,14 @@ from starlette.datastructures import Headers
 from .agent_command import Commands
 from .agent_files import file_name_problem
 from .agent_work import Stop
+from .file_lock import AlreadyOpen, take_lock  # noqa: F401 (start() can raise AlreadyOpen)
 from .local_port import LocalPort
 from .my_tools_page import Guard, read_object
 from .router_link import RETURN_PATH
 from .this_computer import from_this_computer
 
 STATIC = Path(__file__).resolve().parent / "static"
+ELSEWHERE = "同一個資料夾已經開著另一個 VCStage。請在先開的那一個操作。"
 Returned = Callable[[list[tuple[str, str]]], None]   # router_link.RouterLink.finish with the names and values of the address
 
 
@@ -60,10 +61,6 @@ class AgentWork:
     answer: Callable[..., dict]   # answer(plan_id, choice, given): the button that the student pressed
     models: Callable[[int], dict]   # models(provider_id): the models of a provider of the Space. It changes nothing
     work: Callable[[], dict]      # {"running": ..., "last": ...}: the window shows it after F5
-
-
-class AlreadyOpen(Exception):
-    """Another VCStage has this project folder open, and only that one changes agents."""
 
 
 class WindowPort(LocalPort):
@@ -92,7 +89,7 @@ def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | N
     Raises AlreadyOpen when another VCStage has the same folder open."""
     folder = root / ".vcstage"
     folder.mkdir(exist_ok=True)
-    lock = take_lock(folder / "agent.lock")
+    lock = take_lock(folder / "agent.lock", ELSEWHERE)
     port = None
     try:
         port = WindowPort(stage_port, agents, lock, folder / "agent.key", commands, returned)
@@ -103,27 +100,6 @@ def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | N
             port.stop()
         lock.close()
         raise
-
-
-def take_lock(path: Path) -> IO:
-    """The open lock file. The system frees the lock when this process ends, also after a crash.
-    tool_port.py has the same function, but it imports mcp."""
-    lock = path.open("a+b")
-    try:
-        if os.name == "nt":
-            import msvcrt
-            lock.seek(0)   # each process must lock the same byte
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except (PermissionError, BlockingIOError) as error:
-        lock.close()
-        raise AlreadyOpen("同一個資料夾已經開著另一個 VCStage。請在先開的那一個操作。") from error
-    except BaseException:
-        lock.close()
-        raise
-    return lock
 
 
 def make_app(agents: AgentWork, commands: Commands | None = None, returned: Returned | None = None) -> FastAPI:
