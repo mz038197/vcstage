@@ -7,6 +7,8 @@
 網頁送來：
   {"type": "start", "instructions"}，可以加上 greeting、words、voice 和 tools，然後是麥克風的聲音
   {"type": "heard", "item", "ms"}：回答 interrupted。AI 的這一句只播到 ms 毫秒。沒有在播時不送
+  {"type": "tool_result", "id", "ok"}：回答 run_tool。ok 是 true 時可以有 result，是給 AI 的文字。
+    ok 是 false 時有 message，是失敗的原因。沒有要求過的、第二次的和太晚的結果不算，通話會繼續
   {"type": "stop"}：掛斷
 網頁收到：
   {"type": "started"}：接通了
@@ -15,6 +17,7 @@
   {"type": "words", "turns"}：雙方到現在的全部文字，照對話的順序。每一句是 {"who": "user" 或 "ai", "text", "done"}。
     done 是 true 時，這一句不會再有新的字。words 是 false 時不送
   {"type": "tool", "name", "title", "state"}：AI 用工具。state 是 started、done 或 failed。failed 時還有 message，是完整的原因
+  {"type": "run_tool", "id", "name", "values"}：請網頁執行它自己的功能，再用同一個 id 送 tool_result
   {"type": "ended", "code", "message"}：最後一定是這個
 結束的 code：stopped、time_limit_reached、no_activity、class_ended、replaced，或失敗的 code。15 分鐘、3 分鐘沒動靜和下課
 都由 router 判斷，這裡不計時。沒有 started 就 ended，是還沒接通就失敗。
@@ -34,7 +37,7 @@ from websockets.exceptions import ConnectionClosed
 from . import ai
 from .ai import AiError
 from .ai_access import Access, FirstOf
-from .ai_call_tools import CallTool, ToolCalls, read_tools
+from .ai_call_tools import CallTool, PageRuns, ToolCalls, read_tools
 from .ai_live import RATE, TRANSCRIPT, Entry, InOrder, Live, RouterLine, answers_to, first, sound_event
 
 # AI 說什麼語言。例外（例如練習英文）也只寫在這裡
@@ -99,6 +102,7 @@ class Call(Live):
         self._told: list[dict] = []      # 網頁有的文字
         self._new_words = asyncio.Event()
         self._to_router: asyncio.Queue[dict] = asyncio.Queue()
+        self._page_runs = PageRuns(self.tell)
         self._tools = ToolCalls([], self._to_router.put_nowait, self.tell)
         self._answer = None              # AI 最新的回答的 id
         self._cut = None                 # 被打斷的回答的 id。它晚到的聲音不給網頁
@@ -126,6 +130,12 @@ class Call(Live):
             await self._tell_words()
 
     async def _read_page(self) -> tuple[str, str]:
+        try:
+            return await self._take_from_page()
+        finally:
+            self._tools.end()
+
+    async def _take_from_page(self) -> tuple[str, str]:
         async for told in self.from_page():
             kind = "sound" if isinstance(told, bytes) else told.get("type")
             if self._begun.is_set() == (kind == "start"):   # 第一個一定是 start，而且只有一個
@@ -136,12 +146,15 @@ class Call(Live):
                 self._shows_words = read_words(told.get("words"))
                 instructions, voice = read_instructions(told.get("instructions")), read_voice(told.get("voice"))
                 self._greets = read_greeting(told.get("greeting"))
-                tools = await asyncio.to_thread(read_tools, told.get("tools"), self._root)
+                tools = await asyncio.to_thread(read_tools, told.get("tools"), self._root,
+                                                self._page_runs.run)
                 self._tools = ToolCalls(tools, self._to_router.put_nowait, self.tell)
                 self._session = session(instructions, voice, self._shows_words, tools)
                 self._begun.set()
             elif kind == "heard":
                 self._cut_item(told.get("item"), told.get("ms"))
+            elif kind == "tool_result":
+                self._page_runs.take(told)
             elif kind == "stop":
                 return STOPPED
             else:

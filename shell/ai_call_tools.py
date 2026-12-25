@@ -1,6 +1,9 @@
 """即時通話裡的工具：網頁列出的清單，和 AI 的呼叫怎麼執行（docs/adr/0016）。通話的其他部分在 ai_call.py。
 
-read_tools() 在連線以前檢查網頁的清單。它只讀檔案，不執行工具。清單裡的文字是「我的工具」的英文名字。
+read_tools() 在連線以前檢查網頁的清單。它只讀檔案，不執行工具。清單裡的文字是「我的工具」的英文名字，物件是網頁自己的功能：
+  {"name", "title", "purpose", "values": [{"name", "label", "type", "required"}]}
+  title、values、label 和 required 可以不寫。type 和「我的工具」一樣：text、integer、decimal 或 yes_no。
+網頁的功能由網頁執行，它的程式不送到這裡。PageRuns 請網頁執行，再等結果。
 ToolCalls 執行 AI 的呼叫，不管是哪一種工具：一次一個、照順序、同一個 call_id 只執行一次。
 同一個工具、同樣的值還沒做完時又被叫一次，就不再做，AI 馬上知道正在做。
 一種工具只要做出 CallTool，它的 use() 回答和 my_tools.use_my_tool 一樣的物件。
@@ -10,6 +13,7 @@ ToolCalls 執行 AI 的呼叫，不管是哪一種工具：一次一個、照順
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
 import re
@@ -21,8 +25,10 @@ from typing import Awaitable, Callable, Iterable
 
 from . import my_tools
 from .ai import AiError
+from .my_tool_process import clean
 
 RESULT_CHARS = 2000   # 給 AI 的結果最多幾個字。每次回答都會重送前面的對話，所以長的結果會一直花錢。估計值
+PAGE_SECONDS = 30     # 網頁的功能最多等幾秒，和「我的工具」一樣
 CUT = "…（結果太長，後面還有，但是這裡沒有）"
 NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")   # AI 服務收的工具名字
 
@@ -61,25 +67,31 @@ class CallTool:
 # --- 清單
 
 
-def read_tools(tools, root: Path) -> list[CallTool]:
+RunOnPage = Callable[[my_tools.PageFunction, dict], Awaitable[dict]]   # PageRuns.run
+
+
+def read_tools(tools, root: Path, run_on_page: RunOnPage) -> list[CallTool]:
     """網頁送來的 tools。有一個不能用時，整通電話就不開始。會讀檔案，所以不要在 event loop 裡呼叫。"""
     if tools is None:
         return []
     if not isinstance(tools, list):
         raise wrong("tools 要是一個清單，例如 [\"order_snack\"]。")
+    if not my_tools.is_json(tools):   # 說明裡會寫清單裡的文字
+        raise wrong("tools 裡有讀不懂的文字。")
     found = {tool.tool_name: tool for tool in my_tools.find_tools(root)} if tools else {}
-    listed = [read_tool(tool, found, root) for tool in tools]
+    listed = [read_tool(tool, found, root, run_on_page) for tool in tools]
     twice = [name for name, count in Counter(tool.name for tool in listed).items() if count > 1]
     if twice:
-        raise wrong(f"tools 裡的名字不可以重複：{'、'.join(twice)}。")
+        raise wrong(f"tools 裡的名字不可以重複：{'、'.join(twice)}。網頁的功能和「我的工具」也不可以同名。")
     return listed
 
 
-def read_tool(tool, found: dict[str, my_tools.MyTool], root: Path) -> CallTool:
+def read_tool(tool, found: dict[str, my_tools.MyTool], root: Path, run_on_page: RunOnPage) -> CallTool:
     if isinstance(tool, dict):
-        raise wrong("通話現在還不能用網頁自己的功能。tools 裡只能寫「我的工具」的英文名字，例如 \"order_snack\"。")
+        return read_page_function(tool, run_on_page)
     if not isinstance(tool, str):
-        raise wrong("tools 裡的每一個都要是「我的工具」的英文名字，用引號包起來，例如 \"order_snack\"。")
+        raise wrong("tools 裡的每一個都要是「我的工具」的英文名字，用引號包起來，例如 \"order_snack\"，"
+                    "或是網頁的功能，寫成 { name, purpose, run }。")
     return read_my_tool(tool, found, root)
 
 
@@ -91,9 +103,9 @@ def read_my_tool(name: str, found: dict[str, my_tools.MyTool], root: Path) -> Ca
     if tool.broken:
         raise wrong(f"工具「{tool.names}」現在不能用。tools/{tool.path.name} 第 {tool.broken.line} 行：{tool.broken.reason}"
                     "請把這段話告訴 Coding Agent。")
-    if not NAME.fullmatch(name):
+    if not is_name(name):
         raise wrong(f"工具「{tool.names}」的英文名字不能給 AI 服務用。"
-                    "它最多 64 個字，只能有英文字母、數字、_ 和 -。請 Coding Agent 換一個短的名字。")
+                    f"{NAME_RULE}請 Coding Agent 換一個短的名字。")
 
     async def use(values: dict) -> dict:
         # 在別的 thread。取消等待時，已經開始的會做完，還沒開始的不會開始
@@ -102,11 +114,123 @@ def read_my_tool(name: str, found: dict[str, my_tools.MyTool], root: Path) -> Ca
     return CallTool(name, tool.title, tool.purpose, tuple(map(my_tools.describe_value, tool.values)), use)
 
 
+def read_page_function(given: dict, run_on_page: RunOnPage) -> CallTool:
+    name = given.get("name")
+    if not is_name(name):
+        raise wrong(f"網頁的功能要有英文名字 name，例如 \"show_menu\"。{NAME_RULE}{now(name)}")
+    which = f"網頁的功能「{name}」"
+    check_fields(given, ("name", "title", "purpose", "values", "run"), which)
+    purpose = read_text(given, "purpose", which, "用途，AI 看它決定什麼時候用")
+    title = read_text(given, "title", which, "中文名稱", name)
+    values = given.get("values")
+    if values is None:
+        values = []
+    if not isinstance(values, list) or not all(isinstance(value, dict) for value in values):
+        raise wrong(f"{which}的 values 要是一個清單，裡面每一個要填的值寫成 {{ name, label, type }}。")
+    function = my_tools.PageFunction(name, title, purpose, [read_value(value, which) for value in values])
+    twice = [value for value, count in Counter(value.name for value in function.values).items() if count > 1]
+    if twice:
+        raise wrong(f"{which}的 values 裡的名字不可以重複：{'、'.join(twice)}。")
+
+    async def use(filled_in: dict) -> dict:
+        if not my_tools.is_json(filled_in):
+            return my_tools.invalid_request()
+        answer = my_tools.check_values(function, filled_in)
+        if not answer["ok"]:
+            return answer
+        return await run_on_page(function, {value["name"]: value["value"] for value in answer["values"]})
+
+    return CallTool(name, title, purpose, tuple(map(my_tools.describe_value, function.values)), use)
+
+
+def read_value(given: dict, which: str) -> my_tools.Value:
+    name = given.get("name")
+    if not is_name(name):
+        raise wrong(f"{which}的 values 裡，每一個值都要有英文名字 name。{NAME_RULE}{now(name)}")
+    which = f"{which}的值「{name}」"
+    check_fields(given, ("name", "label", "type", "required"), which)
+    label = read_text(given, "label", which, "中文名稱", name)
+    kind, required = given.get("type"), given.get("required")
+    if not isinstance(kind, str) or kind not in my_tools.TYPE_NAMES:
+        kinds = "、".join(f"{name}（{chinese}）" for name, chinese in my_tools.TYPE_NAMES.items())
+        raise wrong(f"{which}的型別 type 只能是：{kinds}。{now(kind)}")
+    if required is not None and not isinstance(required, bool):
+        raise wrong(f"{which}的 required 只能是 true（一定要填）或 false（可以不填）。")
+    return my_tools.Value(name, label, kind, NOT_REQUIRED if required is False else None)
+
+
+NAME_RULE = "它最多 64 個字，只能有英文字母、數字、_ 和 -。"
+NOT_REQUIRED = ast.Constant(None)   # 不填時，網頁的函式沒有收到這個值
+
+
+def is_name(name) -> bool:
+    return isinstance(name, str) and NAME.fullmatch(name) is not None
+
+
+def now(given) -> str:
+    """說明裡寫出網頁現在寫的，才知道是哪一個錯。"""
+    return "" if given is None else f"現在寫的是「{str(given)[:64]}」。"
+
+
+def check_fields(given: dict, known: tuple[str, ...], which: str) -> None:
+    """拼錯的欄位不可以當成沒寫，例如 parameters。"""
+    unknown = [field[:64] for field in given if field not in known]
+    if unknown:
+        raise wrong(f"{which}不能寫這些：{'、'.join(unknown)}。可以寫的是：{'、'.join(known)}。")
+
+
+def read_text(given: dict, field: str, which: str, meaning: str, default: str | None = None) -> str:
+    text = given.get(field)
+    if text is None and default is not None:
+        return default
+    if not isinstance(text, str) or not text.strip():
+        raise wrong(f"{which}的 {field} 要是文字，寫它的{meaning}。")
+    return text
+
+
 def wrong(message: str) -> AiError:
     return AiError("wrong_tools", message)
 
 
 # --- 執行
+
+
+class PageRuns:
+    """請網頁執行它自己的功能，再等結果。tell(...)：給網頁。網頁的結果可能是任何內容，所以每一個都要檢查。"""
+
+    def __init__(self, tell: Callable[..., Awaitable[None]]):
+        self._tell = tell
+        self._count = 0
+        self._waiting: dict[str, asyncio.Future[dict]] = {}   # 還沒有結果的
+
+    async def run(self, function: my_tools.PageFunction, values: dict) -> dict:
+        """回答和 my_tools.use_my_tool 一樣。時間到了只是不再等，網頁裡的函式停不下來。"""
+        self._count += 1
+        run_id = f"run_{self._count}"
+        result = self._waiting[run_id] = asyncio.get_running_loop().create_future()
+        try:
+            await self._tell(type="run_tool", id=run_id, name=function.tool_name, values=values)
+            await asyncio.wait([result], timeout=PAGE_SECONDS)
+        finally:
+            del self._waiting[run_id]
+        which = f"網頁的功能「{function.names}」"
+        if not result.done():
+            return my_tools.refuse("timed_out", f"{which}超過 {PAGE_SECONDS} 秒還沒做完，所以不再等它。"
+                                                "它可能還在執行，也可能已經做了一部分。", function)
+        given = result.result()
+        text, reason = given.get("result"), given.get("message")
+        if given.get("ok") is True and (text is None or isinstance(text, str)):
+            return {"ok": True, "result": None if text is None else clean(text)}
+        if given.get("ok") is not False or not isinstance(reason, str):
+            reason = "網頁送來的結果格式不對。"
+        return my_tools.refuse("tool_failed", f"{which}執行時出錯：{clean(reason)}\n它可能已經做了一部分。", function)
+
+    def take(self, message: dict) -> None:
+        """網頁送來的一個結果。沒有要求過的、第二次的和太晚的都不算。"""
+        run_id = message.get("id")
+        result = self._waiting.get(run_id) if isinstance(run_id, str) else None
+        if result is not None and not result.done():
+            result.set_result(message)
 
 
 @dataclass(frozen=True)
@@ -137,6 +261,11 @@ class ToolCalls:
         self._unfinished: list[Call] = []   # 在做或在等，AI 還沒有結果
         self._seen: set[str] = set()     # 執行過，或在等的 call_id
         self._next = NextAnswer(send)
+        self._ended = False
+
+    def end(self) -> None:
+        """網頁掛斷或離開了，所以不再開始新的。run() 之後會被取消，但是可能先多做一步。"""
+        self._ended = True
 
     def take(self, event: dict) -> None:
         """中途就來的呼叫不算，因為這次回答還可能被取消。"""
@@ -185,6 +314,8 @@ class ToolCalls:
         if tool is None:   # 專案裡有這個工具時也一樣，所以說明不提專案
             return f"這通電話沒有「{name[:64]}」這個工具，所以沒有執行。請不要再用這個名字。"
         await self._tell(type="tool", name=name, title=tool.title, state="started")
+        if self._ended:
+            await asyncio.Event().wait()   # 等到被取消
         if values is None:
             answer = my_tools.refuse("invalid_request", f"AI 給「{tool.title}」填的值讀不懂，所以沒有執行。")
         else:
