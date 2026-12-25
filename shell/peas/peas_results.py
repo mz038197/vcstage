@@ -14,15 +14,15 @@ import re
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import peas_images
 import peas_protocol as protocol
+from peas_images import FOLDER
 
 DRAWS = "generate_image"
 DOWNLOADS = "/generated-images/"   # the path of each download address of vans-mcp
-FOLDER = ("stage", "images")
 MOST_BYTES = 30 * 1024 * 1024   # an image of a model has some MB
 SECONDS = 60          # for one image
 SILENT_SECONDS = 15   # without one byte
@@ -120,29 +120,13 @@ def download(url: str, vans_mcp: str) -> bytes:
 
 
 def save(data: bytes, project: Path) -> Path:
-    """A new file. Its name has nothing from outside, and it never takes the place of another file."""
+    """A new file in the project (peas_images.py), or NoImage."""
     kind = kind_of(data)
     if kind is None:
         raise NoImage("下載到的不是圖片")
-    folder = project.joinpath(*FOLDER)
-    if not folder.resolve().is_relative_to(project.resolve()):   # before mkdir: a link in the project can lead anywhere
+    if not project.joinpath(*FOLDER).resolve().is_relative_to(project.resolve()):   # first: a link in the project can lead anywhere
         raise NoImage(f"{'/'.join(FOLDER)}/ 指到專案外面")
-    folder.mkdir(parents=True, exist_ok=True)
-    name, number = f"image-{datetime.now():%Y%m%d-%H%M%S}", 1
-    while True:
-        path = folder / f"{name}{f'-{number}' if number > 1 else ''}.{kind}"
-        try:
-            file = path.open("xb")
-        except FileExistsError:
-            number += 1
-            continue
-        try:
-            with file:
-                file.write(data)
-        except OSError:   # a full disk, for example: no half image stays
-            path.unlink(missing_ok=True)
-            raise
-        return path
+    return peas_images.save(data, kind, project)
 
 
 def kind_of(data: bytes) -> str | None:

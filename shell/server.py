@@ -46,6 +46,7 @@ from .mitac import (AUTH_KINDS, AuthError, ForbiddenError, MitacClient, MitacErr
 from .my_tool_calls import MyToolCalls
 from .page_agents import Found, PageAgents
 from .page_question import PAGE_PREFIX, PageLeft, PageQuestionError, WaitingPage
+from .peas import peas_images
 from .project_agents import ProjectAgents
 from .stage_version import QuestionHold, StageVersion
 from .this_computer import ThisComputerOnly
@@ -394,6 +395,7 @@ def uses_agent_builder() -> bool:
 # During a 網頁提問 the new number waits (stage_version.py).
 STAGE_VERSION = StageVersion()
 STAGE_LAST: dict = {}
+STAGE_SEEN: set[str] = set()   # each file that was in a snapshot before
 STAGE_LOCK = threading.Lock()
 
 
@@ -414,14 +416,23 @@ def stage_snapshot() -> dict:
     return snap
 
 
+def has_only_new_images(before: dict, now: dict) -> bool:
+    """Is each difference a new image of an agent? One that was here before and comes back is a change."""
+    return before.items() <= now.items() and all(
+        path not in STAGE_SEEN and peas_images.is_saved(AGENTS_FILE.parent, Path(path), now[path]) for path in now.keys() - before.keys())
+
+
 def check_stage() -> int:
-    """Compare stage/ with the last snapshot. Bump the version when anything changed. Return the published one."""
+    """Compare stage/ with the last snapshot. Bump the version when anything changed, but not for a new image that an agent
+    saved: no page needs it yet, and a page that loads again loses what the student typed. Return the published version."""
     global STAGE_LAST
     with STAGE_LOCK:
         now = stage_snapshot()
         if now != STAGE_LAST:
+            if not has_only_new_images(STAGE_LAST, now):
+                STAGE_VERSION.files_changed()
+            STAGE_SEEN.update(STAGE_LAST, now)
             STAGE_LAST = now
-            STAGE_VERSION.files_changed()
         return STAGE_VERSION.published()
 
 

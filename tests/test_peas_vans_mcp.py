@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timedelta
 
 import pytest
+from clients import this_computer
 from fake_router import KEY, router  # noqa: F401 (a fixture)
 from fake_router_oauth import LINKED_KEY
 from fake_vans_mcp import PNG, FakeVansMcp
@@ -258,6 +259,60 @@ def test_an_image_never_takes_the_place_of_a_file(peas, draws):  # noqa: F811
     peas.say("兩張")
     found = [one.read_bytes() for one in images(peas)]
     assert (found.count(b"mine"), len(found)) == (120, 122) and {PNG + b"1", PNG + b"2"} < set(found)
+
+
+@pytest.fixture
+def version(peas, monkeypatch):  # noqa: F811
+    """The version of the stage. A new one makes each open page load again."""
+    stage = peas.root / "stage"
+    stage.mkdir()
+    (stage / "index.html").write_text("<p>舞台</p>", encoding="utf-8")
+    monkeypatch.setattr(server, "STAGE", stage)
+
+    def now():
+        return this_computer().post("/api/stage/check").json()["version"]
+    now()
+    return now
+
+
+def test_an_image_of_the_agent_does_not_load_the_stage_again(peas, draws, version):  # noqa: F811
+    draws.answers["generate_image"] = [draws.image(PNG + b"1", "one"), draws.image(PNG + b"2", "two")]
+    before = version()
+    peas.say("兩張")
+    assert len(images(peas)) == 3 and version() == before   # with index.html
+
+
+def test_a_change_at_the_same_time_as_an_image_loads_the_stage_again(peas, draws, version):  # noqa: F811
+    draws.answers["generate_image"] = draws.image()
+    before = version()
+    peas.say("畫")
+    (peas.root / "stage" / "index.html").write_text("<p>新的舞台</p>", encoding="utf-8")
+    assert version() == before + 1 == version()
+
+
+@pytest.mark.parametrize("seen", [True, False], ids=["after a look", "before the first look"])
+def test_a_later_change_of_the_image_loads_the_stage_again(peas, draws, version, seen):  # noqa: F811
+    draws.answers["generate_image"] = draws.image()
+    before = version()
+    peas.say("畫")
+    if seen:
+        assert version() == before
+    next(one for one in images(peas) if one.suffix == ".png").write_bytes(PNG + b"other")
+    assert version() == before + 1
+
+
+def test_an_image_that_somebody_puts_there_loads_the_stage_again(peas, draws, version):  # noqa: F811
+    draws.answers["generate_image"] = draws.image()
+    before = version()
+    peas.say("畫")
+    assert version() == before
+    image = next(one for one in images(peas) if one.suffix == ".png")
+    image.with_name("mine.png").write_bytes(PNG)
+    assert version() == before + 1
+    away = image.replace(peas.root / image.name)
+    assert version() == before + 2
+    away.replace(image)   # the same file comes back, as after 復原. A page that shows it must load it
+    assert version() == before + 3
 
 
 LARGE = {"most_bytes": 1000}
