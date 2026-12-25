@@ -244,12 +244,24 @@ def test_no_key_is_in_an_answer_a_log_or_an_error(student, router, capfd, caplog
     caplog.set_level("DEBUG")
     student.links()
     router.picked = True
-    texts = [use(router, name).text for name in FIRST]
-    for router.list_answer in ((401, {"error": f"wrong {LINKED_KEY}"}), (200, {"data": LINKED_KEY})):
-        texts += [use(router, name).text for name in FIRST]
-        student.links()
+    texts = []
+
+    def use_all(expected):
+        for name in FIRST:
+            response = use(router, name)
+            texts.append(response.text)
+            assert (response.json()["code"] if response.status_code != 200 else "ok") == expected
+
+    # The lists that do not work come first: after a good one, VCStage knows the model and does not ask again.
+    both = f"{LINKED_KEY} {KEY}"
+    for router.list_answer, code in [((200, {"data": both}), "failed"), ((500, {"error": both}), "failed"),
+                                     ((401, {"error": both}), "key_rejected")]:
+        use_all(code)
+    student.links()
+    router.list_answer = None
+    use_all("ok")
     router.oauth.usable = False
     router.dead_keys = {KEY}
-    texts += [use(router, name).text for name in FIRST]
+    use_all("key_rejected")
     said = "".join([*texts, *capfd.readouterr(), caplog.text])
     assert LINKED_KEY not in said and KEY not in said
