@@ -3,7 +3,9 @@
 As in test_ai_captions.py, the test is the page and the router is a local fake. The clock is a fake one: no test waits for a limit.
 """
 
+import random
 import re
+import string
 import threading
 import time
 
@@ -110,10 +112,13 @@ def test_the_limit_holds_when_the_router_takes_no_sound(router, page, time_passe
 
 
 def test_the_limit_holds_when_the_page_takes_no_words(router, page, time_passes):  # noqa: F811
-    one = page().starts()
+    one = page()
+    one.send(type="start", languages=["en"])   # no change to 台灣繁體: with this much text it takes seconds, and the clock waits
+    assert one.gets() == {"type": "started"}
     there = router.realtime.connection()
+    text = "".join(random.Random(1).choices(string.ascii_letters, k=50_000))   # the connection cannot make it much smaller
     for number in range(40):   # VCStage sends all words each time: more than the buffers of the connection hold
-        there.words(f"item_{number}", "a" * 50_000)
+        there.words(f"item_{number}", text)
     assert not there.closed.wait(1)
     time_passes(15 * MINUTE)
     assert there.closed.wait(5)
