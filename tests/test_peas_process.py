@@ -5,14 +5,16 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
+from clients import this_computer
 from fake_router import router  # noqa: F401 (a fixture)
 from peas_project import STAND_IN, is_running, peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_source import words
 
-from shell import peas_install, peas_process, server
+from shell import page_question, peas_install, peas_process, server
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -140,6 +142,110 @@ def test_a_tool_that_runs_long_after_a_stop_does_not_count_as_that(peas, monkeyp
     assert len(peas.running()) == 1 and len(peas.starts()) == 1
     peas.put("tool-done")
     assert words(after.end()) == "你說：再來" and len(peas.programs()) == 1
+
+
+# A stopped reply that does not end, and the other replies of the same program: one row of the table for each test
+
+
+@pytest.fixture
+def stuck(peas, monkeypatch):
+    """The chat with the captain: the student stopped its reply, and that one never ends. begin(the other reply) comes first."""
+    monkeypatch.setattr(peas_process, "STOP_SECONDS", 0.5)
+    tool = [["tool", "c1", "start", "run"], ["work", "done"], ["tool", "c1", "end", "run", "ok"], ["text", "做完了"]]
+    peas.script(卡住=[["work", "never"]], 慢=[["work", "done"], ["text", "慢慢來"]], 工具=tool, 也卡住=[["work", "never"]],
+                晚=[["work", "late"]])
+
+    def begin(other, stopped="卡住"):
+        talk = peas.begins(stopped)
+        peas.got(stopped)
+        peas.turns_to("cook", "廚師")
+        beside = peas.begins(other, test=True)
+        peas.got(other)
+        talk.stop()
+        assert talk.end() == []
+        peas.turns_to("captain", "船長")
+        assert peas.open(stopped).status_code == 200   # the student goes on with this chat
+        return beside
+    return begin
+
+
+@pytest.mark.parametrize("other, answer", [("慢", "慢慢來"), ("工具", "做完了")])
+def test_a_reply_that_does_not_stop_never_ends_another_one(peas, stuck, other, answer):
+    beside = stuck(other)
+    [old] = peas.running()
+    after = peas.begins("再來")   # in the chat of the stopped reply
+    after._thread.join(2)
+    assert old in peas.running() and not after.events and len(peas.starts()) == 2   # two replies never write one chat
+    peas.put("done")
+    assert words(beside.end()) == answer and beside.events[-1] == {"done": True}
+    assert words(after.end()) == "你說：再來" and not is_running(old)
+
+
+def test_the_other_chats_go_on_at_once_in_a_new_program(peas, stuck):
+    beside = stuck("慢")
+    time.sleep(1.5)   # the time of the stopped reply is up
+    peas.turns_to("cook", "廚師")
+    assert words(peas.say("你好")) == "你說：你好"
+    assert len(peas.running()) == 2   # so the old one gets no new reply, and it can end
+    peas.put("done")
+    assert words(beside.end()) == "慢慢來"
+    until(lambda: len(peas.running()) == 1)
+
+
+def test_a_stopped_reply_that_ends_late_frees_its_chat_at_once(peas, stuck):
+    beside = stuck("慢", stopped="晚")
+    time.sleep(1.5)
+    peas.put("late")
+    assert words(peas.say("再來")) == "你說：再來" and not beside.events
+    peas.put("done")
+    assert words(beside.end()) == "慢慢來"
+
+
+def page_over_its_time(monkeypatch, question):
+    """A page asks the cook, and its time limit stops the reply. (停止 is only for the chat on the right.)"""
+    monkeypatch.setattr(page_question, "TIME_LIMIT", 0.5)
+    answer = this_computer().post("/api/agent/ask", json={"question": question, "agent": "廚師"})
+    assert answer.json()["code"] == "time_limit"
+
+
+def test_two_stopped_replies_that_do_not_end_hold_nobody(peas, stuck, monkeypatch):
+    talk = peas.begins("卡住")
+    peas.got("卡住")
+    page_over_its_time(monkeypatch, "也卡住")
+    talk.stop()
+    assert talk.end() == []
+    assert words(peas.say("再來")) == "你說：再來" and len(peas.running()) == 1
+
+
+def test_the_tool_of_another_stopped_reply_finishes_too(peas, stuck, monkeypatch):
+    talk = peas.begins("卡住")
+    peas.got("卡住")
+    page_over_its_time(monkeypatch, "工具")
+    talk.stop()
+    assert talk.end() == []
+    time.sleep(1.5)
+    [old] = peas.running()   # the tool still runs
+    peas.put("done")
+    assert words(peas.say("再來")) == "你說：再來" and not is_running(old)
+
+
+def test_a_page_over_its_time_does_not_end_the_chat(peas, stuck, monkeypatch):
+    talk = peas.begins("慢")
+    peas.got("慢")
+    page_over_its_time(monkeypatch, "卡住")
+    time.sleep(1.5)
+    peas.put("done")
+    assert words(talk.end()) == "慢慢來"
+
+
+def test_vcstage_closes_the_old_program_too(peas, stuck):
+    stuck("慢")
+    time.sleep(1.5)
+    peas.turns_to("cook", "廚師")
+    peas.say("你好")
+    assert len(peas.running()) == 2
+    server.close_peas()
+    until(lambda: not peas.running())
 
 
 def test_new_packages_get_a_new_program(peas, monkeypatch):

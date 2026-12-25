@@ -80,6 +80,7 @@ class RealPeas:
         self._chats: dict[str, Chat] = {}
         self._locks: dict[Path, IO] = {}   # the locks of the chat files that a reply of this VCStage can write
         self._program: PeasProcess | None = None
+        self._old: list[PeasProcess] = []   # retired. A reply can still run in them
         self._closed = False
 
     # --- peas_chat.PeasClient
@@ -161,8 +162,8 @@ class RealPeas:
     def close(self) -> None:
         """VCStage closes: no program stays."""
         with self._lock:
-            self._closed, program = True, self._program
-        if program:
+            self._closed, programs = True, [*self._old, *([self._program] if self._program else [])]
+        for program in programs:
             program.stop()
 
     # ---
@@ -177,7 +178,8 @@ class RealPeas:
         return self._chats.setdefault(session_id, Chat(session_id, (place, file), path))
 
     def program(self, root: Path) -> PeasProcess:
-        """The program that runs, or a new one. After an update of the packages it is another one."""
+        """The program that runs, or a new one. After an update of the packages it is another one, and also after a stopped
+        reply that did not end."""
         python, why = peas_install.python(root)
         if python is None:
             raise MitacError(why)
@@ -186,7 +188,7 @@ class RealPeas:
             old = self._program
             if self._closed:
                 raise MitacError(WHY_GONE[CLOSED])
-            if old and old.works and old.command == command:
+            if old and old.works and not old.is_retired and old.command == command:
                 return old
             env = {name: value for name, value in my_tools.environment(root).items() if not name.upper().startswith(NOT_FOR_PEAS)}
             try:
@@ -194,6 +196,7 @@ class RealPeas:
             except OSError as error:
                 raise MitacError(WHY_GONE[NOT_STARTED].format(code=f"（{type(error).__name__}）")) from error
             new = self._program
+            self._old = [one for one in [*self._old, old] if one and one.works]
         if old:
             old.retire()
         return new

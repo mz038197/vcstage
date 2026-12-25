@@ -55,6 +55,11 @@ class PeasProcess:
     def works(self) -> bool:
         return self._why is None
 
+    @property
+    def is_retired(self) -> bool:
+        """It takes no new reply, because another program should take its place."""
+        return self._retired
+
     def reply(self, start: dict, hear: Hear) -> None:
         """start: the fields of "start". hear runs on another thread, or here when the program ended already."""
         line = protocol.encode("start", **start)
@@ -67,7 +72,8 @@ class PeasProcess:
             hear(_gone(gone))
 
     def stop_reply(self, id: str) -> None:
-        """停止. The program says when the reply ended. When it does not, the whole program stops."""
+        """停止. The program says when the reply ended. When it does not, the whole program stops, but only after the other
+        replies in it: until then it is retired, so that the new ones do not hold it."""
         with self._lock:
             reply = self._replies.get(id)
             if reply is None or reply.stopped:
@@ -160,9 +166,12 @@ class PeasProcess:
                     reply.tools.discard(message["call"])
                     reply.quiet_since = time.monotonic()
             idle = self._retired and not self._replies
+            hangs = self._only_hangs()
         reply.hear(message)
         if idle:
             self.stop()
+        elif hangs:
+            self.stop(HANGS)
 
     # --- the time limits
 
@@ -175,12 +184,22 @@ class PeasProcess:
             reply = self._replies.get(id)
             if reply is None or self._why is not None:
                 return
-            # A tool that runs finishes, and the start has its own time limit
-            rest = STOP_SECONDS if reply.tools or self._early is not None else reply.quiet_since + STOP_SECONDS - time.monotonic()
-        if rest > 0:
-            _later(rest, lambda: self._check_stop(id))
-        else:
+            rest = self._rest(reply)
+            if rest <= 0:
+                self._retired = True   # the other replies go on, and no new one comes
+            hangs = self._only_hangs()
+        if hangs:
             self.stop(HANGS)
+        else:
+            _later(rest if rest > 0 else STOP_SECONDS, lambda: self._check_stop(id))
+
+    def _rest(self, reply: _Reply) -> float:
+        """How many seconds a stopped reply still has. A tool that runs finishes, and the start has its own time limit."""
+        return STOP_SECONDS if reply.tools or self._early is not None else reply.quiet_since + STOP_SECONDS - time.monotonic()
+
+    def _only_hangs(self) -> bool:
+        """Each reply that is left was stopped, and its time is up."""
+        return bool(self._replies) and all(reply.stopped and self._rest(reply) <= 0 for reply in self._replies.values())
 
 
 def _gone(why: tuple[str, str | int | None]) -> dict:
