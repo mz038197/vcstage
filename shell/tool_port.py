@@ -23,6 +23,7 @@ from starlette.routing import Route
 from . import my_tools, my_tools_mcp
 from .local_port import LocalPort
 from .my_tool_calls import MyToolCalls
+from .peas_tools import FROM_PEAS
 from .this_computer import host_names_this_computer
 
 
@@ -127,7 +128,7 @@ def take_lock(path: Path) -> IO:
 
 class Guard:
     """ASGI middleware: each request must come from a program on this computer that knows the code.
-    It calls on_allowed for each such request."""
+    It calls on_allowed for each such request that is not of a PEAS agent."""
 
     def __init__(self, app, code: str, on_allowed: Callable[[], None]):
         self._app, self._on_allowed = app, on_allowed
@@ -135,7 +136,7 @@ class Guard:
 
     async def __call__(self, scope, receive, send) -> None:
         refused = None if scope["type"] == "lifespan" else self._refuse(Headers(scope=scope))
-        if refused is None and scope["type"] != "lifespan":
+        if refused is None and scope["type"] != "lifespan" and FROM_PEAS not in Headers(scope=scope):
             self._on_allowed()
         await (refused or self._app)(scope, receive, send)
 

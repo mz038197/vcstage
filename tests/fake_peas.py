@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "shell" / "peas"))
@@ -48,6 +49,24 @@ def child(_reply):
     note("children.jsonl", int(process.stdout.readline()))
 
 
+def use_tool(reply, server, tool, args):
+    """Call a tool of an MCP server that came with the start, as the MCP client of PEAS does, and say the answer."""
+    given = reply.start["mcp_servers"].get(server)
+    if given is None or tool not in given["tools"]:
+        return reply.text(f"沒有 {tool}")
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
+    request = urllib.request.Request(given["url"], json.dumps(call).encode(), {
+        **given["headers"], "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+    reply.tool("1", "start", tool, tool_name=args.get("tool_name"))
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as answer:
+            said = json.loads(answer.read())["result"]["content"][0]["text"]
+    except OSError as error:
+        said = f"error {getattr(error, 'code', '')}"
+    reply.tool("1", "end", tool, "ok", tool_name=args.get("tool_name"))
+    reply.text(said)
+
+
 STEPS = {   # a true value: the reply was stopped
     "text": lambda reply, text: reply.text(text),
     "thinking": lambda reply: reply.thinking(),
@@ -60,11 +79,14 @@ STEPS = {   # a true value: the reply was stopped
     "print": lambda reply: (print("words of a package", flush=True), os.system("echo words of a command")) and None,
     "bad": lambda reply: reply._say.__self__._answers.write(b"no JSON\n") and None,
     "child": child,
+    "use": use_tool,
+    "no_server": lambda reply, server, why: reply.no_server(server, why),
 }
 
 
 def answer(start, reply):
     note("starts.jsonl", start)
+    reply.start = start
     chat = Path(start["chat_file"])
     script = json.loads((CONTROL / "script.json").read_text(encoding="utf-8")) if (CONTROL / "script.json").exists() else {}
     reason = protocol.DONE

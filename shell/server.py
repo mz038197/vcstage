@@ -84,6 +84,8 @@ class State:
     stopped_reply: str | None = None   # a 停止 that came before its reply stream started
     tools_page: my_tools_page.PagePort | None = None   # the 我的工具 page (docs/adr/0009)
     tools_page_problem: str = "「我的工具」的畫面沒有啟動。"   # what the menu shows when there is no tools_page
+    tool_port: object | None = None   # the open tool port of 我的工具 (tool_port.ToolPort), or None
+    tool_port_problem: str = ""   # why there is none
     peas: object | None = None   # the client of PEAS (chat_source.ChatClient). It keeps its chats after a change of the source
     peas_packages: peas_install.PeasInstall = peas_install.PeasInstall()   # the packages of PEAS (docs/adr/0014)
     agents: ProjectAgents | None = None   # 建立, 修改 and so on (docs/adr/0010)
@@ -332,17 +334,21 @@ def chat_source() -> ChatSource:
         return AGENT_BUILDER
     if not MOCK:
         why = peas_chat.CLOSED if PEAS_CLOSED else peas_install.python(root)[1]
-        return peas_chat.PeasChat(root, None if why else peas(peas_client.RealPeas), closed=why or "", needs_link=True)
+        return peas_chat.PeasChat(root, None if why else peas(make_real_peas), closed=why or "", needs_link=True)
     from . import mock_peas   # 模擬模式
     return peas_chat.PeasChat(root, peas(mock_peas.MockPeas), mock_peas.PRACTICE)
 
 
 def peas(make):
-    """The one client of PEAS. It has the chats and the running program. make: its class, for the first call."""
+    """The one client of PEAS. It has the chats and the running program. make: its class or a function that makes it, for the first call."""
     with PEAS_LOCK:
         if STATE.peas is None:
             STATE.peas = make(lambda: AGENTS_FILE.parent)
         return STATE.peas
+
+
+def make_real_peas(root) -> peas_client.RealPeas:
+    return peas_client.RealPeas(root, lambda: (STATE.tool_port, STATE.tool_port_problem))
 
 
 def close_peas() -> None:
@@ -1650,10 +1656,11 @@ def start_tool_port() -> tuple:
     (None, reason); the stage opens anyway."""
     try:
         from . import tool_port   # here, so that a missing package does not stop the stage
-        return tool_port.start(ROOT, MY_TOOL_CALLS), ""
+        STATE.tool_port, STATE.tool_port_problem = tool_port.start(ROOT, MY_TOOL_CALLS), ""
     except Exception as error:
         print(f"\n  「我的工具」沒有啟動：{error}\n  舞台和對話照常能用。")
-        return None, str(error)
+        STATE.tool_port, STATE.tool_port_problem = None, str(error) or type(error).__name__
+    return STATE.tool_port, STATE.tool_port_problem
 
 
 def why_no_connection_test() -> str | None:

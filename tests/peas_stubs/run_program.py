@@ -48,7 +48,8 @@ class StopSignal:
 
 class ToolEvent:
     def __init__(self, id, phase, status=None):
-        self.id, self.phase, self.name, self.status = id, phase, "list_my_tools", status
+        self.id, self.phase, self.name, self.status = id, phase, "use_my_tool", status
+        self.args = {"tool_name": "order_snack", "values": {}}
 
 
 class Agent:
@@ -58,7 +59,9 @@ class Agent:
     def create(cls, **given):
         with (CONTROL / "made.jsonl").open("a", encoding="utf-8") as file:
             file.write(json.dumps(given) + "\n")
-        return cls()
+        made, failed = cls(), CONTROL / "mcp_failed.json"
+        made.mcp_failed = json.loads(failed.read_text(encoding="utf-8")) if failed.exists() else {}
+        return made
 
     def chat(self, text, *, on_token, on_reasoning, on_tool_event, stop):
         print("a package prints the answer")

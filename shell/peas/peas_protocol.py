@@ -7,7 +7,7 @@ One JSON object is one line, and b"\\n" ends it. "kind" says what it is. A field
 
     to the program    start {...}, stop {id}
     to VCStage        first ready {protocol} or cannot_start {error_type}, then for each start:
-                      text, thinking and tool in any number, and one end {reason} or error {category, status, code, error_type}
+                      no_server, text, thinking and tool in any number, and one end {reason} or error {category, status, code, error_type}
 
 id names one reply. Several replies can run at the same time. An error never has the words of an exception, because these can
 have anything in them: VCStage makes the text for the student from the category, the status and the code.
@@ -18,23 +18,28 @@ from __future__ import annotations
 import json
 import re
 
-VERSION = 1   # change it with each change that the other side must know. An update of VCStage can bring a new program
+VERSION = 2   # change it with each change that the other side must know. An update of VCStage can bring a new program
 NONE = type(None)
 FIELDS = {
     # chat_file: the program keeps the chat there. workspace: a folder that only PEAS uses. project: the folder of the student
     "start": {"id": str, "chat_file": str, "workspace": str, "project": str, "instructions": str, "message": str,
-              "max_tool_rounds": int, "model": dict},   # model: {url, name, key}
+              "max_tool_rounds": int, "model": dict,   # model: {url, name, key}
+              "mcp_servers": dict},   # name: {url, headers, tools}. tools: the only ones that the agent gets
     "stop": {"id": str},
     "ready": {"protocol": int},
     "cannot_start": {"error_type": str},
     "text": {"id": str, "text": str},
     "thinking": {"id": str},
     # call: the same for the start and the end of one use of a tool. status: how it ended
-    "tool": {"id": str, "call": str, "phase": str, "tool": str, "status": (str, NONE)},
+    # tool_name: which 我的工具, when tool is use_my_tool
+    "tool": {"id": str, "call": str, "phase": str, "tool": str, "status": (str, NONE), "tool_name": (str, NONE)},
+    # An MCP server of the start that the agent cannot use. The reply goes on. why: a text of peas-agent-mcp, never of a server
+    "no_server": {"id": str, "server": str, "why": str},
     "end": {"id": str, "reason": str},
     "error": {"id": str, "category": str, "status": (int, NONE), "code": (str, NONE), "error_type": str},
 }
 MODEL = {"url": str, "name": str, "key": str}
+MCP_SERVER = {"url": str, "headers": dict, "tools": list}
 DONE, STOPPED, ROUND_LIMIT = "done", "stopped", "round_limit"   # reason
 # category. REFUSED: the router answered with an error, and status and code say which one
 REFUSED, NETWORK, TIMEOUT, TOO_LONG, NOT_SAVED, FAILED = "refused", "network", "timeout", "too_long", "not_saved", "failed"
@@ -73,6 +78,10 @@ def _check(message: dict) -> None:
     _check_fields(kind, message, FIELDS[kind])
     if kind == "start":
         _check_fields("model", message["model"], MODEL)
+        for server in message["mcp_servers"].values():
+            if not isinstance(server, dict):
+                raise ValueError("mcp_servers")
+            _check_fields("mcp_servers", server, MCP_SERVER)
     for (of_kind, name), choices in CHOICES.items():
         if of_kind == kind and message[name] not in choices:
             raise ValueError(f"{kind}: {name}")

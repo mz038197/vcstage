@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 
-from . import agent_files, ai, my_tools, peas_install, platform_errors, router_link, router_models
+from . import agent_files, ai, my_tools, peas_install, peas_tools, platform_errors, router_link, router_models
 from .mitac import (AuthError, MitacError, NetworkError, NotFoundError, ReplyStream, delta_item, message_parts, session_list,
                     thinking_item, tool_item)
 from .peas import peas_protocol as protocol
@@ -71,9 +71,9 @@ class Chat:
 
 
 class RealPeas:
-    def __init__(self, root: Callable[[], Path]):
-        """root: the project folder. It is asked again for each message."""
-        self._root = root
+    def __init__(self, root: Callable[[], Path], my_tools_port: peas_tools.MyToolsPort = lambda: (None, "")):
+        """root: the project folder. my_tools_port: the open tool port. Both are asked again for each message."""
+        self._root, self.my_tools_port = root, my_tools_port
         self._lock = threading.Lock()   # for the chats and for the program
         self._chats: dict[str, Chat] = {}
         self._program: PeasProcess | None = None
@@ -232,22 +232,28 @@ class Run:
 
     def _start(self) -> dict:
         python = Path(self._program.command[0])
+        given = peas_tools.servers(self._root, self._chat.ids[1], self._client.my_tools_port)
+        for notice in given.notices:
+            self._items.put(notice_item(notice))
         return {"id": self._id, "chat_file": str(self._chat.file), "project": str(self._root),
                 "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
                 "instructions": self._instructions, "message": self._sent_text, "max_tool_rounds": MAX_TOOL_ROUNDS,
-                "model": {"url": ai.ROUTER, "name": router_models.AUTO, "key": self._key}}
+                "model": {"url": ai.ROUTER, "name": router_models.AUTO, "key": self._key},
+                "mcp_servers": given.servers}
 
     # --- from the program, on its thread
 
     def hear(self, message: dict) -> None:
         kind = message["kind"]
-        if kind == "text":
+        if kind == "no_server":
+            self._items.put(notice_item(peas_tools.no_server(message["server"], message["why"])))
+        elif kind == "text":
             self._say(message["text"])
         elif kind == "thinking":
             self._show(thinking_item())
         elif kind == "tool":
             self._used_tool = True
-            self._show(tool_item(message["tool"]) if message["phase"] == "start" else thinking_item())
+            self._show(tool_item(message["tool"], message["tool_name"]) if message["phase"] == "start" else thinking_item())
         elif kind == "end":
             self._end(message["reason"])
         else:
@@ -300,6 +306,11 @@ class Run:
 def chats_folder(root: Path, file: str) -> Path:
     """The chats of one agent. file: the name of its Agent 設定."""
     return peas_install.folder(root) / "chats" / file
+
+
+def notice_item(text: str) -> dict:
+    """The student must know it, and the reply goes on. It is only on the screen: neither the chat nor the agent keeps it."""
+    return {"notice": text}
 
 
 def linked(root: Path) -> str:

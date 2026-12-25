@@ -8,8 +8,9 @@ from fake_router import KEY, router  # noqa: F401 (a fixture)
 from fake_router_oauth import LINKED_KEY
 from peas_project import peas  # noqa: F401 (a fixture)
 from test_agent_source import CAPTAIN, words
+from test_peas_my_tools import SNACK
 
-from shell import peas_client
+from shell import peas_client, server
 
 
 @pytest.fixture
@@ -56,3 +57,19 @@ def test_each_error_of_the_packages_gets_its_text(program, message, said, kind):
     error = program.error(message)
     assert said in error["error"] and error["code"] == kind
     assert "nobody may see" not in str(error)
+
+
+def test_the_agent_gets_the_mcp_servers_and_says_which_one_is_missing(program, monkeypatch):
+    class Port:
+        number, code = 5, "a-code-of-a-test"
+    monkeypatch.setattr(server.STATE, "tool_port", Port)
+    (program.root / "tools").mkdir()
+    (program.root / "tools" / "order_snack.py").write_text(SNACK, encoding="utf-8")
+    program.put("mcp_failed.json", '{"my-tools": "連不上（ConnectError）"}')
+    events = program.say("1")
+    [made] = program._notes("made.jsonl")
+    given = made["mcp_servers"]["my-tools"]
+    assert given["url"] == "http://127.0.0.1:5/mcp" and given["headers"]["X-VCStage-Code"] == Port.code
+    assert given["tools"] == ["list_my_tools", "use_my_tool"]
+    assert "連不上（ConnectError）" in events[0]["notice"] and words(events) == "答案"
+    assert {"activity": "tool", "tool": "use_my_tool", "text": "正在使用：登記點心"} in events
