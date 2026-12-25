@@ -63,7 +63,17 @@ class Agent:
         made, failed = cls(), CONTROL / "mcp_failed.json"
         made.tool_check = given.get("tool_check")
         made.mcp_failed = json.loads(failed.read_text(encoding="utf-8")) if failed.exists() else {}
+        made.file = given["session_file"] and Path(given["session_file"])
         return made
+
+    def keep(self, *rows):
+        if self.file is None:
+            return
+        self.file.parent.mkdir(parents=True, exist_ok=True)
+        with self.file.open("a", encoding="utf-8") as file:
+            if not file.tell():
+                file.write(json.dumps({"_type": "metadata"}) + "\n")
+            file.writelines(json.dumps({"role": role, "content": text}) + "\n" for role, text in rows)
 
     def chat(self, text, *, on_token, on_reasoning, on_tool_event, stop):
         print("a package prints the answer")
@@ -73,6 +83,7 @@ class Agent:
         if text == "stop":
             on_token("開頭")
             self.end_reason = "stopped" if stop.wait(60) else "done"
+            self.keep(("user", text))
             return
         if text.startswith("{"):
             asked = json.loads(text)
@@ -84,6 +95,7 @@ class Agent:
             on_tool_event(ToolEvent(str(number), "start"))
             on_tool_event(ToolEvent(str(number), "end", "ok"))
         on_token("答案")
+        self.keep(("user", text), ("assistant", "答案"))
         self.end_reason = "round_limit" if rounds > 10 else "done"
 
 

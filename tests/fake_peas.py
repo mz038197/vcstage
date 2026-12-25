@@ -84,21 +84,47 @@ STEPS = {   # a true value: the reply was stopped
 }
 
 
+def keep(chat, rows):
+    """The chat file of peas-agent-core 9f7e741 (save_session_jsonl): each time the whole file, first the metadata, then all messages."""
+    before = chat.read_text(encoding="utf-8").splitlines()[1:] if chat.exists() else []
+    lines = [json.dumps({"_type": "metadata", "last_consolidated": 0, "long_term_memory": False}), *before,
+             *(json.dumps(row, ensure_ascii=False) for row in rows)]
+    chat.parent.mkdir(parents=True, exist_ok=True)
+    part = chat.with_name(chat.name + ".tmp")
+    part.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.replace(part, chat)
+
+
+def rows_of(message, steps, reason):
+    """What the agent remembers of a reply: all, but no text that a stop cut off."""
+    rows, text = [{"role": "user", "content": message}], ""
+    for word, *more in steps:
+        if word == "text":
+            text += more[0]
+        elif word == "tool" and more[1] == "start":
+            rows.append({"role": "assistant", "content": text, "tool_calls": [{"name": more[2], "args": {}, "id": more[0]}]})
+            text = ""
+        elif word == "tool":
+            rows.append({"role": "tool", "content": "a result", "tool_call_id": more[0], "name": more[2]})
+    return rows if reason == protocol.STOPPED else [*rows, {"role": "assistant", "content": text}]
+
+
 def answer(start, reply):
     note("starts.jsonl", start)
     reply.start = start
-    chat = Path(start["chat_file"])
     script = json.loads((CONTROL / "script.json").read_text(encoding="utf-8")) if (CONTROL / "script.json").exists() else {}
-    reason = protocol.DONE
+    reason, done = protocol.DONE, []
     for word, *more in script.get(start["message"], [["text", "你說："], ["text", start["message"]]]):
         if word == "end":
             reason = more[0]
         elif STEPS[word](reply, *more) is True or reply.stopped:
             reason = protocol.STOPPED
             break
-    chat.parent.mkdir(parents=True, exist_ok=True)
-    with chat.open("a", encoding="utf-8") as file:   # the real one keeps the chat there too
-        file.write(json.dumps({"role": "user", "content": start["message"]}) + "\n")
+        done.append([word, *more])
+    if start["chat_file"] is not None:
+        keep(Path(start["chat_file"]), rows_of(start["message"], done, reason))
+    if start["message"] == "存好就結束":   # it ends between the save and its last word to VCStage
+        os._exit(7)
     return reason
 
 

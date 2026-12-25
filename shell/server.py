@@ -14,6 +14,7 @@ import os
 import shutil
 import sys
 import threading
+import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
@@ -1411,7 +1412,8 @@ def chat(body: ChatBody, request: Request):
             raise ApiError(409, "你在另一個分頁換人了。請再看一次和誰聊。", "partner_changed")
         after_stop = body.after_stop and not body.test   # no note for the settings test
         if body.test:
-            session_id = call_chat(source, c.create_session, space, app_id, "設定測試")
+            own_id = () if source is AGENT_BUILDER else (PAGE_PREFIX + uuid.uuid4().hex,)   # with it, PEAS keeps nothing
+            session_id = call_chat(source, c.create_session, space, app_id, "設定測試", *own_id)
         else:
             if not STATE.chat_session:
                 after_stop = False   # no note for the first message of a new Session

@@ -76,6 +76,12 @@ class PeasProject(Classroom):
         self.control, self.router = control, router
         self._number = 0
 
+    def restart(self):
+        """The student closes VCStage and opens it again."""
+        server.close_peas()
+        until(lambda: not self.running())
+        server.STATE.chat_session = server.STATE.chat_session_app = None
+
     # --- the student
 
     def link(self, key=LINKED_KEY, seconds=5400):
@@ -102,8 +108,11 @@ class PeasProject(Classroom):
     def session(self, name):
         return next(one["id"] for one in this_computer().get("/api/sessions").json()["sessions"] if one["name"] == name)
 
+    def open(self, name):
+        return this_computer().post("/api/session/open", json={"session_id": self.session(name)})
+
     def history(self, name):
-        answer = this_computer().post("/api/session/open", json={"session_id": self.session(name)})
+        answer = self.open(name)
         return [(one["role"], one["text"]) for one in answer.json()["messages"]]
 
     def delete(self, name):

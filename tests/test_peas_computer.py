@@ -115,6 +115,14 @@ def test_a_tick_that_is_not_true_or_false_gives_no_tools(tools, window):  # noqa
     assert got == [] and "agents/captain.peas.json" in notice["notice"]
 
 
+def test_only_the_chat_gets_them(tools, window):  # noqa: F811
+    """A Session that is not kept is for the test of step 4 or for a 網頁提問, and the text of a page can come from other people."""
+    save(window, files=True, commands=True, agree=True)
+    tools.say("你好", test=True)
+    assert tools.starts()[-1]["chat_file"] is None and tools.starts()[-1]["builtin_tools"] == []
+    assert given(tools) == ([*FILES, "exec"], [])
+
+
 # --- only the student on the screen of this computer
 
 
@@ -306,6 +314,20 @@ def test_files_with_secrets(ask, bad, good):
     if (ask.root / bad).is_file():
         (ask.root / bad).unlink()
     assert ask("write_file", bad) != "可以"   # a new one too
+
+
+def test_the_kept_chats_and_the_linked_key(ask):
+    ask("read_file", "notes.md")
+    [chat, *_more] = [path for path in (ask.root / ".vcstage" / "peas" / "chats").rglob("*") if path.is_file()]
+    copy = ask.root / "stage" / "chats" / chat.name
+    copy.parent.mkdir()
+    copy.write_text("text", encoding="utf-8")
+    for tool in ("read_file", "write_file", "edit_file"):
+        for file in (chat, ask.root / ".vcstage" / "router-link.json"):
+            assert file.exists() and ".vcstage" in ask(tool, file.relative_to(ask.root).as_posix())
+        assert ask(tool, "stage/chats/" + chat.name) == "可以"
+    assert ".vcstage" in ask("list_dir", ".vcstage/peas/chats/captain")
+    assert ask("list_dir", "stage/chats") == "可以"
 
 
 @WINDOWS
