@@ -32,7 +32,8 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_commands, project_agents_list,
+               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_commands, peas_install,
+               project_agents_list, router_link,
                space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
@@ -55,6 +56,8 @@ ENV_FILE = ROOT / ".env"
 AGENTS_FILE = ROOT / "agents.json"
 DEFAULT_PORT = 8790
 POLL_SECONDS = 1.0
+# Why nobody can choose PEAS yet, or None. VC-566 makes it None: then the choice installs PEAS, and its agents can answer.
+PEAS_CLOSED: str | None = "這個版本的 VCStage 還不能用 PEAS。"
 
 load_dotenv(ENV_FILE)
 MOCK = os.getenv("MITAC_MOCK") == "1"  # 模擬模式
@@ -82,10 +85,13 @@ class State:
     tools_page: my_tools_page.PagePort | None = None   # the 我的工具 page (docs/adr/0009)
     tools_page_problem: str = "「我的工具」的畫面沒有啟動。"   # what the menu shows when there is no tools_page
     peas: object | None = None   # the client of PEAS (chat_source.ChatClient). It keeps its chats after a change of the source
+    peas_packages: peas_install.PeasInstall = peas_install.PeasInstall()   # the packages of PEAS (docs/adr/0014)
     agents: ProjectAgents | None = None   # 建立, 修改 and so on (docs/adr/0010)
     peas_agents: peas_agents.PeasAgents | None = None   # the same for PEAS (docs/adr/0014)
     commands: agent_command.Commands | None = None   # what the Coding Agent asks with shell/agent.py
     agent_window: agent_window.WindowPort | None = None   # the 確認視窗
+    router_link = router_link.RouterLink()   # 連結 of vans-mcp. Its return needs the port of agent_window
+    router_link_problem: str = "現在還不能連結。請過一下再試。"   # why nobody can press 連結 here, "" when it works
     agent_window_problem: str = "「建立 agent」的視窗沒有啟動。"   # what step 2 shows when there is no agent_window
 
 
@@ -323,8 +329,9 @@ def chat_source() -> ChatSource:
     root = AGENTS_FILE.parent
     if agent_source.load(root).id != agent_source.PEAS:
         return AGENT_BUILDER
-    if not MOCK:   # not open yet: closed_sources()
-        return peas_chat.PeasChat(root, None)
+    if not MOCK:   # no client yet: VC-566 starts PEAS with the Python program of peas_install.python()
+        why = None if PEAS_CLOSED else peas_install.python(root)[1]
+        return peas_chat.PeasChat(root, None, closed=why or peas_chat.CLOSED)
     from . import mock_peas   # 模擬模式
     if STATE.peas is None:
         STATE.peas = mock_peas.MockPeas(lambda: AGENTS_FILE.parent)
@@ -333,7 +340,20 @@ def chat_source() -> ChatSource:
 
 def closed_sources() -> dict[str, str]:
     """The sources that the student cannot choose now, and why."""
-    return {} if MOCK else {agent_source.PEAS: "這個版本的 VCStage 還不能用 PEAS。"}
+    return {} if MOCK or not PEAS_CLOSED else {agent_source.PEAS: PEAS_CLOSED}
+
+
+def needs_peas_packages() -> bool:
+    """模擬模式 has a PEAS of its own, and it installs nothing."""
+    return not MOCK and not PEAS_CLOSED
+
+
+def switch_to_peas() -> None:
+    """The installation is complete: now the project gets the source that the student chose."""
+    with no_reply():
+        if STATE.peas_packages.wanted:   # not when the student chose Agent Builder in the meantime
+            agent_source.choose(AGENTS_FILE.parent, agent_source.PEAS, closed_sources())
+    check_project_files()
 
 
 def uses_agent_builder() -> bool:
@@ -405,7 +425,7 @@ def check_db(force: bool = False) -> int:
         return DB_VERSION
 
 
-# --- agents watcher: agents/, the agent 名單, the 聊天對象, which page asks which agent, and the hint. A change bumps
+# --- agents watcher: agents/, the agent 名單, the 聊天對象, which page asks which agent, the hint and 連結. A change bumps
 # AGENTS_VERSION, and the event stream sends agents-change with only this number: classmates can read the stream.
 # The right side then reads GET /api/project-agents. The stage does not reload (docs/design/make-agent.md, section 4.3).
 PAGE_AGENTS = PageAgents()
@@ -423,13 +443,14 @@ def agents_snapshot() -> tuple:
     root, stamps = AGENTS_FILE.parent, {}
     # made-agents.json: a work that stopped half-way changes only this one, and its row has 繼續 then
     for path in (AGENTS_FILE, agent_source.path(root), agent_files.chat_path(root), peas_chat.chat_path(root),
+                 peas_install.ready_path(root),
                  agent_files.made_path(root), *(root / "agents").glob("*")):
         try:
             st = path.stat()
             stamps[str(path)] = (st.st_mtime_ns, st.st_size)
         except OSError:
             pass
-    return stamps, pages_now(), PAGE_HINT.number, window_request()
+    return stamps, pages_now(), PAGE_HINT.number, window_request(), router_link.linked_key(root).state
 
 
 def window_request() -> dict | None:
@@ -547,8 +568,10 @@ def index():
 # --- status / settings
 @app.get("/api/status")
 def status():
-    source = agent_source.for_screen(agent_source.load(AGENTS_FILE.parent), closed_sources())
-    return {"mock": MOCK, "source": source, **chat_source().status()}
+    root = AGENTS_FILE.parent
+    source = agent_source.for_screen(agent_source.load(root), closed_sources())
+    install = STATE.peas_packages.for_screen(root) if needs_peas_packages() else None
+    return {"mock": MOCK, "source": {**source, "install": install}, **chat_source().status()}
 
 
 class SourceBody(BaseModel):
@@ -558,14 +581,20 @@ class SourceBody(BaseModel):
 
 @app.post("/api/agent-source")
 def choose_agent_source(body: SourceBody):
-    """選 agent 來源 (docs/adr/0014). The agents, the 聊天對象 and the chats of the other source stay."""
-    def ask_first() -> None:
-        if body.source == agent_source.PEAS and not body.confirmed:
-            ask_about_agents_that_stay()
+    """選 agent 來源 (docs/adr/0014). The agents, the 聊天對象 and the chats of the other source stay.
+    installing: the packages of PEAS are not here yet. The source changes when they are."""
+    root = AGENTS_FILE.parent
     with as_api_error(), no_reply():
-        agent_source.choose(AGENTS_FILE.parent, body.source, closed_sources(), ask_first)
+        agent_source.check(body.source, closed_sources())
+        if body.source == agent_source.PEAS != agent_source.load(root).id and not body.confirmed:
+            ask_about_agents_that_stay()   # before the installation, which changes the source at its end
+        if body.source == agent_source.PEAS and needs_peas_packages() and peas_install.python(root)[0] is None:
+            STATE.peas_packages.start(root, switch_to_peas)
+            return {"ok": True, "installing": True}
+        STATE.peas_packages.forget()
+        agent_source.choose(root, body.source, closed_sources())
     check_project_files()
-    return {"ok": True}
+    return {"ok": True, "installing": False}
 
 
 def ask_about_agents_that_stay() -> None:
@@ -929,15 +958,18 @@ def start_agent_window(stage_port: int):
         """The function of the source that the project uses now. A plan of the other one is too old then."""
         return lambda *given, **more: getattr(agents if uses_agent_builder() else in_peas, name)(*given, **more)
     STATE.agent_window = STATE.commands = None
+    STATE.router_link_problem = ""
     try:
         # ROOT, not the copy of 模擬模式: the commands look for agent.key in the project
         STATE.agent_window = agent_window.start(ROOT, stage_port, agent_window.AgentWork(
-            **{name: of_source(name) for name in ("plan", "answer", "models", "work")}), commands)
+            **{name: of_source(name) for name in ("plan", "answer", "models", "work")}), commands,
+            returned=lambda query: STATE.router_link.finish(AGENTS_FILE.parent, query))
         STATE.commands = commands
     except agent_window.AlreadyOpen as error:
-        STATE.agent_window_problem = str(error)
+        STATE.agent_window_problem, STATE.router_link_problem = str(error), router_link.ELSEWHERE
     except Exception as error:
         STATE.agent_window_problem = f"「建立 agent」的視窗沒有啟動：{error}"
+        STATE.router_link_problem = f"現在不能連結，因為 VCStage 的一個連接埠沒有啟動：{error}"
     if STATE.agent_window is None:
         print(f"\n  {STATE.agent_window_problem}\n  舞台和對話照常能用。")
     return STATE.agent_window
@@ -953,7 +985,11 @@ def make_peas_agents() -> peas_agents.PeasAgents:
         return (chat_source().people()["partner"] or {}).get("app_id")
 
     def delete_chats(file: str) -> None:
-        chat_source().client().delete_chats(peas_chat.PLACE, file)
+        try:
+            client = chat_source().client()
+        except ApiError as closed:   # for example, this computer does not have the packages of PEAS
+            raise Stop("source_closed", f"{closed.detail}所以什麼都沒有刪。")
+        client.delete_chats(peas_chat.PLACE, file)
         if STATE.chat_session_app and STATE.chat_session_app[1] == (peas_chat.PLACE, file):   # the open one is gone too
             STATE.chat_session = None
 
@@ -1111,6 +1147,34 @@ def oauth_revoke(body: RevokeBody):
     if body.kind not in AUTH_KINDS:
         raise HTTPException(400, f"不認得的工具種類：{body.kind}。")
     call(c.revoke, body.kind, body.id)
+    return {"ok": True}
+
+
+# --- 連結 of vans-mcp for PEAS (docs/adr/0014). No answer has the key.
+@app.get("/api/router-link")
+def router_link_state():
+    """state: ok | none | expired | unknown, after a question to the router. closed: why nobody can press 連結 here, or ""."""
+    return {"state": router_link.NONE if MOCK else router_link.check(AGENTS_FILE.parent), "closed": STATE.router_link_problem}
+
+
+@app.post("/api/router-link/start")
+def start_router_link():
+    """連結. url: the page of the router, for a new tab."""
+    with as_api_error():
+        if MOCK:
+            raise Stop("mock", "模擬模式不用授權。")
+        if "router_link" not in agent_source.FEATURES[agent_source.load(AGENTS_FILE.parent).id]:
+            raise Stop("other_source", "這個專案的 agent 來源不是 PEAS，所以不用連結。")
+        if STATE.agent_window is None:
+            raise Stop("link_closed", STATE.router_link_problem)
+        return {"url": STATE.router_link.start(STATE.agent_window.url.rstrip("/") + router_link.RETURN_PATH)}
+
+
+@app.post("/api/router-link/revoke")
+def revoke_router_link():
+    """撤銷. It deletes only the key on this computer."""
+    with as_api_error():
+        STATE.router_link.revoke(AGENTS_FILE.parent)
     return {"ok": True}
 
 

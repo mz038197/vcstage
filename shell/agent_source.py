@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from .agent_list import replace_file, with_file
 from .agent_work import Stop
@@ -22,7 +21,8 @@ FEATURES = {
     AGENT_BUILDER: ("login", "space", "agent_list", "tool_links"),
     # login: step 1 has the login. space: the project has a Space. agent_list: step 2 has the list, and the 確認視窗 opens.
     # tool_links: step 3 has the tools of the Space
-    PEAS: ("agent_list",),
+    # router_link: step 3 has vans-mcp, with 連結 and 撤銷 (router_link.py)
+    PEAS: ("agent_list", "router_link"),
 }
 
 
@@ -49,16 +49,19 @@ def load(root: Path) -> Chosen:
     return Chosen(AGENT_BUILDER, f"看不懂 {FILE}，所以先用 Agent Builder。請再選一次。")
 
 
-def choose(root: Path, source: str, closed: dict[str, str], ask_first: Callable[[], None] = lambda: None) -> None:
-    """Write the choice of the student. closed: the sources that nobody can choose now, and why.
-    ask_first: raises a Stop when the student must confirm something before the change."""
+def check(source: str, closed: dict[str, str]) -> None:
+    """Raises a Stop when nobody can choose this source now. closed: these sources, and why."""
     if source not in FEATURES:
         raise Stop("no_such_source", "沒有這種 agent 來源。請再選一次。")
     if source in closed:
         raise Stop("source_closed", closed[source])
+
+
+def choose(root: Path, source: str, closed: dict[str, str]) -> None:
+    """Write the choice of the student."""
+    check(source, closed)
     if load(root) == Chosen(source):
         return
-    ask_first()
     try:
         replace_file(path(root), (json.dumps({"source": source}, indent=2) + "\n").encode("utf-8"))
     except OSError as error:

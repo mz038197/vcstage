@@ -203,6 +203,7 @@ function renderSettings(){
 async function refreshSettings(opened){
   await loadStatus();
   renderSettings();
+  if (!sourceHas("tool_links")) loadRouterLink();   // router-link.js. Do not wait for the router
   if (STATUS) loadProjectAgents(opened ? "?opened=1" : "");   // it asks the platform too: do not wait for it
   if (!STATUS || !STATUS.logged_in || (STATUS.list_error && !SET.rebuild)) return;
   if (SET.spaces === null){

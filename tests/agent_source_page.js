@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 const boxes = {}, asked = [], posted = [], kept = {};
 let refuse = null;   // the answer to the next choice: {status, data}
-const server = { source: "agent_builder", problem: null, closed: {}, loggedIn: true, peasWorks: true };
+const server = { source: "agent_builder", problem: null, closed: {}, install: null, loggedIn: true, peasWorks: true };
 
 const ALL = ["login", "space", "agent_list", "tool_links"];
 const PEOPLE = {
@@ -23,7 +23,7 @@ const FILES = [["船長", "captain", ""], ["<b>廚師</b>", "cook", ""], ["bad",
 function answerTo(url){
   const isPeas = server.source === "peas";
   if (url === "/api/status") return {
-    mock: true, source: { id: server.source, features: isPeas ? ["agent_list"] : ALL, problem: server.problem, closed: server.closed },
+    mock: true, source: { id: server.source, features: isPeas ? ["agent_list"] : ALL, problem: server.problem, closed: server.closed, install: server.install },
     ...(isPeas ? { logged_in: false, base_url: "", email: "", space_id: "", app_id: server.peasWorks ? "captain" : "", agent: server.peasWorks ? "船長" : "" }
       : { logged_in: server.loggedIn, base_url: "http://p", email: "a@b.c", space_id: "2", app_id: "76", agent: "海盜店長" }),
     partner: "ok", no_agent: false, list_error: isPeas && !server.peasWorks ? "還不能用 PEAS。" : null };
@@ -39,6 +39,10 @@ function answerTo(url){
 function doPost(url, body){
   if (url === "/api/agent-source"){
     if (refuse) return refuse;
+    if (body.source === "peas" && server.install && server.install.state !== "ready"){   // as shell/server.py does
+      server.install = { state: "running", text: "正在下載和安裝套件：lxml（已經 3 秒）" };
+      return { status: 200, data: { ok: true, installing: true } };
+    }
     Object.assign(server, { source: body.source, problem: null });
   }
   if (url === "/api/session/open") return { status: 200, data: { messages: [{ role: "user", text: `在 ${body.session_id}` }] } };
@@ -51,6 +55,7 @@ const element = id => ({
   classList: { add() {}, remove() {}, toggle() {} }, contains: () => false, closest: () => null, querySelector: () => null, querySelectorAll: () => [],
   addEventListener() {}, getBoundingClientRect: () => rect, scrollIntoView() {}, before() {}, replaceChildren() {}, focus() {},
 });
+const installButton = { disabled: false };
 const radios = ["agent_builder", "peas"].map(value => ({ value, disabled: false })), wait = { hidden: true };
 const page = {
   console, Date, setTimeout, clearTimeout, setInterval, clearInterval, innerHeight: 900, URL, URLSearchParams, AbortController, TextDecoderStream,
@@ -59,7 +64,7 @@ const page = {
   addEventListener() {}, ResizeObserver: class { observe() {} },
   document: {
     hidden: false, body: element("body"), activeElement: null, getAnimations: () => [], addEventListener() {}, createElement: () => element(),
-    querySelectorAll: what => what.includes("agent-source") ? radios : what === "#source-wait" ? [wait] : [],
+    querySelectorAll: what => what.includes("agent-source") ? radios : what === "#source-wait" ? [wait] : what === "#b-peas-install" ? [installButton] : [],
     getElementById: id => (boxes[id] ??= element(id)),
   },
   fetch: async (url, { method, body }) => {
@@ -240,6 +245,51 @@ const tests = {
     assert.match(boxes.messages.innerHTML, /還不能用 PEAS。/);
     await choose("agent_builder");
     assert.match(words(1), /登入 Agent Builder/);
+  },
+
+  async the_first_choice_of_peas_shows_the_installation(){
+    server.install = { state: "needed", text: "還沒有安裝。" };
+    await open();
+    assert.ok(words(1).includes("第一次選 PEAS 時要下載套件。需要網路") && !isOff("peas") && !step(1).includes("b-peas-install"));
+    await choose("peas");
+    assert.ok(isOn("agent_builder") && isOff("peas") && !isOff("agent_builder"));
+    assert.match(words(1), /正在下載和安裝套件：lxml（已經 3 秒）。裝好後會換成 PEAS/);
+    const before = step(1);
+    server.install = { state: "running", text: "正在檢查 PEAS（已經 9 秒）" };
+    await run("loadStatus()");
+    assert.match(boxes["peas-install"].textContent, /^正在檢查 PEAS（已經 9 秒）/);
+    assert.equal(step(1), before);   // what the student types in step 1 stays
+    Object.assign(server, { source: "peas", install: { state: "ready", text: null } });
+    await new Promise(resolve => setTimeout(resolve, 1200));   // the screen asks by itself
+    assert.ok(isOn("peas") && !step(1).includes("peas-install"));
+    assert.equal(chat(), "在 s-peas");
+  },
+
+  async a_failed_installation_says_why_and_has_a_button(){
+    server.install = { state: "running", text: "正在準備 Python" };
+    await open();
+    server.install = { state: "failed", text: "下載時<b>網路</b>斷了。" };
+    await run("loadStatus()");
+    assert.ok(isOn("agent_builder") && !isOff("peas") && step(1).includes("下載時&lt;b&gt;網路"));
+    assert.match(step(1), /id="b-peas-install"\s+onclick="chooseSource\('peas'\)" >再試一次</);
+    run("SENDING = true; syncSessions()");
+    assert.ok(installButton.disabled);
+    run("SENDING = false; syncSessions()");
+    assert.ok(!installButton.disabled);
+    await choose("peas");
+    assert.match(words(1), /正在下載/);
+  },
+
+  async a_peas_project_from_git_asks_for_the_installation(){
+    Object.assign(server, { source: "peas", peasWorks: false, install: { state: "needed", text: "這台電腦還沒有安裝 PEAS。" } });
+    await open();
+    assert.ok(isOn("peas") && !isOff("agent_builder"));
+    assert.match(words(1), /這台電腦還沒有安裝 PEAS。 安裝 PEAS$/);
+    for (const n of [2, 3, 4]) assert.match(step(n), /class="card locked/);
+    Object.assign(server, { peasWorks: true, install: { state: "ready", text: null } });
+    await run("loadStatus()");
+    await settle();
+    assert.doesNotMatch(step(2), /class="card locked/);
   },
 
   async a_broken_choice_has_a_note_and_no_mark(){

@@ -447,6 +447,26 @@ def test_a_broken_list_is_a_question_too(classroom):  # noqa: F811
     assert change(classroom, confirmed=True).status_code == 200
 
 
+def test_the_question_comes_before_the_installation(classroom, window, monkeypatch):  # noqa: F811
+    started = []
+    monkeypatch.setattr(server, "MOCK", False)
+    monkeypatch.setattr(server, "PEAS_CLOSED", None)
+    monkeypatch.setattr(server.STATE.peas_packages, "start", lambda *_given: started.append(1))
+    assert change(classroom).json()["code"] == "agents_stay" and not started
+    assert change(classroom, confirmed=True).json()["installing"] and started
+
+
+def test_without_the_packages_of_peas_a_delete_changes_nothing(ship, monkeypatch):
+    """The project came with git, and this computer did not install PEAS yet."""
+    monkeypatch.setattr(server, "MOCK", False)
+    monkeypatch.setattr(server, "PEAS_CLOSED", None)
+    plan, before = ship.plan("delete", "captain"), ship.files()
+    refused = ship.answer(plan, "delete")
+    assert refused["code"] == "source_closed" and "什麼都沒有刪" in refused["message"]
+    assert ship.files() == before
+    assert ship.edit("captain", purpose="掌舵")["ok"]   # only a file
+
+
 # --- the Coding Agent
 
 

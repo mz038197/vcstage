@@ -6,14 +6,17 @@ import os
 import signal
 import subprocess
 from pathlib import Path
+from typing import IO
 
 
-def run(command: list[str], *, seconds: float, cwd: Path, env: dict[str, str]) -> int:
+def run(command: list[str], *, seconds: float, cwd: Path, env: dict[str, str], output: IO | None = None) -> int:
     """The exit code. Raises subprocess.TimeoutExpired after it stopped the process and its child processes.
 
-    The process gets no input, and its output goes nowhere: the stdio command of 我的工具 needs both for MCP.
+    The process gets no input: the stdio command of 我的工具 needs it for MCP, and the output too.
+    output: a file for all that the process says. Without it, the output goes nowhere.
     """
-    options = dict(cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    place = subprocess.DEVNULL if output is None else output
+    options = dict(cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=place, stderr=place)
     return (_run_windows if os.name == "nt" else _run_posix)(command, seconds, options)
 
 
