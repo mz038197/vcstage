@@ -1,4 +1,5 @@
-"""The classroom router on a real local socket, for 朗讀, 語音輸入 and 決策 (docs/adr/0012).
+"""The classroom router on a real local socket, for 朗讀, 語音輸入 and 決策 (docs/adr/0012). For 連結 it has the entries of
+fake_router_oauth.py.
 
 It only keeps what VCStage sends and gives the answer that the test chose. The bodies of refusal() have the form of
 vans_coding_router: make_openai_error_body in src/presentation/fastapi/openai_errors.py.
@@ -10,6 +11,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from fake_router_oauth import OAuth
 
 from shell import ai, server
 
@@ -39,6 +41,7 @@ class FakeRouter:
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self._server.server_address[1]}/v1"
+        self.oauth = OAuth(self.url.removesuffix("/v1"))
         threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 
     def answers(self, body=b"", status=200, content_type="application/json", **headers):
@@ -48,6 +51,16 @@ class FakeRouter:
 
     def refuses(self, status, code=None):
         self.answers(refusal(code), status)
+
+    @staticmethod
+    def answers_now(handler, given):
+        status, data = given
+        content = json.dumps(data).encode()
+        handler.send_response(status)
+        for name, value in (("Content-Type", "application/json"), ("Content-Length", str(len(content)))):
+            handler.send_header(name, value)
+        handler.end_headers()
+        handler.wfile.write(content)
 
     def stop(self):
         self.may_answer.set()
@@ -74,6 +87,10 @@ class FakeRouter:
                         self.close_connection = True
                         return
                 self.connection.settimeout(5)
+                given = router.oauth.post(self.path, headers, body)
+                if given:
+                    router.answers_now(self, given)
+                    return
                 status, headers, content = router._answer
                 self.send_response(status)
                 for name, value in {**headers, "Content-Length": str(len(content))}.items():
@@ -81,7 +98,11 @@ class FakeRouter:
                 self.end_headers()
                 self.wfile.write(content)
 
-            def do_GET(self):   # only a followed redirect gives a GET
+            def do_GET(self):   # the check of a key. In all other cases only a followed redirect gives a GET
+                given = router.oauth.get(self.path, self.headers)
+                if given:
+                    router.answers_now(self, given)
+                    return
                 router.received.append(Received(self.path, dict(self.headers), b""))
                 self.send_response(204)
                 self.end_headers()

@@ -31,7 +31,7 @@ from pydantic import BaseModel, field_validator
 from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, peas_chat, page_question_cleanup, project_agents_list, space_agents, ai_decide)
+               page_question, my_tools_elsewhere, peas_chat, page_question_cleanup, project_agents_list, router_link, space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
 from .answering import Answering
@@ -83,6 +83,8 @@ class State:
     agents: ProjectAgents | None = None   # 建立, 修改 and so on (docs/adr/0010)
     commands: agent_command.Commands | None = None   # what the Coding Agent asks with shell/agent.py
     agent_window: agent_window.WindowPort | None = None   # the 確認視窗
+    router_link = router_link.RouterLink()   # 連結 of vans-mcp. Its return needs the port of agent_window
+    router_link_problem: str = "現在還不能連結。請過一下再試。"   # why nobody can press 連結 here, "" when it works
     agent_window_problem: str = "「建立 agent」的視窗沒有啟動。"   # what step 2 shows when there is no agent_window
 
 
@@ -402,7 +404,7 @@ def check_db(force: bool = False) -> int:
         return DB_VERSION
 
 
-# --- agents watcher: agents/, the agent 名單, the 聊天對象, which page asks which agent, and the hint. A change bumps
+# --- agents watcher: agents/, the agent 名單, the 聊天對象, which page asks which agent, the hint and 連結. A change bumps
 # AGENTS_VERSION, and the event stream sends agents-change with only this number: classmates can read the stream.
 # The right side then reads GET /api/project-agents. The stage does not reload (docs/design/make-agent.md, section 4.3).
 PAGE_AGENTS = PageAgents()
@@ -426,7 +428,7 @@ def agents_snapshot() -> tuple:
             stamps[str(path)] = (st.st_mtime_ns, st.st_size)
         except OSError:
             pass
-    return stamps, pages_now(), PAGE_HINT.number, window_request()
+    return stamps, pages_now(), PAGE_HINT.number, window_request(), router_link.linked_key(root).state
 
 
 def window_request() -> dict | None:
@@ -884,15 +886,18 @@ def start_agent_window(stage_port: int):
     commands = agent_command.Commands(agents, agents_for_command, project_space, f"http://127.0.0.1:{stage_port}/",
                                       mock=MOCK, before=copy_for_mock, read_space=read_space_again)
     STATE.agent_window = STATE.commands = None
+    STATE.router_link_problem = ""
     try:
         # ROOT, not the copy of 模擬模式: the commands look for agent.key in the project
         STATE.agent_window = agent_window.start(ROOT, stage_port, agent_window.AgentWork(
-            plan=agents.plan, answer=agents.answer, models=agents.models, work=agents.work), commands)
+            plan=agents.plan, answer=agents.answer, models=agents.models, work=agents.work), commands,
+            returned=lambda query: STATE.router_link.finish(AGENTS_FILE.parent, query))
         STATE.commands = commands
     except agent_window.AlreadyOpen as error:
-        STATE.agent_window_problem = str(error)
+        STATE.agent_window_problem, STATE.router_link_problem = str(error), router_link.ELSEWHERE
     except Exception as error:
         STATE.agent_window_problem = f"「建立 agent」的視窗沒有啟動：{error}"
+        STATE.router_link_problem = f"現在不能連結，因為 VCStage 的一個連接埠沒有啟動：{error}"
     if STATE.agent_window is None:
         print(f"\n  {STATE.agent_window_problem}\n  舞台和對話照常能用。")
     return STATE.agent_window
@@ -1041,6 +1046,34 @@ def oauth_revoke(body: RevokeBody):
     if body.kind not in AUTH_KINDS:
         raise HTTPException(400, f"不認得的工具種類：{body.kind}。")
     call(c.revoke, body.kind, body.id)
+    return {"ok": True}
+
+
+# --- 連結 of vans-mcp for PEAS (docs/adr/0014). No answer has the key.
+@app.get("/api/router-link")
+def router_link_state():
+    """state: ok | none | expired | unknown, after a question to the router. closed: why nobody can press 連結 here, or ""."""
+    return {"state": router_link.NONE if MOCK else router_link.check(AGENTS_FILE.parent), "closed": STATE.router_link_problem}
+
+
+@app.post("/api/router-link/start")
+def start_router_link():
+    """連結. url: the page of the router, for a new tab."""
+    with as_api_error():
+        if MOCK:
+            raise Stop("mock", "模擬模式不用授權。")
+        if "router_link" not in agent_source.FEATURES[agent_source.load(AGENTS_FILE.parent).id]:
+            raise Stop("other_source", "這個專案的 agent 來源不是 PEAS，所以不用連結。")
+        if STATE.agent_window is None:
+            raise Stop("link_closed", STATE.router_link_problem)
+        return {"url": STATE.router_link.start(STATE.agent_window.url.rstrip("/") + router_link.RETURN_PATH)}
+
+
+@app.post("/api/router-link/revoke")
+def revoke_router_link():
+    """撤銷. It deletes only the key on this computer."""
+    with as_api_error():
+        STATE.router_link.revoke(AGENTS_FILE.parent)
     return {"ok": True}
 
 
