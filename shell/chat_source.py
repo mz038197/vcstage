@@ -18,9 +18,11 @@ class ApiError(HTTPException):
 
     The details are only for the right side. An entry that the stage can use must not raise it."""
 
-    def __init__(self, status: int, message: str, code: str | None = None, details: dict | None = None):
+    def __init__(self, status: int, message: str, code: str | None = None, details: dict | None = None,
+                 more: dict | None = None):
+        """more: other fields of the answer."""
         super().__init__(status, message)
-        self.code, self.details = code, details
+        self.code, self.details, self.more = code, details, more
 
 
 NO_AGENT = "還沒有 agent。請打開「連線設定」完成第 2 步。"

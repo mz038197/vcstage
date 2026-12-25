@@ -96,7 +96,8 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .people li{display:flex;align-items:center;gap:8px;padding:7px 10px}
 .people li + li{border-top:1px solid var(--line)}
 .people .who{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink)}
-.people .no{font-size:12px;color:var(--ink2)}
+.people :is(.no,small){font-size:12px;color:var(--ink2)}
+.people small{display:block}
 .save{background:var(--accent-fill);color:#fff;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
 .save:disabled{opacity:.4;cursor:default}
 .save.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line2)}

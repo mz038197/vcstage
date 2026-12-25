@@ -17,10 +17,13 @@ const PEOPLE = {
           agents: [{ name: "船長", agent_id: null, app_id: "captain", why: null }, { name: "<b>廚師</b>", agent_id: null, app_id: "cook", why: null },
                    { name: "壞的", agent_id: null, app_id: "bad", why: "bad.md：還沒有寫名字。" }] },
 };
+const FILES = [["船長", "captain", ""], ["<b>廚師</b>", "cook", ""], ["bad", "bad", "bad.md：還沒有寫名字。"]].map(([name, file, text]) => ({
+  file, name, purpose: "", agent_id: null, app_id: file, state: text ? "broken" : "latest", agent_state: text ? "failed" : "ok", label: "", text,
+  notes: [], can_chat: !text, in_space: false, place: null, pages: [], unnamed_pages: [], maybe_pages: [], unloaded_files: [], rename: null, buttons: [] }));
 function answerTo(url){
   const isPeas = server.source === "peas";
   if (url === "/api/status") return {
-    mock: true, source: { id: server.source, features: isPeas ? [] : ALL, problem: server.problem, closed: server.closed },
+    mock: true, source: { id: server.source, features: isPeas ? ["agent_list"] : ALL, problem: server.problem, closed: server.closed },
     ...(isPeas ? { logged_in: false, base_url: "", email: "", space_id: "", app_id: server.peasWorks ? "captain" : "", agent: server.peasWorks ? "船長" : "" }
       : { logged_in: server.loggedIn, base_url: "http://p", email: "a@b.c", space_id: "2", app_id: "76", agent: "海盜店長" }),
     partner: "ok", no_agent: false, list_error: isPeas && !server.peasWorks ? "還不能用 PEAS。" : null };
@@ -29,7 +32,7 @@ function answerTo(url){
   if (url === "/api/spaces") return { spaces: [{ id: 2, name: "班級" }] };
   if (url === "/api/oauth_links") return { mcp: [], api: [] };
   if (url === "/api/sessions") return { sessions: [{ id: `s-${server.source}`, name: `${server.source} 的對話`, updated: 1 }], current: null };
-  if (url.startsWith("/api/project-agents")) return { agents: [], note: null, details: null, limits: [], error: null, no_answer: false, needed: null, request: null,
+  if (url.startsWith("/api/project-agents")) return { agents: isPeas ? FILES : [], note: null, details: null, limits: [], error: null, no_answer: false, needed: null, request: null,
     window: { url: "http://127.0.0.1:9/", problem: null, made: null }, pages: { unnamed: null, unclear: null, unreadable: [] } };
   return {};
 }
@@ -107,10 +110,10 @@ const tests = {
   async peas_hides_the_parts_of_agent_builder(){
     await open();
     await choose("peas");
-    assert.deepEqual(posted.find(([url]) => url === "/api/agent-source")[1], { source: "peas" });
+    assert.deepEqual(posted.find(([url]) => url === "/api/agent-source")[1], { source: "peas", confirmed: false });
     assert.ok(isOn("peas") && !isOn("agent_builder"));
     const all = [1, 2, 3, 4].map(step).join("");
-    for (const gone of ["f-pass", "f-email", "f-base", "f-space", "doLogout", "make-agent", "fold-agents", "linkAgain"])
+    for (const gone of ["f-pass", "f-email", "f-base", "f-space", "doLogout", "linkAgain"])
       assert.ok(!all.includes(gone), gone);
     assert.equal(boxes["dock-title"].textContent, "連線設定");
     run("closeSettings()");
@@ -126,11 +129,18 @@ const tests = {
     assert.doesNotMatch(step(4), /class="card locked/);
   },
 
-  async step_2_of_peas_lists_who_can_chat(){
+  async step_2_of_peas_is_the_same_list(){
     server.source = "peas";
     await open();
-    assert.match(words(2), /^2 選擇 agent 船長 正在和它聊 &lt;b&gt;廚師&lt;\/b&gt; 和它聊 壞的 bad\.md：還沒有寫名字。$/);
-    await run("talkTo(PARTNER.agents[1])");
+    assert.match(words(2), /^2 選擇 agent /);
+    const list = boxes["project-agents"].innerHTML;   // it has its own box
+    assert.match(plain(list), /^Agent 設定 3 個，1 個失敗 ＋ 建立 agent /);
+    assert.doesNotMatch(words(2) + list, /Space|還沒登入|送出/);
+    assert.doesNotMatch(list.match(/<button[^>]*id="make-agent"[^>]*>/s)[0], /disabled/);
+    const rows = list.split("<li ").slice(1);
+    assert.deepEqual(rows.map(row => /和它聊/.test(row)), [true, true, false]);
+    assert.ok(rows[1].includes("&lt;b&gt;廚師") && !rows[1].includes("<b>廚師"));
+    await run("talkToAgent(SET.project[1])");
     assert.deepEqual(posted.find(([url]) => url === "/api/chat/partner")[1], { app_id: "cook", name: "<b>廚師</b>" });
   },
 
@@ -150,6 +160,40 @@ const tests = {
     await choose("agent_builder");
     assert.equal(chat(), "在 s-agent_builder");
     assert.match(words(2), /班級/);   // the Space is there again
+  },
+
+  async the_light_of_a_peas_agent_follows_its_file(){
+    server.source = "peas";
+    await open();
+    const [captain] = FILES;
+    FILES[0] = { ...captain, state: "broken", agent_state: "failed", text: "captain.md：壞了。" };
+    await run("projectFilesChanged()");
+    await settle();
+    assert.equal(run("SET.project[0].agent_state"), "failed");
+    FILES[0] = captain;
+    await run("projectFilesChanged()");
+    await settle();
+    assert.equal(run("SET.project[0].agent_state"), "ok");
+  },
+
+  async the_question_lists_the_agents_and_their_pages(){
+    await open();
+    refuse = { status: 409, data: { code: "agents_stay", error: "下面的 agent 不能用。",
+      agents: [{ name: "<i>店長</i>", pages: ["商店", "<i>頁</i>"], why: null }, { name: "cook", pages: [], why: "cook.md：壞了。" }] } };
+    await choose("peas");
+    assert.ok(isOn("agent_builder"));
+    for (const said of ["下面的 agent 不能用。", "&lt;i&gt;店長&lt;/i&gt; 用在：商店、&lt;i&gt;頁&lt;/i&gt;", "cook cook.md：壞了。 沒有找到用它的網頁", "取消", "換過去"])
+      assert.ok(words(1).includes(said), said);
+    run("answerSource(false)");
+    assert.ok(!words(1).includes("換過去") && isOn("agent_builder"));
+    assert.equal(posted.filter(([url]) => url === "/api/agent-source").length, 1);
+
+    await choose("peas");
+    refuse = null;
+    await run("answerSource(true)");
+    await settle();
+    assert.deepEqual(posted.filter(([url]) => url === "/api/agent-source").at(-1)[1], { source: "peas", confirmed: true });
+    assert.ok(isOn("peas") && !words(1).includes("換過去"));
   },
 
   async a_choice_that_came_with_git_shows_too(){

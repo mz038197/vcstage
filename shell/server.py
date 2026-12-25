@@ -28,10 +28,12 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
-from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, ai_listen, ai_speak,
+from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, agents_that_stay,
+               ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, peas_chat, page_question_cleanup, project_agents_list, space_agents, ai_decide)
+               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_commands, project_agents_list,
+               space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
 from .answering import Answering
@@ -81,6 +83,7 @@ class State:
     tools_page_problem: str = "「我的工具」的畫面沒有啟動。"   # what the menu shows when there is no tools_page
     peas: object | None = None   # the client of PEAS (chat_source.ChatClient). It keeps its chats after a change of the source
     agents: ProjectAgents | None = None   # 建立, 修改 and so on (docs/adr/0010)
+    peas_agents: peas_agents.PeasAgents | None = None   # the same for PEAS (docs/adr/0014)
     commands: agent_command.Commands | None = None   # what the Coding Agent asks with shell/agent.py
     agent_window: agent_window.WindowPort | None = None   # the 確認視窗
     agent_window_problem: str = "「建立 agent」的視窗沒有啟動。"   # what step 2 shows when there is no agent_window
@@ -550,15 +553,34 @@ def status():
 
 class SourceBody(BaseModel):
     source: str
+    confirmed: bool = False   # the student read which agents do not work with PEAS
 
 
 @app.post("/api/agent-source")
 def choose_agent_source(body: SourceBody):
     """選 agent 來源 (docs/adr/0014). The agents, the 聊天對象 and the chats of the other source stay."""
+    def ask_first() -> None:
+        if body.source == agent_source.PEAS and not body.confirmed:
+            ask_about_agents_that_stay()
     with as_api_error(), no_reply():
-        agent_source.choose(AGENTS_FILE.parent, body.source, closed_sources())
+        agent_source.choose(AGENTS_FILE.parent, body.source, closed_sources(), ask_first)
     check_project_files()
     return {"ok": True}
+
+
+def ask_about_agents_that_stay() -> None:
+    """The code agents_stay is a question, with the agents. The next call has the answer: confirmed."""
+    try:
+        agents = agent_list.load(AGENTS_FILE)
+    except agent_list.BrokenFile:
+        raise agents_that_stay.list_is_broken()
+    try:
+        partner = chat_agent(agents, remember=False) if agents else None
+        agents_that_stay.ask_first(this_place(), agents, pages_now(),
+                                   partner if partner and partner["state"] != chat_partner.GONE else None,
+                                   old_app() is not None)
+    except OSError as e:
+        raise ApiError(500, f"讀不到 .vcstage/made-agents.json（{e.strerror}）。請關掉正在使用它的程式，再試一次。")
 
 
 @app.get("/api/connection")
@@ -622,7 +644,7 @@ def project_agents():
     request: the window that the Coding Agent asked for, or None. Each tab opens it while its state is waiting.
     The order of agents: agents_order. no_answer: the platform did not answer."""
     if not uses_agent_builder():
-        return peas_chat.NO_LIST
+        return peas_list()
 
     def from_files(place: agent_files.Place, found: dict | None, pages: Found) -> dict:
         listed = {"agents": project_agents_list.from_files(place, found, pages), "note": None}
@@ -630,6 +652,16 @@ def project_agents():
         answer = SPACE_MEMORY.last(STATE.client, space)
         return with_space(listed, place, space, found, answer) if answer else listed
     return list_of_agents(from_files)
+
+
+def peas_list() -> dict:
+    """The same answer for PEAS: the agents that have an Agent 設定, and nothing of Agent Builder."""
+    found = pages_now()
+    rows = peas_agents.read_rows(AGENTS_FILE.parent, found)
+    names = {"agents": [{"name": row.name} for row in rows if row.settings], "default": ""}
+    return {"agents": [peas_agents.shown(row) for row in rows], "note": None, "details": None, "limits": [], "error": None,
+            "no_answer": False, "pages": {**project_agents_list.other_pages(names, found), "unnamed": None}, "needed": None,
+            "request": window_request(), "window": window_state(STATE.peas_agents)}
 
 
 def with_space(listed: dict, place: agent_files.Place, space: int, found: dict | None,
@@ -649,7 +681,7 @@ def check_project_agents(opened: bool = False, again: bool = False):
     The platform gets no question again while the answers are in the memory. opened: the student opened 連線設定, so
     answers of more than 60 seconds do not count. again: 再試一次."""
     if not uses_agent_builder():
-        return peas_chat.NO_LIST
+        return peas_list()   # there is no platform to ask
     c = require_client()
 
     def checked(place: agent_files.Place, found: dict | None, pages: Found) -> dict:
@@ -740,7 +772,7 @@ def as_api_error():
         yield
     except Stop as stop:
         status = {"not_logged_in": 401, "login_ended": 401, "old_project": 502, "not_written": 500, "list_broken": 400}
-        raise ApiError(status.get(stop.code, 409), str(stop), stop.code, stop.details)
+        raise ApiError(status.get(stop.code, 409), str(stop), stop.code, stop.details, stop.more)
 
 
 def use_space(space_id: int, confirmed: bool = False, without_old: bool = False) -> None:
@@ -790,13 +822,18 @@ def forget_old_project() -> None:
             pass
 
 
-def list_of_agents(read) -> dict:
-    last = STATE.agents and STATE.agents.work()["last"] or {}
-    window = {"url": STATE.agent_window.url if STATE.agent_window else None,
+def window_state(agents: ProjectAgents | peas_agents.PeasAgents | None) -> dict:
+    """The part "window" of the list. agents: who does the work in it, for this source."""
+    last = agents and agents.work()["last"] or {}
+    return {"url": STATE.agent_window.url if STATE.agent_window else None,
               "problem": None if STATE.agent_window else STATE.agent_window_problem,
               "made": {"name": last["name"], "app_id": last["app_id"],
                        **({"in_space": True, "agent_id": last["agent_id"]} if last.get("in_space") else {})}
               if last.get("ok") else None}
+
+
+def list_of_agents(read) -> dict:
+    last, window = STATE.agents and STATE.agents.work()["last"] or {}, window_state(STATE.agents)
     try:
         found = read_agents()
     except HTTPException as e:
@@ -881,13 +918,21 @@ def start_agent_window(stage_port: int):
         AGENTS_FILE.parent, client=lambda: STATE.client,
         old_project=old_project, login_ended=forget_login,
         pages=pages_now, is_answering=ANSWERING.is_busy, forget_old=forget_old_project)
-    commands = agent_command.Commands(agents, agents_for_command, project_space, f"http://127.0.0.1:{stage_port}/",
-                                      mock=MOCK, before=copy_for_mock, read_space=read_space_again)
+    url = f"http://127.0.0.1:{stage_port}/"
+    STATE.peas_agents = in_peas = make_peas_agents()
+    peas = peas_commands.PeasCommands(in_peas, why_peas_is_closed, url)
+    commands = agent_command.Commands(agents, agents_for_command, project_space, url,
+                                      mock=MOCK, before=copy_for_mock, read_space=read_space_again,
+                                      other_source=lambda requests: None if uses_agent_builder() else peas.commands(requests))
+
+    def of_source(name: str):
+        """The function of the source that the project uses now. A plan of the other one is too old then."""
+        return lambda *given, **more: getattr(agents if uses_agent_builder() else in_peas, name)(*given, **more)
     STATE.agent_window = STATE.commands = None
     try:
         # ROOT, not the copy of 模擬模式: the commands look for agent.key in the project
         STATE.agent_window = agent_window.start(ROOT, stage_port, agent_window.AgentWork(
-            plan=agents.plan, answer=agents.answer, models=agents.models, work=agents.work), commands)
+            **{name: of_source(name) for name in ("plan", "answer", "models", "work")}), commands)
         STATE.commands = commands
     except agent_window.AlreadyOpen as error:
         STATE.agent_window_problem = str(error)
@@ -896,6 +941,31 @@ def start_agent_window(stage_port: int):
     if STATE.agent_window is None:
         print(f"\n  {STATE.agent_window_problem}\n  舞台和對話照常能用。")
     return STATE.agent_window
+
+
+def why_peas_is_closed() -> str | None:
+    return closed_sources().get(agent_source.PEAS)
+
+
+def make_peas_agents() -> peas_agents.PeasAgents:
+    def partner() -> str | None:
+        """The file of the 聊天對象, for the window of 刪除."""
+        return (chat_source().people()["partner"] or {}).get("app_id")
+
+    def delete_chats(file: str) -> None:
+        chat_source().client().delete_chats(peas_chat.PLACE, file)
+        if STATE.chat_session_app and STATE.chat_session_app[1] == (peas_chat.PLACE, file):   # the open one is gone too
+            STATE.chat_session = None
+
+    @contextmanager
+    def no_reply_of(file: str):
+        with REPLY_LOCK:   # a message that comes now waits, and then its agent is gone
+            if STATE.messages or ANSWERING.is_busy(peas_chat.PLACE, {file}):
+                raise Stop("chat_running", "右邊正在回答。請等它說完，再刪除。")
+            yield
+    return peas_agents.PeasAgents(
+        AGENTS_FILE.parent, pages_now, partner, delete_chats, no_reply_of, why_peas_is_closed,
+        is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]))
 
 
 def copy_for_mock() -> None:
@@ -1471,7 +1541,8 @@ async def stage_events(request: Request):
 @app.exception_handler(HTTPException)
 async def http_error(_req, exc: HTTPException):
     more = {"code": getattr(exc, "code", None), "details": getattr(exc, "details", None)}
-    return JSONResponse({"error": exc.detail, **{key: value for key, value in more.items() if value}},
+    return JSONResponse({"error": exc.detail, **(getattr(exc, "more", None) or {}),
+                         **{key: value for key, value in more.items() if value}},
                         status_code=exc.status_code)
 
 

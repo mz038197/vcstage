@@ -190,7 +190,9 @@ async function renew(){
   const plan = await askPlan(DO, FILE);
   if (!plan.ok) return finish(plan);
   if (DO === "connect" && !(current === WINDOWS[plan.window] && current.sameAs(plan))) return startAgain();   // ask again
-  if (current.sameAs && current.sameAs(plan)){
+  const isOther = PLAN.source !== plan.source;   // another agent 來源 since then: the press was not for this one
+  if (isOther) form = null;   // the new form gets the words
+  if (!isOther && current.sameAs && current.sameAs(plan)){
     PLAN = plan;
     return send(pressed);
   }

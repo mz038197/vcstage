@@ -9,7 +9,7 @@ WINDOWS.create = {
   prepare(plan, before){
     if (plan.space_id === null && !plan.spaces.length) return "你的帳號還沒有可以用的 Space。請問老師。";
     if (!form) form = makeForm({spaces: plan.space_id === null ? plan.spaces : [], start: plan.fields || {}, typed: before,
-                               myTool: plan.my_tool, onType: () => form.onType()});
+                               myTool: plan.my_tool, withTools: !inPeas(plan), onType: () => form.onType()});
   },
 
   again: null,   // the name for which the student chose 再做一個
@@ -35,7 +35,8 @@ WINDOWS.create = {
     const hint = () => {
       const chosen = this.checkSpace();
       go.disabled = !form.hasName() || !chosen;
-      return !form.hasName() ? "先寫名字，才能建立。" : !chosen ? "先選「用那一個」或「再做一個」。" : "按建立就會在 Agent Builder 做一個新的。";
+      return !form.hasName() ? "先寫名字，才能建立。" : !chosen ? "先選「用那一個」或「再做一個」。"
+        : inPeas(PLAN) ? "按建立就會存進專案，馬上可以和它聊。" : "按建立就會在 Agent Builder 做一個新的。";
     };
     form.onType = () => { document.getElementById("hint").textContent = hint(); };
     show(this.heading(), [form.element, ...(failure ? [failedBox(failure)] : [])], [button("取消", askClose), go],
@@ -58,6 +59,6 @@ WINDOWS.create = {
     const close = button("關閉", () => leave());
     show(`「${name}」建好了${nowAsk(result)}`, [...(result.notes || []).map(note => el("p", {}, note)), ...details(result.details)],
          [close, button("和它聊", () => leave("chat"), "main")],
-         {hint: MOCK ? "模擬完成，沒有真的建立。" : "請把 agents/ 和 agents.json 一起 commit。", focus: close});
+         {hint: MOCK ? "模擬完成，沒有真的建立。" : commitText(PLAN), focus: close});
   },
 };

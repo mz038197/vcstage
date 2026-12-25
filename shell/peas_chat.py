@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from typing import Protocol
 
 from . import agent_files
 from .chat_partner import GONE, OK
@@ -16,10 +17,12 @@ from .chat_source import ApiError, ChatClient, Ids, no_agent
 
 PLACE = "peas"   # the first one of the Ids: there is no Space
 CLOSED = "這個版本的 VCStage 還不能用 PEAS。請在「連線設定」第 1 步選 Agent Builder。"
-# /api/project-agents: the list and the 確認視窗 of step 2 are only for Agent Builder
-NO_LIST = {"agents": [], "note": None, "details": None, "limits": [], "error": None, "no_answer": False, "pages": None,
-           "needed": None, "request": None, "window": {"url": None, "problem": None, "made": None}}
 LOCK = threading.Lock()   # the first decision must not write over a choice of the student
+
+
+class PeasClient(ChatClient, Protocol):
+    def delete_chats(self, place, file) -> None:
+        """刪除 of the agent: all its Sessions. It raises a MitacError or an OSError when it cannot, and then all are there."""
 
 
 def chat_path(root: Path) -> Path:
@@ -27,7 +30,7 @@ def chat_path(root: Path) -> Path:
 
 
 class PeasChat:
-    def __init__(self, root: Path, client: ChatClient | None, practice: dict | None = None):
+    def __init__(self, root: Path, client: PeasClient | None, practice: dict | None = None):
         """client: None when PEAS cannot run here. practice: {file, name}, the agent of a project that has none, or None."""
         self._root, self._client, self._practice = root, client, practice
 
@@ -82,7 +85,7 @@ class PeasChat:
 
     # --- chat_source.ChatSource
 
-    def client(self) -> ChatClient:
+    def client(self) -> PeasClient:
         if self._client is None:
             raise ApiError(400, CLOSED, "source_closed")
         return self._client

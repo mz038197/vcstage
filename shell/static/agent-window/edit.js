@@ -3,7 +3,7 @@
 WINDOWS.edit = {
   heading: () => `修改${called()}`,
   go: "儲存",
-  working: "正在更新到 Agent Builder…",
+  get working(){ return inPeas(PLAN) ? "儲存中…" : "正在更新到 Agent Builder…"; },
   cannot: "現在不能修改",
 
   prepare(plan, before){
@@ -22,7 +22,7 @@ WINDOWS.edit = {
       const wanted = form.fields().name.trim(), same = wanted === PLAN.name ? [] : sameInSpace(PLAN, wanted);
       form.aboutName([renameText(PLAN, wanted), same.length ? sameText(same) : ""].filter(Boolean));
       go.disabled = !form.hasName() || !(PLAN.unsent || form.changed());
-      return form.hasName() ? "按儲存就會更新到 Agent Builder。" : "先寫名字，才能儲存。";
+      return !form.hasName() ? "先寫名字，才能儲存。" : inPeas(PLAN) ? "儲存後，下一則訊息就用新的內容。" : "按儲存就會更新到 Agent Builder。";
     };
     form.onType = () => { document.getElementById("hint").textContent = hint(); };
     const unsent = PLAN.unsent ? [el("p", {class: "note"}, "檔案裡有還沒更新的修改。按儲存會一起更新。")] : [];
@@ -36,8 +36,8 @@ WINDOWS.edit = {
 
   done(result){
     const close = button("關閉", () => leave()), {parts, buttons} = renameParts(result);
-    show(`「${name}」存好了`, [main("Agent Builder 也更新好了。如果它還是照舊的說，請按「新對話」。"),
+    show(`「${name}」存好了`, [main(`${inPeas(PLAN) ? "下一則訊息就用新的內容。" : "Agent Builder 也更新好了。"}如果它還是照舊的說，請按「新對話」。`),
                                ...(result.notes || []).map(note => el("p", {}, note)), ...details(result.details), ...parts],
-         [close, ...buttons], {hint: MOCK ? "模擬完成，沒有真的更新。" : "請把 agents/ 和 agents.json 一起 commit。", focus: buttons[0] || close});
+         [close, ...buttons], {hint: MOCK ? "模擬完成，沒有真的更新。" : commitText(PLAN), focus: buttons[0] || close});
   },
 };

@@ -20,7 +20,8 @@ class Classroom:
         self.root, self.file = root, root / "agent-source.json"
 
     def choose(self, source):
-        return this_computer().post("/api/agent-source", json={"source": source})
+        """The student read the question about the agents that stay (test_peas_agents.py)."""
+        return this_computer().post("/api/agent-source", json={"source": source, "confirmed": True})
 
     def status(self):
         return this_computer().get("/api/status").json()
@@ -120,10 +121,11 @@ def test_peas_shows_nothing_of_agent_builder(classroom):
     classroom.write_agent("captain", CAPTAIN)
     classroom.choose("peas")
     status = classroom.status()
-    assert not {"login", "space", "agent_list", "tool_links"} & set(status["source"]["features"])
+    assert not {"login", "space", "tool_links"} & set(status["source"]["features"])
     assert (status["logged_in"], status["email"], status["base_url"], status["space_id"]) == (False, "", "", "")
     listed = this_computer().get("/api/project-agents").json()
-    assert (listed["agents"], listed["window"]["url"], listed["request"], listed["needed"]) == ([], None, None, None)
+    assert [row["name"] for row in listed["agents"]] == ["船長"]   # none of agents.json
+    assert (listed["request"], listed["needed"]) == (None, None)
 
 
 def test_the_student_chats_with_a_peas_agent_and_sees_its_tool(classroom, monkeypatch):

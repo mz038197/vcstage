@@ -1,5 +1,5 @@
-// The agent 來源 (docs/adr/0014): the choice in step 1 of the 連線設定, and the steps of a source that has no login, no
-// Space and no list of its own. The backend says what each source has (sourceHas in util.js).
+// The agent 來源 (docs/adr/0014): the choice in step 1 of the 連線設定, and the steps of a source that has no login
+// and no Space. The backend says what each source has (sourceHas in util.js).
 // Other people wrote the names: esc() makes text of each of them.
 
 const SOURCES = [
@@ -26,25 +26,29 @@ function sourceChoice(){
   return `<fieldset class="sources"><legend>agent 在哪裡執行</legend>${options}</fieldset>
     <p class="small" id="source-wait" ${SENDING ? "" : "hidden"}>它正在回答。等它說完，或先按「停止」，才能換。</p>
     ${problem ? `<div class="note">${esc(problem)}</div>` : ""}
-    ${SOURCE_MSG ? `<div class="msgline err" role="alert">${esc(SOURCE_MSG)}</div>` : ""}`;
+    ${SOURCE_MSG ? `<div class="msgline err" role="alert">${esc(SOURCE_MSG)}</div>` : ""}${sourceQuestion()}`;
 }
 
-async function chooseSource(id){
+// confirmed: the student read which agents do not work there (source-question.js).
+async function chooseSource(id, confirmed = false){
   if (SOURCE_BUSY) return;
   SOURCE_BUSY = true; SOURCE_MSG = "";
   renderSettings();
-  const r = await postJSON("/api/agent-source", {source: id});
+  const r = await postJSON("/api/agent-source", {source: id, confirmed});
   SOURCE_BUSY = false;
-  if (!r.ok) SOURCE_MSG = r.data.error || "沒有換。請再試一次。";
+  SOURCE_ASKS = r.data.code === "agents_stay" ? {...r.data, source: id} : null;
+  if (!r.ok && !SOURCE_ASKS) SOURCE_MSG = r.data.error || "沒有換。請再試一次。";
   await loadStatus();   // followSource() shows the other source
   renderSettings();
-  document.getElementById(`source-${sourceId()}`)?.focus();
+  document.getElementById(SOURCE_ASKS ? "source-no" : `source-${sourceId()}`)?.focus();
 }
 
 // During a reply nobody can change the source. dock.js calls this when that changes.
 function syncSourceButtons(){
   for (const one of document.querySelectorAll("#settings [name=agent-source]"))
     one.disabled = SENDING || SOURCE_BUSY || !!STATUS?.source?.closed[one.value];
+  const yes = document.getElementById("source-yes");
+  if (yes) yes.disabled = SENDING || SOURCE_BUSY;
   document.querySelectorAll("#source-wait").forEach(text => { text.hidden = !SENDING; });
 }
 
@@ -54,6 +58,7 @@ function followSource(){
   if (!STATUS || !STATUS.source || sourceId() === SOURCE_SHOWN) return;
   const isFirst = SOURCE_SHOWN === null;
   SOURCE_SHOWN = sourceId();
+  SOURCE_ASKS = null;
   document.getElementById("delchat").title = sourceHas("login") ? "從平台刪除這個對話" : "刪除這個對話";
   if (isFirst) return;   // boot() loads the rest
   resetLoginData();
@@ -72,16 +77,8 @@ function sourceStep(){
 }
 
 function peopleStep(){
-  const title = "選擇 agent";
-  if (sourceIsClosed()) return stepCard(2, title, `<p>先完成第 1 步。</p>`, {locked: true});
-  const rows = PARTNER.agents.map((agent, i) => {
-    const on = isPartner(agent) && PARTNER.partner.state !== "gone";
-    return `<li><span class="who">${esc(agent.name)}</span>${agent.why ? `<span class="no">${esc(agent.why)}</span>`
-      : on ? `<span class="no">正在和它聊</span>`
-      : `<button type="button" class="save ghost small talk" onclick="talkTo(PARTNER.agents[${i}])" ${busy() ? "disabled" : ""}>和它聊</button>`}</li>`;
-  }).join("");
-  return stepCard(2, title, rows ? `<ul class="people">${rows}</ul>`
-    : `<p>還沒有 agent。請告訴 Coding Agent 你想做什麼。</p>`, {ok: !!STATUS.app_id});
+  if (sourceIsClosed()) return stepCard(2, "選擇 agent", `<p>先完成第 1 步。</p>`, {locked: true});
+  return stepCard(2, "選擇 agent", `<div id="project-agents">${agentList()}</div>`, {ok: !!STATUS.app_id});
 }
 
 function noLinksStep(){

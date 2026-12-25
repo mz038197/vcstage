@@ -102,6 +102,7 @@ const withoutPages = row => JSON.stringify(Object.entries(row).filter(([field]) 
 
 // The files do not know the light. When they say something new about a row, its light stays until the platform answered.
 function withPlatformAnswer(row){
+  if (!sourceHas("login")) return row;   // PEAS: the files know the light
   const isSame = other => rowKey(other) === rowKey(row);
   const before = SET.projectFiles.find(isSame), shown = (SET.project || []).find(isSame);
   if (!before || !shown) return row;
