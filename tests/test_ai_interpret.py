@@ -98,6 +98,7 @@ def test_the_router_gets_the_language_and_nothing_that_turns_on_the_original_wor
     there = router.realtime.connection()
     assert there.address.split("?")[0] == "/v1/realtime/translations"
     assert there.query == {"model": "vcr-auto"}
+    there.wait_for(lambda: there.sent("session.update"))   # the start can come first: the router answers its own settings too
     update, = there.sent("session.update")
     assert update["session"] == {"audio": {"input": {"transcription": None}, "output": {"language": "en"}}}
 
