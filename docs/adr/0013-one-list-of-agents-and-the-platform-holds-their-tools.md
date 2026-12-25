@@ -1,6 +1,6 @@
 # One list of agents, and the platform holds their tools and their model
 
-Status: proposed (VC-503). It amends ADR 0010. Vans agreed to the design on 2026-12-23 from a prototype. The final text is not agreed yet.
+Status: proposed (VC-503). It amends ADR 0010. Vans agreed to the design on 2026-12-23 from a prototype. The final text is not agreed yet. ADR 0014 amends it: for PEAS, the project holds the tools and the model.
 
 Before this decision, step 2 of the 連線設定 had two lists: 「這個專案在用」 and 「Space 裡其他的」. The first one also had agents of this project that no page used. Students did not understand the difference. An agent that was made somewhere else could only be used, so a group could not give it a tool from VCStage. Vans asked on 2026-12-23 for one list of all agents of the Space, in which each agent shows its state and can get its tools and its provider.
 

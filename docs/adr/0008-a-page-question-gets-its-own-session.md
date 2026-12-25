@@ -1,6 +1,6 @@
 # A 網頁提問 goes through VCStage, in a Session of its own
 
-Status: accepted on 2026-12-20 (VC-368). ADR 0007 (VC-370) says who can use this entry. ADR 0010 (proposed) amends the agent 名單, the 預設 agent and the text when an agent does not work. The details are in `docs/design/page-question.md`.
+Status: accepted on 2026-12-20 (VC-368). ADR 0007 (VC-370) says who can use this entry. ADR 0010 (proposed) amends the agent 名單, the 預設 agent and the text when an agent does not work. ADR 0014 amends it for PEAS: there a 網頁提問 has no Session on the platform, and a new image that `generate_image` of vans-mcp makes for an agent does not reload the stage. The details are in `docs/design/page-question.md`.
 
 The student's page must be able to ask a Remote Agent. So the page calls `agent.ask("question", { agent: "name" })` in `stage/agent.js`, and the shell sends the question to Agent Builder with the login that it already holds in memory. The page never gets the password or the token.
 

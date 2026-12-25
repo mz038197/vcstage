@@ -1,6 +1,6 @@
 # The agents of a project: made here or connected, and the pages say which ones are in use
 
-Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change.
+Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change. ADR 0014 amends it for PEAS: what a save and a delete do, and which agents can work.
 
 A student says to the Coding Agent: "Make me a pirate shopkeeper that also writes down snack orders." Before this decision, the student had to make that agent on the Agent Builder web page. Then the student had to tick it in a list. With this decision the agent is a file in the project, and VCStage makes the agent and its App on the platform from that file. An agent that already exists in the Space can be connected. There is no list to tick.
 

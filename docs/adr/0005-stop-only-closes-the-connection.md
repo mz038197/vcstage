@@ -1,6 +1,6 @@
 # Stop only closes the connection; the platform may finish the reply
 
-Status: accepted.
+Status: accepted. ADR 0014 amends it: what this ADR says about the platform and about the 我的工具 calls is only for Agent Builder. With PEAS too, the screen stops at once and shows the mark 「（已停止）」, the next message goes to the same Session, and that message has the note. After the student opens the Session again, the note can be missing.
 
 When the student clicks 停止, VCStage stops the screen and closes its `run_sse` connection to the Agent Builder platform. That is all it can do on the platform. The platform API v1.2.2 has no endpoint to cancel a run. Ch.14 lists only `CancelledError` ("用戶端斷線或請求被取消") and does not say if the run continues or if the reply goes into the Session.
 
