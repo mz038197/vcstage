@@ -34,7 +34,7 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands,
-               peas_install, project_agents_list, router_link,
+               peas_install, peas_model, project_agents_list, router_link, router_models,
                space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
@@ -1016,8 +1016,11 @@ def make_peas_agents() -> peas_agents.PeasAgents:
             if STATE.messages or ANSWERING.is_busy(peas_chat.PLACE, {file}):
                 raise Stop("chat_running", "右邊正在回答。請等它說完，再刪除。")
             yield
+
+    def open_models() -> list[str]:
+        return [router_models.AUTO] if MOCK else peas_model.open_with_link(AGENTS_FILE.parent)   # 模擬模式 asks nobody
     return peas_agents.PeasAgents(
-        AGENTS_FILE.parent, pages_now, partner, delete_chats, no_reply_of, why_peas_is_closed,
+        AGENTS_FILE.parent, pages_now, partner, delete_chats, no_reply_of, open_models, why_peas_is_closed,
         is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]))
 
 

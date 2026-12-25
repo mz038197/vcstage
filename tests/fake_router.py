@@ -47,7 +47,8 @@ class FakeRouter:
         self.picked = False                   # True: the teacher chose 學生自選. False: 自動
         self.shelves = {"/v1/audio/speech": ["openai@fake-speech", GOOGLE_SPEECH],
                         "/v1/audio/transcriptions": ["openai@fake-listen-1", "openai@fake-listen-2"],
-                        "/v1/decisions": ["openrouter@fake/decide-1", "openrouter@fake/decide-2"]}
+                        "/v1/decisions": ["openrouter@fake/decide-1", "openrouter@fake/decide-2"],
+                        "/v1": ["openai@fake-chat-1", "openrouter@fake/chat-2"]}   # the list of /v1/models: for a PEAS agent
         self.arrived = threading.Event()      # set when a request arrived
         self.may_answer = threading.Event()   # clear it to hold the answer
         self.may_answer.set()
@@ -92,9 +93,10 @@ class FakeRouter:
     def list_of_models(self, path, headers):
         """(status, JSON) for GET <path of a function>/models, or None."""
         shelf = path.removesuffix("/models")
-        if shelf == path or shelf not in CLOSED:
+        if shelf == path or shelf not in self.shelves:
             return None
         self.lists_asked.append(Received(path, headers, b""))
+        self.may_answer.wait()
         ids = self.shelves[shelf] if self.picked else ["vcr-auto"]
         return self.refusal_of_key(headers) or self.list_answer or (
             200, {"object": "list", "data": [{"id": name, "object": "model"} for name in ids]})
