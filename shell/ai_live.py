@@ -30,6 +30,8 @@ from .page_question import PageLeft
 
 RATE = 24000             # 每秒幾個聲音的點。每一點 2 個 byte（PCM16、單聲道）
 
+MOST_BYTES = 16 * 1024 * 1024   # router 的一個事件最多這麼大，和 router 從 OpenAI 收的上限一樣。聲音可以很長
+
 # 等待的上限。估計值。
 CLOSE_SECONDS = 0.5      # 關掉 router 的連線時，等它回答。要比 VCStage 關閉時等的 1 秒短
 FREE_SECONDS = 1.0       # 麥克風有人用時，等這麼久才說 busy，因為前一個可能正在結束
@@ -111,8 +113,15 @@ class Page:
         self.stop_at: float | None = None    # 什麼時候按了停止
 
     async def tell(self, **message) -> None:
+        await self._send(self._socket.send_json(message))
+
+    async def play(self, sound: bytes) -> None:
+        """給網頁播的聲音（PCM16、單聲道、RATE）。"""
+        await self._send(self._socket.send_bytes(sound))
+
+    async def _send(self, sending: Awaitable[None]) -> None:
         try:
-            await self._socket.send_json(message)
+            await sending
         except (WebSocketDisconnect, RuntimeError):
             raise PageLeft from None
 
@@ -223,7 +232,7 @@ class RouterLine:
     async def _open(self, key: str, model: str, session: dict, secure: ssl.SSLContext | None) -> None:
         connection = self._connection = await DirectConnect(
             self._entry.address(model), additional_headers={"Authorization": f"Bearer {key}"}, ssl=secure,
-            logger=SILENT_LOG, compression=None, open_timeout=None, close_timeout=CLOSE_SECONDS)
+            logger=SILENT_LOG, compression=None, max_size=MOST_BYTES, open_timeout=None, close_timeout=CLOSE_SECONDS)
         try:
             with suppress(ConnectionClosed):   # router 可能已經拒絕並關閉。原因還沒讀，在下面的 recv()
                 await self.send({"type": "session.update", "session": session})

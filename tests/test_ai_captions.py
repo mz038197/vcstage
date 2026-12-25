@@ -9,6 +9,7 @@ import base64
 import json
 import threading
 import time
+from contextlib import contextmanager
 
 import pytest
 import requests
@@ -35,8 +36,10 @@ def sound(seconds, loud=True):
 
 
 class Page:
+    entry = ENTRY
+
     def __init__(self, port, origin=None):
-        self._socket = connect(f"ws://127.0.0.1:{port}{ENTRY}", origin=origin, close_timeout=1, max_size=None,
+        self._socket = connect(f"ws://127.0.0.1:{port}{self.entry}", origin=origin, close_timeout=1, max_size=None,
                                proxy=None).__enter__()
 
     def send(self, **message):
@@ -78,9 +81,9 @@ class Page:
         self._socket.close_socket()
 
 
-@pytest.fixture
-def page(router, folder, monkeypatch):  # noqa: F811
-    """Call page() to open the captions in a browser on this computer. With `folder`, no test reads the key of a real 連結."""
+@contextmanager
+def browser(kind):
+    """VCStage runs. Call the result to open a page of this kind. test_ai_interpret.py has its own kind."""
     vcstage = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=0, lifespan="off", log_level="warning",
                                             timeout_graceful_shutdown=1))
     thread = threading.Thread(target=vcstage.run, daemon=True)
@@ -92,15 +95,27 @@ def page(router, folder, monkeypatch):  # noqa: F811
     pages = []
 
     def open_page(**options):
-        pages.append(Page(port, **options))
+        pages.append(kind(port, **options))
         return pages[-1]
 
-    open_page.port = port
-    yield open_page
-    for one in pages:
-        one.leaves()
-    vcstage.should_exit = True
-    thread.join(5)
+    def stop():
+        vcstage.should_exit = True
+        thread.join(5)
+
+    open_page.port, open_page.stops_vcstage = port, stop
+    try:
+        yield open_page
+    finally:
+        for one in pages:
+            one.leaves()
+        stop()
+
+
+@pytest.fixture
+def page(router, folder):  # noqa: F811
+    """Call page() to open the captions in a browser on this computer. With `folder`, no test reads the key of a real 連結."""
+    with browser(Page) as open_page:
+        yield open_page
 
 
 @pytest.fixture

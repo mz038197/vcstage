@@ -281,14 +281,15 @@ const ai = (() => {
   let listening = false;           // from ai.listen() until its text or its error
   let captionsUsed = false;        // the page called ai.captions() or ai.stopCaptions()
   const captioning = new Set();    // each 即時字幕 from ai.captions() until its end: { stop() }. At most one
+  const interpreting = new Set();  // the same for 即時口譯, until its last sound played
 
-  // 語音輸入 and 即時字幕 do not use the microphone together. In this page, listening and captioning say who has it. The
+  // These functions do not use the microphone together. In this page, listening, captioning and interpreting say who has it. The
   // shell does not know of a recording before it ends, so this lock of the browser is for the other tabs of VCStage.
   // The browser frees it when the page goes away. It returns the function that frees it.
   const MICROPHONE_WAIT = 1000;    // ms. The one before can be at its end
 
   function refuseWhenMicrophoneIsUsed() {
-    if (listening || captioning.size) throw fail("上一個還沒做完，請等一下。", "busy");
+    if (listening || captioning.size || interpreting.size) throw fail("上一個還沒做完，請等一下。", "busy");
   }
 
   function takeMicrophone() {
@@ -460,15 +461,60 @@ const ai = (() => {
     };
   }
 
+  // The player of the sound of a live function: PCM16, one channel, SOUND_RATE. It plays the parts one after the other.
+  const PLAY_AHEAD = 0.1;        // seconds between a part that comes to a silent player and its sound, so small delays make no gap
+
+  function livePlayer() {
+    let context;
+    let next = 0;                // when the next part starts, on the clock of context
+    let stopped = false;
+    let allPlayed = () => {};
+    const playing = new Set();   // the parts that did not end yet
+    return {
+      play(part) {   // an ArrayBuffer. It returns at once
+        if (stopped || !part.byteLength) return;
+        context ??= new AudioContext({ sampleRate: SOUND_RATE });
+        const points = Float32Array.from(new Int16Array(part), (point) => point / 32768);
+        const buffer = context.createBuffer(1, points.length, SOUND_RATE);
+        buffer.copyToChannel(points, 0);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(context.destination);
+        source.onended = () => {
+          playing.delete(source);
+          if (!playing.size) allPlayed();
+        };
+        playing.add(source);
+        if (next < context.currentTime) next = context.currentTime + PLAY_AHEAD;
+        source.start(next);
+        next += buffer.duration;
+      },
+      ended: () => new Promise((resolve) => {   // when all parts until now played, or at stop()
+        allPlayed = resolve;
+        if (!playing.size) resolve();
+      }),
+      stop() {   // silent at once, and for good
+        stopped = true;
+        playing.forEach((source) => source.stop());
+        playing.clear();
+        if (context && context.state !== "closed") context.close().catch(() => {});
+        allPlayed();
+      },
+    };
+  }
+
   // One live function, from the click of the user to its end: the microphone, the WebSocket to VCStage, the stop and the
   // end. The other side is Page in shell/ai_live.py: it also has the form of the messages. These are the parts of a function:
   //   use: its Chinese name. path: its address after /api/ai/. running: its own set, with { stop() } until its end.
   //   settings: what goes with the start. The shell checks them. onMessage(message) gets the messages of the function.
   //   onBreak(): VCStage is gone without an end. noBrowser: the code when this browser cannot do it.
-  async function live({ use, path, running, settings, onMessage, onBreak, noBrowser }) {
+  //   player: a livePlayer() for the sound from VCStage, or nothing. With it, the end comes after the last sound, and one
+  //   more stop() is silent at once.
+  async function live({ use, path, running, settings, onMessage, onBreak, noBrowser, player }) {
     refuseWhenMicrophoneIsUsed();
     let socket, end;
     let lost = null;   // the end when the microphone is gone. What VCStage still has comes first
+    let result = null;   // the end from VCStage, while the last sound still plays
     let started = false, stopping = false, over = false;
     const finished = new Promise((resolve) => { end = resolve; });
     const microphone = liveMicrophone(use, {
@@ -486,15 +532,26 @@ const ai = (() => {
       over = true;
       running.delete(current);
       microphone.release();
+      player?.stop();
       socket?.close();   // the shell then closes its connection to the router at once
       end({ code, message });
     };
+    const finishAfterSound = (code, message) => {
+      if (!player) return finish(code, message);
+      result = { code, message };
+      microphone.end();
+      player.ended().then(() => finish(code, message));
+    };
     const stop = () => {
-      if (!stopping && !over) {
+      if (over) return finished;
+      if (player && (stopping || result)) {
+        const { code, message } = result ?? lost ?? { code: "stopped", message: `${use}停止了。` };
+        finish(code, message);
+      } else if (!stopping) {
         stopping = true;
         if (started) {
           microphone.end().then(() => {
-            if (!over) socket.send(JSON.stringify({ type: "stop" }));   // the shell gives the last part, and then the end
+            if (!over && !result) socket.send(JSON.stringify({ type: "stop" }));   // the shell gives the last part, and then the end
           });
         } else {
           finish("stopped", `${use}停止了。`);
@@ -510,26 +567,30 @@ const ai = (() => {
     startFailed.catch(() => {});   // after the start, nobody waits for it
     const connect = () => new Promise((resolve, reject) => {
       socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ai/${path}`);
+      socket.binaryType = "arraybuffer";
       const lose = (code, message) => {
-        if (started) finish(code, message);
+        if (started) finishAfterSound(code, message);
         else reject(fail(message, code));
       };
       socket.onopen = () => socket.send(JSON.stringify({ type: "start", ...settings }));
       socket.onmessage = ({ data }) => {
-        if (over) return;
+        if (over || result) return;
+        if (typeof data !== "string") {
+          player?.play(data);
+          return;
+        }
         const message = JSON.parse(data);
         if (message.type === "started") {
           started = true;
           resolve();
         } else if (message.type === "ended") {
-          if (lost) finish(lost.code, lost.message);
-          else lose(message.code, message.message);
+          lose(lost?.code ?? message.code, lost?.message ?? message.message);
         } else {
           onMessage(message);
         }
       };
       socket.onclose = () => {   // without "ended": VCStage stopped
-        if (over) return;
+        if (over || result) return;
         try {
           onBreak?.();
         } finally {
@@ -581,6 +642,24 @@ const ai = (() => {
     captioning.forEach(({ stop }) => stop());
   };
 
+  // 即時口譯. The rules are in shell/ai_interpret.py: it also has the form of the messages.
+  // The first stop() ends the microphone, and the last translation still plays. The second one is silent at once.
+  async function interpret({ onText } = {}) {
+    return live({
+      use: "即時口譯",
+      path: "interpret",
+      running: interpreting,
+      settings: {},
+      onMessage: ({ type, text, original }) => {
+        if (type === "words") onText?.({ text, original });
+      },
+      noBrowser: "interpret_failed",
+      player: livePlayer(),
+    });
+  }
+
+  const stopInterpreting = () => interpreting.forEach(({ stop }) => stop());
+
   return {
     yesNo,
     choose,
@@ -590,5 +669,7 @@ const ai = (() => {
     listen,
     captions,
     stopCaptions,
+    interpret,
+    stopInterpreting,
   };
 })();
