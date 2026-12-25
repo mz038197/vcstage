@@ -59,14 +59,15 @@ def use_tool(reply, server, tool, args):
     if (CONTROL / "limits.json").exists():
         for name, value in json.loads((CONTROL / "limits.json").read_text(encoding="utf-8")).items():
             setattr(peas_results, name.upper(), value)
-    args = peas_results.arguments(tool, args)
-    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
+    params = {"name": tool, "arguments": peas_results.arguments(tool, args)}   # the chat file keeps what the model wrote
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
     request = urllib.request.Request(given["url"], json.dumps(call).encode(), {
         **given["headers"], "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
     reply.tool("1", "start", tool, tool_name=args.get("tool_name"))
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as answer:
-            said = json.loads(answer.read())["result"]["content"][0]["text"]
+            content = json.loads(answer.read())["result"]["content"]
+        said = "\n".join(one["text"] if one["type"] == "text" else f"[{one['type']}: {one['mimeType']}]" for one in content)
     except OSError as error:
         said = f"error {getattr(error, 'code', '')}"
     reply.tool("1", "end", tool, "ok", tool_name=args.get("tool_name"))

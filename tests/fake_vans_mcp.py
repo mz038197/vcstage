@@ -1,11 +1,25 @@
 """vans-mcp on a local port, for the tests of a PEAS agent (docs/adr/0014). It sends no mail and no message: it only keeps the
-calls and gives the answer that the test chose. The answers have the form of vans-mcp-server (src/vans_mcp_server/app.py)."""
+calls and gives the answer that the test chose. The answers have the form of vans-mcp-server (src/vans_mcp_server/app.py).
 
+fake_peas.py only calls a tool. The real MCP client of PEAS also asks who the server is and which tools it has."""
+
+import base64
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from shell import peas_vans_mcp
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"a picture"
+IMAGE = "\n[image: image/png]"   # peas-agent-core writes this in the place of an image
+
+
+def blocks(text):
+    """The content of an answer. An image is a block of its own."""
+    found = [{"type": "text", "text": text.removesuffix(IMAGE)}]
+    if text.endswith(IMAGE):
+        found.append({"type": "image", "mimeType": "image/png", "data": base64.b64encode(PNG).decode()})
+    return found
 
 
 class FakeVansMcp:
@@ -26,10 +40,17 @@ class FakeVansMcp:
         path = f"/generated-images/{token}"
         self.files[path] = status, headers, data if isinstance(data, list) else [data]
         return (f"已產生圖片（模型：fake）。\n下載網址（10 分鐘內有效，不需要金鑰）：{origin or self.origin}{path}\n"
-                "建議檔名：image-20261225-101010.png\n[image: image/png]")   # the last line is from peas-agent-core
+                "建議檔名：image-20261225-101010.png" + IMAGE)
 
     def refusal(self, code, message, **more):
         return json.dumps({"error": code, "message": message, **more}, ensure_ascii=False)
+
+    def about(self, asked):
+        if asked["method"] == "initialize":
+            return {"protocolVersion": asked["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "vans_mcp_server", "version": "0"}}
+        assert asked["method"] == "tools/list", asked
+        return {"tools": [{"name": name, "description": name, "inputSchema": {"type": "object"}} for name in peas_vans_mcp.IDS]}
 
     def close(self):
         self._server.shutdown()
@@ -38,15 +59,28 @@ class FakeVansMcp:
     def _handler(fake):
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
-                call = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["params"]
+                asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if "id" not in asked:   # a notification
+                    self._send(202, {"Content-Length": "0"}, [])
+                    return
+                if asked["method"] != "tools/call":
+                    self._answer(asked, fake.about(asked))
+                    return
+                call = asked["params"]
                 fake.calls.append((call["name"], call["arguments"]))
                 fake.keys.add(self.headers.get("Authorization"))
                 text = fake.answers.get(call["name"], "{}")
                 text = text.pop(0) if isinstance(text, list) else text
-                body = json.dumps({"result": {"content": [{"type": "text", "text": text}]}}).encode()
-                self._send(200, {"Content-Length": str(len(body))}, [body])
+                self._answer(asked, {"content": blocks(text)})
+
+            def _answer(self, asked, result):
+                body = json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": result}).encode()
+                self._send(200, {"Content-Type": "application/json", "Content-Length": str(len(body))}, [body])
 
             def do_GET(self):
+                if self.path == "/mcp/":   # the MCP client asks for a stream of the server, and this one has none
+                    self._send(405, {"Content-Length": "0"}, [])
+                    return
                 fake.asked.append((self.path, dict(self.headers)))
                 self._send(*fake.files.get(self.path, (404, {}, [b"no"])))
 

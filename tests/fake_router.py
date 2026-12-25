@@ -53,6 +53,7 @@ class FakeRouter:
         self.may_answer = threading.Event()   # clear it to hold the answer
         self.may_answer.set()
         self.closed = threading.Event()       # set when VCStage closed the connection of a held request
+        self.chat = None                      # the model of a PEAS agent: see stream(). None: answers() counts for it too
         self.answers()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
@@ -101,6 +102,67 @@ class FakeRouter:
         return self.refusal_of_key(headers) or self.list_answer or (
             200, {"object": "list", "data": [{"id": name, "object": "model"} for name in ids]})
 
+    def stream(self, handler, body):
+        """The stream of a chat model, as POST /v1/responses gives it: PEAS uses the Responses API. chat(body) gives the parts of
+        the answer: a text, (tool, arguments), or None. After None, the model says nothing more until VCStage closes the
+        connection."""
+        def send(kind, **fields):
+            handler.wfile.write(f"event: {kind}\ndata: {json.dumps({'type': kind, 'sequence_number': 0, **fields})}\n\n".encode())
+
+        def item(status, **fields):
+            return {"id": f"item_{len(done)}", "status": status, **fields}
+
+        def message(status, *texts):
+            content = [{"type": "output_text", "text": text, "annotations": []} for text in texts]
+            return item(status, type="message", role="assistant", content=content)
+
+        def end_message():
+            if said:
+                complete = message("completed", "".join(said))
+                send("response.output_item.done", output_index=len(done), item=complete)
+                done.append(complete)
+                said.clear()
+
+        response = {"id": "resp", "object": "response", "created_at": 0, "model": body["model"], "parallel_tool_calls": True,
+                    "tool_choice": "auto", "tools": []}
+        done, said = [], []   # the complete items of the answer, and the parts of the open text
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        handler.end_headers()
+        send("response.created", response={**response, "status": "in_progress", "output": []})
+        for part in self.chat(body):
+            if part is None:
+                handler.connection.settimeout(60)
+                try:
+                    gone = handler.connection.recv(1) == b""
+                except TimeoutError:
+                    gone = False
+                except OSError:
+                    gone = True
+                if gone:
+                    self.closed.set()
+                return
+            if isinstance(part, str):
+                if not said:
+                    send("response.output_item.added", output_index=len(done), item=message("in_progress"))
+                said.append(part)
+                send("response.output_text.delta", output_index=len(done), item_id=f"item_{len(done)}", content_index=0,
+                     delta=part, logprobs=[])
+            else:
+                end_message()
+                name, args = part
+                call = {"type": "function_call", "call_id": f"call_{len(body['input'])}_{len(done)}", "name": name}
+                send("response.output_item.added", output_index=len(done), item=item("in_progress", **call, arguments=""))
+                send("response.function_call_arguments.delta", output_index=len(done), item_id=f"item_{len(done)}",
+                     delta=json.dumps(args))
+                complete = item("completed", **call, arguments=json.dumps(args))
+                send("response.output_item.done", output_index=len(done), item=complete)
+                done.append(complete)
+        end_message()
+        usage = {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2, "input_tokens_details": {"cached_tokens": 0},
+                 "output_tokens_details": {"reasoning_tokens": 0}}
+        send("response.completed", response={**response, "status": "completed", "output": done, "usage": usage})
+
     @staticmethod
     def answers_now(handler, given):
         status, data = given
@@ -140,6 +202,9 @@ class FakeRouter:
                          or router.refusal_of_model(self.path, body))
                 if given:
                     router.answers_now(self, given)
+                    return
+                if router.chat and self.path == "/v1/responses":
+                    router.stream(self, json.loads(body))
                     return
                 status, headers, content = router._answer
                 self.send_response(status)
