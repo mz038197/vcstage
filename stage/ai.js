@@ -5,13 +5,13 @@
 // 要改這個檔案，也要一起看那裡。
 //
 // 失敗時都丟出 Error：message 是可以直接給使用者看的中文說明，code 給程式判斷（例如 "busy"）。
-// 即時字幕開始以後才失敗時，不丟出 Error，原因在 finished。
+// 即時字幕和即時通話開始以後才失敗時，不丟出 Error，原因在 finished。
 //
 // 每一種功能的規則：
 //   - 只在使用者按了以後才呼叫。不可以在打開網頁時或用計時器自動呼叫，因為會用掉額度。
 //   - 同一種一次一個。上一個還沒做完時，code 是 "busy"。
 //   - 等待時讓開始的按鈕不能按，按鈕上顯示「處理中…」。最多等 60 秒，超過時 code 是 "time_limit"。
-//     即時字幕的等待不一樣，寫在它自己的部分。
+//     即時字幕和即時通話的等待不一樣，寫在它們自己的部分。
 //   - 失敗時不可以自動再試。顯示 message，讓使用者自己決定。
 //   - 只有開這個專案的電腦可以用。別台電腦的 code 是 "not_this_computer"，網頁的其他部分要照常能用。
 //
@@ -35,6 +35,7 @@
 //   - 可以用的聲音寫在 shell/ai_speak.py。名字不對時，message 會列出可以用的名字。
 //   - 網頁要寫明這是 AI 的聲音。
 //   - 播新的以前，先用 ai.stopSpeaking() 停止舊的，不然兩個聲音會一起播。
+//   - 即時通話進行中不能用，code 是 "busy"。
 //   - 準備聲音時被停止，不算失敗：ai.speak 不丟出 Error，聲音不會播，finished 已經完成。
 //   - 「停止」按鈕在等待時也要能按。
 //   - 一段接一段念時，網頁要自己記住使用者按了停止，不要再念下一段。
@@ -63,7 +64,7 @@
 //   - 到 60 秒自動停，並且馬上轉成文字。之後呼叫 stop() 仍然拿得到文字。
 //   - stop() 可以呼叫很多次，都是同一個結果。錄音停止後，麥克風就關掉。
 //   - 網頁要寫明「錄音會送到 AI 服務」。錄音時顯示「正在錄音」，finished 以後就不要再顯示。
-//   - 即時字幕進行中不能用，code 是 "busy"。
+//   - 即時字幕或即時通話進行中不能用，code 是 "busy"。
 //   - 沒有權限時 code 是 "microphone_blocked"，沒有麥克風時是 "no_microphone"，沒有聽到聲音時是 "no_sound"。
 //
 // 例子（同一個按鈕開始和停止）：
@@ -109,7 +110,7 @@
 //   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務轉成字幕」，按以前就看得到。進行中顯示「正在聽」，finished 以後就不要再顯示。
 //   - 按了開始，到「正在聽」出現以前說的話，不會變成字。所以網頁也要在按鈕旁邊請使用者等「正在聽」出現再說話。
 //   - 「停止」按鈕永遠可以按，等待時也一樣。等待時被停止，不算失敗：ai.captions 不丟出 Error，finished 的 code 是 "stopped"。
-//   - 一次一個，也不能和語音輸入同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
+//   - 一次一個，也不能和語音輸入或即時通話同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
 //   - 網頁本來就有朗讀時，它的停止按鈕要用 ai.stopSpeaking()。舊的網頁只有 sound?.stop()，加了即時字幕以後，
 //     它在準備聲音時就停不下來，所以要一起改。
 //   - VCStage 不存聲音和文字。
@@ -122,7 +123,7 @@
 //     其他                   斷線或出錯，例如 "network" 和 "failed"
 //   不能開始的 code（丟出 Error）：
 //     "microphone_blocked"、"no_microphone"、"microphone_failed"   沒有權限、沒有麥克風、麥克風打不開
-//     "busy"                上一個還沒做完，或正在用語音輸入
+//     "busy"                上一個還沒做完，或正在用語音輸入或即時通話
 //     "not_open"            老師還沒開放即時字幕，要問老師
 //     "class_not_started"   課堂還沒開始
 //     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
@@ -162,6 +163,122 @@
 //         captionStatus.textContent = e.message;
 //       } finally {
 //         captionButton.disabled = false;
+//       }
+//     };
+//   </script>
+//
+// 即時通話：使用者和 AI 用聲音對話，像講電話。AI 可以用你列出的工具。規則在 shell/ai_call.py 和 shell/ai_call_tools.py。
+//   const call = await ai.call({ instructions: "你是點心店的店長。" });   // 接通就回來。只有 instructions 一定要寫
+//   ai.stopCall();                          // 掛斷。接通以前的等待和通話中都可以用。沒有通話時也可以呼叫
+//   call.stop();                            // 一樣是掛斷，可以呼叫很多次
+//   const { code, message } = await call.finished;   // 等它結束。message 是結束的原因，可以直接顯示
+//   await ai.call({ instructions, tools, onWords, onTool, greeting: false, words: false, voice: "cedar" });   // 全部的選項
+//   - instructions：AI 是誰、要做什麼。VCStage 會在前面加上固定的規則，所以不用再寫：AI 說台灣中文、說話簡短，
+//     改資料以前先複誦並等對方同意，工具失敗時照實說，缺少值時問使用者。
+//   - greeting：不寫時 AI 先打招呼。false 是等使用者先說話。
+//   - voice：marin（預設）、cedar、alloy、ash、ballad、coral、echo、sage、shimmer、verse。
+//   - 雙方的文字每次有變化，就呼叫 onWords(turns)。turns 是全部的話，照順序，每一句是 { who, text, done }。
+//     who 是 "user" 或 "ai"。done 是 true 時，這一句不會再有新的字。每次都是全部，所以直接換掉畫面上的字，不要接在後面。
+//     words 是 false 時只有聲音，不會呼叫 onWords。
+//   - 使用者可以插話，AI 的聲音馬上停。被打斷的那一句，文字是照播放的時間估計的，可能差幾個字。
+//   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務」、「這是 AI 的聲音」和「建議戴耳機」，按以前就看得到。
+//   - 「掛斷」按鈕永遠可以按，等待時也一樣。等待時掛斷，不算失敗：ai.call 不丟出 Error，finished 的 code 是 "stopped"。
+//   - 會自己結束：一次最多 15 分鐘、連續 3 分鐘沒有人說話，或下課。斷線或出錯時也會結束。
+//     網頁不可以自己重撥，要由使用者再按一次。新的一通不記得上一通。
+//   - 關掉或重新整理網頁時，馬上掛斷。stage/ 裡的檔案改變時，VCStage 會重新整理網頁，所以也會掛斷。改資料庫不會。
+//   - 一次一通，也不能和語音輸入或即時字幕同時用：第二個的 code 是 "busy"。
+//   - 通話開始時，這個網頁的朗讀會停止。別的分頁已經在播的朗讀不會停。通話中呼叫 ai.speak，code 是 "busy"。決策照常能用。
+//   - VCStage 不存聲音和文字。
+//
+//   通話的工具：tools 是一個清單，AI 只能用裡面的。會刪除或大量修改資料的工具不可以放進來，因為 AI 可能聽錯，也可能忘了先問。
+//   - 文字是「我的工具」的英文名字，例如 "order_snack"。VCStage 執行它，檔案在 tools/。
+//   - 物件是網頁自己的功能，由網頁執行：{ name, title, purpose, values: [{ name, label, type, required }], run }
+//     一定要寫的是 name、purpose 和 run。每一個值一定要寫 name 和 type。
+//     name 是英文名字，title 和 label 是中文名稱。AI 看 purpose 決定什麼時候用。
+//     值的 type 是 "text"（文字）、"integer"（整數）、"decimal"（小數）或 "yes_no"（是或否）。
+//     required 是 false 時可以不填。沒有填的值，run 收到的物件裡沒有它。
+//   - run({ kind }) 收到一個物件，裡面是填好的值。它可以是 async。用 return 告訴 AI 結果。沒有 return 時，AI 只知道做完了。
+//   - 給 AI 的結果最多 2000 字，後面的會拿掉。兩種工具都一樣。
+//   - 兩種工具都最多 30 秒，超過時算失敗。網頁的功能停不下來，超過以後可能還在瀏覽器裡執行。
+//   - 一次做一個，照順序。同一個工具、同樣的值還沒有結果時，不會再做一次。所以要能一次訂兩份一樣的，就加一個數量的值。
+//   - onTool({ name, title, state, message })：state 是 "started"、"done" 或 "failed"。title 是中文名稱。
+//     message 只有 "failed" 時才有，是完整的原因。顯示它，使用者才能告訴 Coding Agent。
+//   - 通話結束時，已經開始的工具會做完，還沒開始的不會做。這時 onTool 不會再說做完了，所以 finished 以後，網頁要自己拿掉「正在使用」。
+//
+//   結束的 code（在 finished）：
+//     "stopped"             使用者掛斷了
+//     "time_limit_reached"  到 15 分鐘
+//     "no_activity"         3 分鐘沒有人說話
+//     "class_ended"         下課了
+//     "replaced"            在別的地方打了新的一通
+//     "microphone_lost"     麥克風中途斷了。接通以前就斷時，是丟出 Error
+//     "network"、"failed"、"too_many"   斷線、AI 服務出錯，或太多人在用
+//     "not_open"、"key_rejected"        老師關掉了模型，或課堂金鑰不能用了
+//   不能開始的 code（丟出 Error）：
+//     "microphone_blocked"、"no_microphone"、"microphone_failed"   沒有權限、沒有麥克風、麥克風打不開
+//     "busy"                上一個還沒做完，或正在用語音輸入或即時字幕
+//     "not_open"            老師還沒開放即時通話，要問老師
+//     "class_not_started"   課堂還沒開始
+//     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
+//     "no_instructions"     沒有寫 instructions
+//     "unknown_voice"       沒有這個聲音，message 會列出可以用的
+//     "wrong_tools"         tools 有一個不能用，例如名字不存在、重複，或格式不對。message 會說是哪一個、怎麼改
+//     "bad_request"         greeting 或 words 不是 true 或 false
+//     "time_limit"          15 秒還沒接通
+//     "failed"              AI 服務不能用
+//     "call_failed"         這個瀏覽器不能用
+//     另外有 "network"、"too_many" 和 "not_this_computer"
+//
+// 例子（即時通話）：
+//   先做好「我的工具」的「登記點心」（tools/order_snack.py）。沒有它時，code 是 "wrong_tools"，電話打不通。
+//   <button id="callButton">打電話給店長</button>
+//   <button id="hangUpButton">掛斷</button>
+//   <small>聲音會送到 AI 服務。這是 AI 的聲音。建議戴耳機。</small>
+//   <p id="callStatus" role="status"></p>
+//   <p id="toolStatus" role="status"></p>
+//   <p id="menu"></p>
+//   <p id="callWords" style="white-space: pre-wrap"></p>
+//   <script src="ai.js"></script>
+//   <script>
+//     const SNACKS = { 熱的: "雞蛋糕、紅豆湯", 冰的: "布丁、仙草" };
+//     const showMenu = {
+//       name: "show_menu",
+//       title: "顯示菜單",
+//       purpose: "客人想知道有什麼點心時，在畫面上顯示菜單。",
+//       values: [{ name: "kind", label: "種類，只能是「熱的」、「冰的」或「全部」", type: "text" }],
+//       run: ({ kind }) => {
+//         menu.textContent = SNACKS[kind] ?? Object.values(SNACKS).join("、");
+//         return `畫面上的菜單：${menu.textContent}`;   // AI 會看到這一句
+//       },
+//     };
+//     hangUpButton.onclick = () => {
+//       if (callButton.disabled) callStatus.textContent = "正在掛斷…";
+//       ai.stopCall();
+//     };
+//     callButton.onclick = async () => {
+//       callButton.disabled = true;
+//       callStatus.textContent = "接通中…";
+//       toolStatus.textContent = "";
+//       callWords.textContent = "";
+//       try {
+//         const call = await ai.call({
+//           instructions: "你是點心店的店長。客人要訂點心時，問客人的名字和要哪一種點心，再登記。",
+//           tools: ["order_snack", showMenu],   // 一個「我的工具」和一個網頁的功能
+//           onWords: (turns) => {
+//             callWords.textContent = turns.map(({ who, text }) => `${who === "ai" ? "店長" : "你"}：${text}`).join("\n");
+//           },
+//           onTool: ({ title, state, message }) => {
+//             toolStatus.textContent = { started: `正在使用：${title}`, done: "", failed: message }[state];
+//           },
+//         });
+//         callStatus.textContent = "通話中";
+//         const end = await call.finished;
+//         callStatus.textContent = end.message;   // 結束的原因
+//       } catch (e) {
+//         callStatus.textContent = e.message;
+//       } finally {
+//         callButton.disabled = false;
+//         if (toolStatus.textContent.startsWith("正在使用")) toolStatus.textContent = "";
 //       }
 //     };
 //   </script>
