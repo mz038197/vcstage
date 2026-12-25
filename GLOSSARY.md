@@ -42,7 +42,7 @@ One MCP server that the agent can use. For a Remote Agent, it is in the student'
 _Avoid_: MCP Server
 
 **我的工具** (my tool):
-One tool that the student owns in this project: one Python function that does one job, such as 登記點心. The Remote Agent and the Coding Agent can both use it, and it runs only on the student's computer.
+One tool that the student owns in this project: one Python function that does one job, such as 登記點心. The Remote Agent, a PEAS agent and the Coding Agent can use it, and so can the AI of a 即時通話 when the page names the tool. It runs only on the student's computer.
 _Avoid_: MCP 工具 (that is a whole MCP server on the platform), Local Tool (that is a tool of VansPod), 外掛, plugin
 
 **試用** (try-out):
@@ -136,6 +136,10 @@ _Avoid_: 語音 (it does not tell which direction), STT on the screen of the stu
 **即時字幕** (live captions):
 Words that appear on the page of the student while a person speaks. They end when the user stops them, when a limit passes, or when the page closes or loads again. They also end after a lost connection, after the microphone is lost, or after an error that ends the connection.
 _Avoid_: 語音輸入 (that gives the text once, after the recording), 逐字稿 (VCStage saves nothing), 即時口譯 (that is another language), 字幕 without 即時
+
+**即時通話** (live call):
+A spoken conversation between a person and an AI on the page of the student. The page says who the AI is and which tools it can use. No Remote Agent and no PEAS agent takes part.
+_Avoid_: 語音對話 (that is the name on the router page of the teacher), 語音輸入 (nobody answers there), 網頁提問 (that asks an agent, in text), 通話 without 即時
 
 **即時口譯** (live interpretation):
 A person speaks one language to the page of the student, and the page gives the same words in one other language, as text and, if the page does not turn it off, as sound, while the person speaks. No one answers.
