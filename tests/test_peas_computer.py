@@ -1,0 +1,214 @@
+"""這台電腦 of a PEAS agent (docs/adr/0014): the tools that read and write files and run commands. The tests go through the HTTP
+entries of VCStage and the 確認視窗. fake_peas.py takes the place of the program, and the tests of the file tools use the real
+shell/peas/program.py with small packages (peas_stubs/run_program.py)."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import requests
+from fake_router import KEY, router  # noqa: F401 (a fixture)
+from fake_router_oauth import LINKED_KEY
+from peas_project import peas  # noqa: F401 (a fixture)
+from test_agent_source import CAPTAIN, words
+from test_peas_my_tools import tools, window  # noqa: F401 (fixtures)
+
+from shell import peas_agreement, server
+
+FILES = ["read_file", "write_file", "edit_file", "list_dir"]
+
+
+@pytest.fixture(autouse=True)
+def this_computer_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(peas_agreement, "KEY_FILE", tmp_path / "home" / "agreement.key")
+
+
+def group(window, file="captain"):  # noqa: F811
+    return next(one for one in window.plan("agent", file)["agent"]["tools"]["groups"] if one["name"] == "這台電腦")
+
+
+def ticks(window, file="captain"):  # noqa: F811
+    return {one["id"]: one["on"] for one in group(window, file)["ticks"]}
+
+
+def save(window, file="captain", **changes):  # noqa: F811
+    return window.answer(window.plan("agent", file), "save", changes={"tools": changes})
+
+
+def from_git(project, file="captain", **choices):
+    (project.root / "agents" / f"{file}.peas.json").write_text(json.dumps(choices), encoding="utf-8")
+
+
+def given(project, text="你好"):
+    """The tools of this computer that the agent got with a message, and what the student read before the answer."""
+    events = project.say(text)
+    return project.starts()[-1]["builtin_tools"], [one for one in events if "notice" in one]
+
+
+# --- the ticks and the agreement
+
+
+def test_a_new_agent_has_no_tool_of_this_computer(tools, window):  # noqa: F811
+    assert ticks(window) == {"files": False, "commands": False}
+    assert given(tools) == ([], [])
+
+
+def test_the_student_agrees_one_time_and_then_the_tools_run(tools, window):  # noqa: F811
+    warning = group(window)["warning"]
+    assert warning["agreed"] is False
+    for part in ("專案外", ".env", "自己承擔"):
+        assert part in warning["text"]
+    assert save(window, files=True, agree=True)["ok"]
+    assert given(tools) == (FILES, [])
+    assert group(window)["warning"]["agreed"] is True
+    assert save(window, commands=True)["ok"]   # the same agent, so no second time
+    assert given(tools) == ([*FILES, "exec"], [])
+    assert save(window, files=False)["ok"]
+    assert given(tools) == (["exec"], [])
+
+
+def test_without_the_agreement_nothing_is_saved(tools, window):  # noqa: F811
+    refused = save(window, commands=True)
+    assert not refused["ok"] and "同意" in refused["message"]
+    assert ticks(window)["commands"] is False
+    assert save(window, my_tools=False)["ok"]   # the other groups have no warning
+
+
+def test_the_ticks_are_in_git_and_the_agreement_is_not(tools, window):  # noqa: F811
+    save(window, commands=True, agree=True)
+    assert json.loads((tools.root / "agents" / "captain.peas.json").read_text(encoding="utf-8")) == {"commands": True}
+    new = {path.relative_to(tools.root).as_posix() for path in tools.root.rglob("*") if b"captain" in path.name.encode() or "agree" in path.name}
+    assert new == {"agents/captain.md", "agents/captain.peas.json", ".vcstage/peas-agreed.json"}
+
+
+def test_ticks_from_git_do_nothing_until_the_student_agrees(tools, window):  # noqa: F811
+    from_git(tools, files=True, commands=True)
+    got, [notice] = given(tools)
+    assert got == [] and "同意" in notice["notice"] and notice["agent_window"] == "captain"
+    assert group(window)["warning"]["agreed"] is False
+    assert save(window, agree=True)["ok"]   # the ticks are there already
+    assert given(tools) == ([*FILES, "exec"], [])
+
+
+def test_the_agreement_is_only_for_one_agent(tools, window):  # noqa: F811
+    save(window, files=True, agree=True)
+    from_git(tools, "cook", files=True)
+    tools.talk_to("廚師")
+    got, [notice] = given(tools)
+    assert got == [] and notice["agent_window"] == "cook"
+    assert save(window, "cook", agree=True)["ok"]
+    assert given(tools) == (FILES, [])
+
+
+@pytest.mark.parametrize("changes", [{"agree": False}, {"agree": 1}, {"files": 1, "agree": True}, {"files": None, "agree": True}])
+def test_a_choice_that_the_window_does_not_have_agrees_to_nothing(tools, window, changes):  # noqa: F811
+    assert not save(window, **changes)["ok"]
+    assert group(window)["warning"]["agreed"] is False
+
+
+def test_a_tick_that_is_not_true_or_false_gives_no_tools(tools, window):  # noqa: F811
+    save(window, files=True, agree=True)
+    from_git(tools, commands="yes")
+    got, [notice] = given(tools)
+    assert got == [] and "agents/captain.peas.json" in notice["notice"]
+
+
+# --- only the student on the screen of this computer
+
+
+def test_an_agreement_in_a_file_of_the_project_does_not_count(tools, window):  # noqa: F811
+    from_git(tools, commands=True, agree=True, agreed=True)
+    assert given(tools)[0] == []
+    save(window, commands=True, agree=True)
+    file = tools.root / ".vcstage" / "peas-agreed.json"
+    agreed = json.loads(file.read_text(encoding="utf-8"))
+    from_git(tools, "cook", commands=True)
+    tools.talk_to("廚師")
+    for forged in (True, "cook", agreed["captain"]):   # also the real one of another agent
+        file.write_text(json.dumps({**agreed, "cook": forged}), encoding="utf-8")
+        assert given(tools)[0] == [], forged
+    tools.talk_to("船長")
+    assert given(tools)[0] == ["exec"]
+
+
+@pytest.mark.parametrize("text", ["{broken", "[]", "", '{"captain": 5}'])
+def test_a_broken_file_is_no_agreement_and_the_student_can_agree_again(tools, window, text):  # noqa: F811
+    from_git(tools, commands=True)
+    (tools.root / ".vcstage" / "peas-agreed.json").write_text(text, encoding="utf-8")
+    assert given(tools)[0] == []
+    assert save(window, agree=True)["ok"]
+    assert given(tools)[0] == ["exec"]
+
+
+def test_a_copy_of_the_whole_project_on_another_computer_asks_again(tools, window, tmp_path, monkeypatch):  # noqa: F811
+    save(window, commands=True, agree=True)
+    here = peas_agreement.KEY_FILE
+    monkeypatch.setattr(peas_agreement, "KEY_FILE", tmp_path / "another home" / "agreement.key")
+    assert given(tools)[0] == []
+    assert save(window, agree=True)["ok"] and given(tools)[0] == ["exec"]
+    monkeypatch.setattr(peas_agreement, "KEY_FILE", here)
+    assert given(tools)[0] == []
+
+
+def test_no_page_and_no_command_can_agree(tools, window):  # noqa: F811
+    from_git(tools, commands=True)
+    plan = window.plan("agent", "captain")
+    body = {"plan_id": plan["plan_id"], "choice": "save", "changes": {"tools": {"agree": True}}}
+    address = window.window.url
+    code = json.loads((tools.root / ".vcstage" / "agent.key").read_text(encoding="utf-8"))["code"]
+    own = address.rstrip("/")
+    for path, headers in [("window/answer", {"Origin": "http://127.0.0.1:8790", "Sec-Fetch-Site": "same-site"}),   # a page on the stage
+                          ("window/answer", {"X-VCStage-Code": code}),   # a command, without a browser
+                          ("command/save", {"X-VCStage-Code": code}), ("command/answer", {"X-VCStage-Code": code}),
+                          ("command/send", {"X-VCStage-Code": code, "Origin": own})]:
+        answer = requests.post(address + path, json=body, headers=headers, timeout=15)
+        assert answer.status_code in (403, 404), path
+    assert given(tools)[0] == []
+    assert window.answer(plan, "save", **{"changes": body["changes"]})["ok"]   # the same words from the window
+    assert given(tools)[0] == ["exec"]
+
+
+def test_a_new_agent_with_the_name_of_a_deleted_one_asks_again(tools, window):  # noqa: F811
+    save(window, commands=True, agree=True)
+    assert window.answer(window.plan("delete", "captain"), "delete")["ok"]
+    tools.write_agent("captain", CAPTAIN)
+    from_git(tools, commands=True)
+    tools.talk_to("船長")
+    assert given(tools)[0] == []
+
+
+def test_a_deletion_that_does_not_work_keeps_the_agreement(tools, window, monkeypatch):  # noqa: F811
+    save(window, commands=True, agree=True)
+    given(tools)
+
+    def fails(*_ids):
+        raise PermissionError("a program has the file")
+    monkeypatch.setattr(server.STATE.peas, "delete_chats", fails)
+    assert not window.answer(window.plan("delete", "captain"), "delete")["ok"]
+    assert given(tools) == (["exec"], [])
+
+
+def test_an_agreement_that_cannot_be_written_changes_nothing(tools, window):  # noqa: F811
+    peas_agreement.KEY_FILE.parent.parent.mkdir(exist_ok=True)
+    peas_agreement.KEY_FILE.parent.write_text("a file, so there is no folder")
+    assert not save(window, commands=True, agree=True)["ok"]
+    assert ticks(window)["commands"] is False
+
+
+# --- what a command can get
+
+
+def test_the_program_that_runs_the_commands_has_no_key_in_its_environment(tools, window, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("VCR_API_KEY", KEY)
+    monkeypatch.setenv("MITAC_PASSWORD", "a-word-of-the-login")
+    monkeypatch.setenv("NORMAL_SETTING", "stays")
+    save(window, commands=True, agree=True)
+    given(tools)
+    [program] = tools.programs()
+    code = server.STATE.tool_port.code
+    assert code in str(tools.starts()) and LINKED_KEY in str(tools.starts())   # only through stdin
+    for secret in (code, LINKED_KEY, KEY, "a-word-of-the-login"):
+        assert secret not in str(program["env"]) + str(program["argv"])
+    assert program["env"]["NORMAL_SETTING"] == "stays"

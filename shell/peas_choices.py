@@ -3,6 +3,7 @@
 One JSON object. A key that is not there has its default. This module does not know the keys: who uses one also checks it.
     model      the id of a model at the router (peas_model.py)
     my_tools   true or false: 我的工具 (peas_tools.py)
+    files, commands   true or false: 這台電腦 (peas_tools.py). It also needs the agreement of the student (peas_agreement.py)
 The Coding Agent and git can change the file too, so read it again for each use.
 """
 

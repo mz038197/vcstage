@@ -22,7 +22,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import agent_files, agent_list, agent_names, agent_state, my_tools, peas_choices, peas_model, peas_tools
+from . import agent_files, agent_list, agent_names, agent_state, my_tools, peas_agreement, peas_choices, peas_model, peas_tools
 from .agent_files import AgentFile
 from .agent_work import Desk, Plan, Stop, check_file_name, no_such_file, not_written, settings_from
 from .mitac import MitacError
@@ -227,11 +227,12 @@ class PeasAgents:
         changes = given.get("changes")
         if not isinstance(changes, dict) or not changes or not changes.keys() <= {"model", "tools"}:
             raise Stop("wrong_choice")
-        new, seen = {}, plan.seen["model"]
+        new, seen, agrees = {}, plan.seen["model"], False
         if "model" in changes:
             new["model"] = peas_model.check(changes["model"], seen)
         if "tools" in changes:
-            new.update(peas_tools.choices_of(changes["tools"]))
+            ticks, agrees = peas_tools.choices_of(self._root, plan.file, changes["tools"])
+            new.update(ticks)
         self._file(plan.file)   # it is still there
         try:
             if "tools" in changes:   # each tick is on or off, so there are never two different new values
@@ -239,7 +240,10 @@ class PeasAgents:
             if "model" in changes and peas_model.choice(self._root, plan.file) not in (seen["chosen"], new["model"]):
                 # the student sees what is there now
                 raise Stop("choices_changed", "剛剛有人改過這個 agent 的模型，所以沒有儲存。請再看一次。", plan=self.plan_agent(plan.file))
-            peas_choices.change(self._root, plan.file, new)
+            if agrees:   # first: without it, no tick is saved
+                peas_agreement.give(self._root, plan.file)
+            if new:
+                peas_choices.change(self._root, plan.file, new)
         except peas_choices.BadChoices as bad:   # nobody writes over it
             raise Stop("not_written", f"沒有儲存。{bad}")
         return self._result(plan.file, plan.name)
@@ -314,13 +318,18 @@ class PeasAgents:
             if self._file(plan.file).version != plan.seen["version"]:
                 raise Stop("file_changed", CHANGED, plan=self.plan_delete(plan.file))
             moved: list[tuple[Path, Path]] = []
+            agreed = peas_agreement.has(self._root, plan.file)
             try:
                 self._put_away(plan.file, moved)
+                peas_agreement.forget(self._root, plan.file)   # a new agent with this file name must ask again
                 try:
                     self._delete_chats(plan.file)
                 except (MitacError, OSError):
                     raise Stop("not_written", CHATS_STAY)
             except BaseException:
+                if agreed:
+                    with suppress(OSError):   # then it asks the student again
+                        peas_agreement.give(self._root, plan.file)
                 put_back(moved)
                 raise
         for _path, away in moved:

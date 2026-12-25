@@ -246,14 +246,17 @@ class Run:
 
     def _start(self) -> dict:
         python = Path(self._program.command[0])
-        given = peas_tools.servers(self._root, self._chat.ids[1], self._client.my_tools_port)
+        file = self._chat.ids[1]
+        given = peas_tools.servers(self._root, file, self._client.my_tools_port, this_computer=True)   # the student wrote this message
         for notice in given.notices:
             self._items.put(notice_item(notice))
+        if given.asks:
+            self._items.put({**notice_item(peas_tools.NOT_AGREED), "agent_window": file})
         return {"id": self._id, "chat_file": str(self._chat.file), "project": str(self._root),
                 "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
                 "instructions": self._instructions, "message": self._sent_text, "max_tool_rounds": MAX_TOOL_ROUNDS,
                 "model": {"url": ai.ROUTER, "name": self._model, "key": self._key},
-                "mcp_servers": given.servers}
+                "mcp_servers": given.servers, "builtin_tools": given.builtin_tools}
 
     # --- from the program, on its thread
 
@@ -320,7 +323,8 @@ def chats_folder(root: Path, file: str) -> Path:
 
 
 def notice_item(text: str) -> dict:
-    """The student must know it, and the reply goes on. It is only on the screen: neither the chat nor the agent keeps it."""
+    """The student must know it, and the reply goes on. It is only on the screen: neither the chat nor the agent keeps it.
+    With agent_window, the file of an agent, dock.js shows a button that opens its window."""
     return {"notice": text}
 
 
