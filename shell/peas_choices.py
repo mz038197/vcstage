@@ -3,6 +3,7 @@
 One JSON object. A key that is not there has its default. This module does not know the keys: who uses one also checks it.
     model      the id of a model at the router (peas_model.py)
     my_tools   true or false: 我的工具 (peas_tools.py)
+    vans_mcp   the names of the ticked tools of vans-mcp (peas_vans_mcp.py)
 The Coding Agent and git can change the file too, so read it again for each use.
 """
 
@@ -45,7 +46,9 @@ def read(root: Path, file: str) -> dict:
 
 
 def change(root: Path, file: str, changes: dict) -> None:
-    """Write these keys. The other ones stay. None takes a key away. A file that nobody can read stays as it is: BadChoices. An OSError: not written."""
+    """Write these keys. The other ones stay. None takes a key away. A function gets the value of now, or None, and gives the new
+    one. A file that nobody can read stays as it is: BadChoices. An OSError: not written."""
     with LOCK:
-        data = {**read(root, file), **changes}
+        data = read(root, file)
+        data.update({key: value(data.get(key)) if callable(value) else value for key, value in changes.items()})
         write_json(path(root, file), {key: value for key, value in data.items() if value is not None})

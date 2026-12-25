@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent.parent / "shell" / "peas"))
 
 import peas_protocol as protocol  # noqa: E402
+import peas_results  # noqa: E402
 import peas_serve  # noqa: E402
 
 CONTROL = Path(os.environ["FAKE_PEAS"])
@@ -64,7 +65,7 @@ def use_tool(reply, server, tool, args):
     except OSError as error:
         said = f"error {getattr(error, 'code', '')}"
     reply.tool("1", "end", tool, "ok", tool_name=args.get("tool_name"))
-    reply.text(said)
+    reply.text(peas_results.after(given, said, reply))
 
 
 STEPS = {   # a true value: the reply was stopped
@@ -81,6 +82,7 @@ STEPS = {   # a true value: the reply was stopped
     "child": child,
     "use": use_tool,
     "no_server": lambda reply, server, why: reply.no_server(server, why),
+    "no_tools": lambda reply, server, tools: reply.no_tools(server, tools),
 }
 
 

@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent))   # python -I leaves this folder out
 
 import peas_protocol as protocol  # noqa: E402
+import peas_results  # noqa: E402
 from peas_serve import Failed, Reply, serve  # noqa: E402
 
 
@@ -38,6 +39,8 @@ def load():
                 long_term_memory=False, session_file=start["chat_file"], mcp_servers=start["mcp_servers"])
             for server, why in agent.mcp_failed.items():
                 reply.no_server(server, why)
+            for server, tools in agent.mcp_missing.items():
+                reply.no_tools(server, tools)
             agent.chat(start["message"], on_token=reply.text, on_reasoning=lambda _text: reply.thinking(),
                        on_tool_event=on_tool, stop=stop)
         except openai.APIStatusError as error:
