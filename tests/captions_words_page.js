@@ -50,6 +50,7 @@ const tests = {
   async the_example_says_where_the_sound_goes_before_the_click() {
     open();
     assert.ok(html.includes("聲音會送到 AI 服務轉成字幕"));
+    assert.ok(html.includes("等「正在聽」出現再說話"));   // the words before it are lost
     assert.match(html, /<span id="captionDraft" style="[^"]+">/);   // the draft looks different
     assert.doesNotMatch(html, /<span id="captionText"[^>]*(opacity|color)/);
     assert.deepEqual([asked.length, sockets.length], [0, 0]);   // only a click starts it

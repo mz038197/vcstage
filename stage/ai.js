@@ -107,6 +107,7 @@
 //     這時草稿馬上定下來，最後一刻說的話可能沒有字。網頁不可以自己再開始，要由使用者再按一次。
 //   - 斷線或出錯時也會停，不會自動重連。已經出現的字會留著。關掉或重新整理網頁時，馬上停。
 //   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務轉成字幕」，按以前就看得到。進行中顯示「正在聽」，finished 以後就不要再顯示。
+//   - 按了開始，到「正在聽」出現以前說的話，不會變成字。所以網頁也要在按鈕旁邊請使用者等「正在聽」出現再說話。
 //   - 「停止」按鈕永遠可以按，等待時也一樣。等待時被停止，不算失敗：ai.captions 不丟出 Error，finished 的 code 是 "stopped"。
 //   - 一次一個，也不能和語音輸入同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
 //   - 網頁本來就有朗讀時，它的停止按鈕要用 ai.stopSpeaking()。舊的網頁只有 sound?.stop()，加了即時字幕以後，
@@ -134,7 +135,7 @@
 // 例子（即時字幕）：
 //   <button id="captionButton">開始字幕</button>
 //   <button id="stopCaptionButton">停止字幕</button>
-//   <small>聲音會送到 AI 服務轉成字幕。</small>
+//   <small>聲音會送到 AI 服務轉成字幕。請等「正在聽」出現再說話。</small>
 //   <p id="captionStatus" role="status"></p>
 //   <p style="white-space: pre-wrap"><span id="captionText"></span><span id="captionDraft" style="opacity: 0.6; text-decoration: underline dotted"></span></p>
 //   <script src="ai.js"></script>
