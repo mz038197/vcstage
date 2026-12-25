@@ -5,8 +5,9 @@ router. The router sends the browser back to RETURN_PATH on the port of the 確�
 VCStage exchanges the code for the key, with PKCE S256. The return counts one time, and only for the newest 連結.
 
 The key is in .vcstage/router-link.json, which is not in git. The other parts of VCStage ask linked_key(), and they call
-key_refused() when the router or vans-mcp answers 401. The key must not get into an answer, an address, a log or an error:
-so this file never shows a text of the router, and each error of requests ends here.
+key_refused() when the router answers 401. A refusal of vans-mcp does not count: the PEAS program gets it, and the agent goes on
+without these tools. The key must not get into an answer, an address, a log or an error: so this file never shows a text of the
+router, and each error of requests ends here.
 """
 
 from __future__ import annotations
