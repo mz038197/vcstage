@@ -52,6 +52,18 @@ async function click(id, textContent, onclick) {
   await settle();
 }
 
+const STOPS = true, GOES_ON = false;
+/** A click on a stop button while a 朗讀 is in preparation: does the 朗讀 stop? */
+async function clickWhilePreparing({ id = "stopButton", label = "停止", onclick }, stops) {
+  const speaking = ai.speak("歡迎");
+  await until(() => calls.length === 1);
+  await click(id, label, onclick);
+  assert.equal(calls[0].signal.aborted, stops);
+  calls[0].answer();
+  await speaking;
+  assert.deepEqual(sounds.map(({ playing }) => playing), stops ? [] : [true]);
+}
+
 async function end(socket, captions, message = STOPPED) {
   socket.says({ type: "ended", ...message });
   return plain(await captions.finished);
@@ -170,52 +182,67 @@ const tests = {
     await starting;
   },
 
-  async the_stop_button_of_captions_does_not_stop_a_speech() {
-    const { captions, socket } = await start();
-    const speaking = ai.speak("歡迎");
-    await until(() => calls.length === 1);
-    await click("stopButton", "停止", () => captions.stop());
-    await end(socket, captions);
-    assert.equal(calls[0].signal.aborted, false);
-    calls[0].answer();
-    await speaking;
-    assert.equal(sounds[0].playing, true);
-    ai.stopCaptions();
-    assert.equal(sounds[0].playing, true);
-    // without captions, the rule for old pages is still there
-    const second = ai.speak("歡迎");
-    await until(() => calls.length === 2);
-    await click("stopButton", "停止");
-    assert.equal(calls[1].signal.aborted, true);
-    calls[1].answer();
-    await second;
+  // The table of the stop buttons in VC-604: a click while a 朗讀 is in preparation. Rows 1 to 4 and 「停止計時」 of row 15 are
+  // in speech_page.js: they need no 即時字幕.
+  async row_5_stop_captions_before_the_first_captions() {
+    await clickWhilePreparing({ onclick: () => ai.stopCaptions() }, GOES_ON);
   },
 
-  async the_stop_button_of_captions_does_not_stop_a_speech_when_no_captions_run() {
-    const speaking = ai.speak("歡迎");
-    await until(() => calls.length === 1);
-    await click("captionStop", "停止", () => ai.stopCaptions());   // before the first captions
+  async row_6_stop_captions_while_it_connects() {
+    const starting = ai.captions();
+    await clickWhilePreparing({ onclick: () => ai.stopCaptions() }, GOES_ON);
+    assert.equal((await (await starting).finished).code, "stopped");
+  },
+
+  async row_7_the_page_has_no_captions_object_while_it_connects() {
+    let captions = null;
+    ai.captions().then((one) => { captions = one; });
+    await clickWhilePreparing({ onclick: () => captions?.stop() }, GOES_ON);
+  },
+
+  async row_8_a_stop_while_captions_run() {
+    const { captions, socket } = await start();
+    await clickWhilePreparing({ onclick: () => captions.stop() }, GOES_ON);
+    assert.deepEqual(await end(socket, captions), STOPPED);
+  },
+
+  async row_9_a_stop_after_the_page_did_something_else() {
+    const { captions, socket } = await start();
+    await clickWhilePreparing({ onclick: async () => { await settle(5); captions.stop(); } }, GOES_ON);
+    assert.deepEqual(await end(socket, captions), STOPPED);
+  },
+
+  async row_10_a_stop_after_captions_ended_by_themselves() {
     const { captions, socket } = await start();
     await end(socket, captions, { code: "no_words", message: "停止了。" });
-    await click("captionStop", "停止", () => ai.stopCaptions());
-    await click("captionStop", "停止", () => captions.stop());
-    assert.equal(calls[0].signal.aborted, false);
-    calls[0].answer();
-    await speaking;
-    assert.equal(sounds[0].playing, true);
+    await clickWhilePreparing({ onclick: () => captions.stop() }, GOES_ON);
   },
 
-  async the_old_stop_button_of_a_speech_works_while_captions_run() {
+  async row_11_a_click_that_calls_nothing_after_captions_ended() {
+    const { captions, socket } = await start();
+    await end(socket, captions, { code: "no_words", message: "停止了。" });
+    await clickWhilePreparing({}, GOES_ON);
+  },
+
+  async row_12_stop_speaking_in_a_page_with_captions() {
+    await start();
+    await clickWhilePreparing({ onclick: () => ai.stopSpeaking() }, STOPS);
+  },
+
+  async row_13_the_old_stop_button_of_a_speech_in_a_page_with_captions() {
     const { captions } = await start();
-    const speaking = ai.speak("歡迎");
-    await until(() => calls.length === 1);
-    let sound = null;
-    await click("stopButton", "停止", () => sound?.stop());   // an old page: it has no sound yet
-    assert.equal(calls[0].signal.aborted, true);
-    calls[0].answer();
-    sound = await speaking;
-    assert.equal(sounds.length, 0);
+    const sound = null;   // an old page: it has no sound yet
+    await clickWhilePreparing({ onclick: () => sound?.stop() }, GOES_ON);
     assert.ok(await Promise.race([captions.finished.then(() => false), settle().then(() => true)]));
+  },
+
+  async row_14_an_empty_captions_object_in_a_page_that_never_used_captions() {
+    const captions = null;
+    await clickWhilePreparing({ onclick: () => captions?.stop() }, STOPS);
+  },
+
+  async row_15_a_label_for_something_else() {
+    await clickWhilePreparing({ id: "captionStop", label: "停止字幕" }, GOES_ON);
   },
 
   async each_problem_with_the_microphone_has_a_text() {
