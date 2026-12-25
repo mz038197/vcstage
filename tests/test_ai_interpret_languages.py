@@ -32,6 +32,7 @@ def starts(router, page, **options):  # noqa: F811
 
 
 def settings(there):
+    there.wait_for(lambda: there.sent("session.update"))   # the start can come first: the router answers its own settings too
     update, = there.sent("session.update")
     return update["session"]["audio"]
 
