@@ -659,7 +659,7 @@ const ai = (() => {
   }
 
   // 即時通話. The rules are in shell/ai_call.py: it also has the form of the messages.
-  async function call({ instructions, onWords, greeting, words, voice } = {}) {
+  async function call({ instructions, tools, onWords, onTool, greeting, words, voice } = {}) {
     let turns = [];   // all words of both sides: { who, text, done } for each turn
     const show = (now) => {
       turns = now;
@@ -671,7 +671,7 @@ const ai = (() => {
       use: "即時通話",
       path: "/api/ai/call",
       running: calling,
-      settings: { instructions, greeting, words, voice },
+      settings: { instructions, tools, greeting, words, voice },
       stoppedText: "即時通話結束了。",
       unusable: "call_failed",
       audio: { echoCancellation: true },   // without it, the AI hears its own voice and interrupts itself
@@ -681,6 +681,7 @@ const ai = (() => {
       },
       take: (message, tell) => {
         if (message.type === "words") show(message.turns);
+        else if (message.type === "tool") onTool?.({ name: message.name, title: message.title, state: message.state, message: message.message });
         else if (message.type === "speaking") item = message.item;
         else if (message.type === "interrupted") player.drop().forEach((heard) => tell({ type: "heard", ...heard }));
       },
