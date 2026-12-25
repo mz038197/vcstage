@@ -850,9 +850,9 @@ const ai = (() => {
   // The sound of the AI, or of a translation, in the order in which it comes. It can come faster than it plays.
   const PLAY_DELAY = 0.05;   // s. After a silence, the first sound waits this long, so the next one is there in time
 
-  // The AI service sends a translation with its silence, also when nobody speaks. After a stop, it sends many seconds of it at
-  // once. And without these limits, a break of the network would make each later translation late.
-  const QUIET = 0.003;        // of 1. No point of silence is louder. Soft words are
+  // The AI service sends a translation with its silence, also when nobody speaks. After a stop, it sends many seconds of sound at
+  // once, probably most of it silence. And without these limits, a break of the network would make each later translation late.
+  const QUIET = 0.003;        // of 1. An estimate: no point of silence is louder, and soft words are. While nobody spoke, its sound was about 0
   const LONGEST_PAUSE = 0.5;  // s. When too much sound waits, the rest of a longer silence does not play
   const MOST_WAITING = 0.5;   // s. With less sound than this, all silence plays: it keeps the next words from a gap
 
