@@ -2,14 +2,17 @@
 Only the HTTP entries of VCStage are used. fake_peas.py takes the place of the program, and it writes the same chat files."""
 
 import json
+import shutil
+from pathlib import Path
 
 import pytest
+import window_project
 from clients import this_computer
 from fake_router import router  # noqa: F401 (router is a fixture)
-from peas_project import peas, stage  # noqa: F401 (fixtures)
+from peas_project import peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_source import words
 
-from shell import router_link
+from shell import agent_files, peas_client, router_link, server
 
 
 def test_after_a_restart_the_student_goes_on_with_the_chat(peas):
@@ -152,3 +155,127 @@ def test_an_id_is_no_path(peas):
         for what in ("open", "delete"):
             assert this_computer().post(f"/api/session/{what}", json={"session_id": wrong}).status_code == 404
     assert file.exists()
+
+
+# --- a reply that does not end well
+
+
+def test_a_program_that_ends_after_the_save_leaves_one_truth(peas):
+    peas.say("你好")
+    assert "自己結束了" in peas.error("存好就結束")["error"]
+    assert peas.history("你好")[2:] == [("user", "存好就結束"), ("agent", "你說：存好就結束")]   # the agent remembers it
+    assert words(peas.say("再來")) == "你說：再來" and len(peas.history("你好")) == 6
+
+
+def test_vcstage_that_closes_during_a_reply_keeps_the_chat_before_it(peas):
+    peas.script(長=[["text", "開頭"], ["wait", "never"]])
+    peas.say("你好")
+    talk = peas.begins("長")
+    peas.got("長")
+    peas.restart()
+    assert "error" in talk.end()[-1]
+    assert peas.sessions() == ["你好"] and peas.history("你好") == [("user", "你好"), ("agent", "你說：你好")]
+    assert words(peas.say("再來")) == "你說：再來"
+
+
+def test_only_one_reply_writes_a_chat_also_when_another_one_stops_waiting(peas, monkeypatch):
+    monkeypatch.setattr(peas_client, "WAIT_SECONDS", 0.5)
+    peas.script(長=[["work", "tool-done"]])
+    first = peas.begins("長")
+    peas.got("長")
+    first.stop()
+    second = peas.begins("不要了")
+    until(lambda: server.STATE.reply and server.STATE.reply[0] == second.reply_id)
+    second.stop()
+    third = peas.begins("再來")   # the second one did not see its 停止 yet
+    third._thread.join(1.5)
+    assert len(peas.starts()) == 1
+    peas.put("tool-done")
+    assert words(third.end()) == "你說：再來"
+
+
+# --- 刪除
+
+
+def test_a_chat_that_is_deleted_during_a_reply_is_gone(peas):
+    peas.script(長=[["text", "開頭"], ["wait", "go"], ["text", "，結尾"]])
+    talk = peas.begins("長")
+    peas.got("長")
+    assert peas.delete("長").status_code == 200
+    assert peas.sessions() == []
+    peas.put("go")
+    talk.end()
+    until(lambda: files_of(peas) == [])
+    peas.restart()
+    assert peas.sessions() == []
+
+
+def test_a_message_that_waits_in_a_deleted_chat_does_not_start(peas):
+    peas.script(長=[["work", "tool-done"]])
+    first = peas.begins("長")
+    peas.got("長")
+    first.stop()
+    second = peas.begins("再來")
+    until(lambda: server.STATE.reply and server.STATE.reply[0] == second.reply_id)
+    assert peas.delete("長").status_code == 200
+    peas.put("tool-done")
+    assert "error" in second.end()[-1]
+    assert len(peas.starts()) == 1 and files_of(peas) == []
+
+
+def test_a_deleted_chat_does_not_come_back_after_a_crash(peas, tmp_path):
+    """PEAS saved its file after 刪除, and VCStage ended before it could delete that file too."""
+    peas.script(長=[["work", "tool-done"]])
+    peas.say("你好")
+    [file] = peas.chat_files()
+    saved = file.read_bytes()
+    talk = peas.begins("長")
+    peas.got("長")
+    assert peas.delete("你好").status_code == 200
+    shutil.copytree(file.parent, tmp_path / "at the crash")
+    talk.stop()
+    peas.restart()
+    shutil.rmtree(file.parent)
+    shutil.copytree(tmp_path / "at the crash", file.parent)
+    file.write_bytes(saved)
+    assert peas.sessions() == [] and files_of(peas) == []
+
+
+def test_a_chat_that_cannot_be_deleted_stays_complete(peas, monkeypatch):
+    peas.say("你好")
+    with monkeypatch.context() as during:   # another program uses a file
+        during.setattr(Path, "unlink", refuse)
+        answer = peas.delete("你好")
+    assert answer.status_code == 500 and "關掉" in answer.json()["error"]
+    peas.restart()
+    assert peas.history("你好") == [("user", "你好"), ("agent", "你說：你好")]
+    assert peas.delete("你好").status_code == 200 and files_of(peas) == []
+
+
+def test_agents_with_similar_names_have_their_own_chats(peas):
+    for file, name in (("cook_2", "廚師 2"), ("cook_22", "廚師  2")):
+        peas.write_agent(file, agent_files.Settings(name, "做菜", "你很會做菜。"))
+    for file, name in (("cook", "廚師"), ("cook_2", "廚師 2"), ("cook_22", "廚師  2")):
+        peas.turns_to(file, name)
+        peas.say(f"給 {file}")
+    window = server.start_agent_window(8790)
+    try:
+        project = window_project.Project(peas.root, window)
+        assert project.answer(project.plan("delete", "cook_2"), "delete")["ok"]
+    finally:
+        window.stop()
+    peas.restart()
+    for file, name in (("cook", "廚師"), ("cook_22", "廚師  2")):
+        peas.turns_to(file, name)
+        assert peas.sessions() == [f"給 {file}"]
+    peas.write_agent("cook_2", agent_files.Settings("廚師 2", "做菜", "你很會做菜。"))   # a new one with the old name
+    peas.turns_to("cook_2", "廚師 2")
+    assert peas.sessions() == []
+
+
+def files_of(peas):
+    return [path for path in (peas.root / ".vcstage" / "peas" / "chats").rglob("*") if path.is_file()]
+
+
+def refuse(*_given, **_more):
+    raise PermissionError(13, "in use")

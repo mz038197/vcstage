@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from contextlib import suppress
 from pathlib import Path
 
 from .agent_files import read_json, write_json
@@ -28,7 +29,7 @@ BROKEN = ("這個對話的檔案壞了，所以不能打開，也不能接著聊
 def chat_file(folder: Path, id: str) -> Path | None:
     """The file of this Session, or None when there is no such Session."""
     file = folder / f"{id}.jsonl"
-    return file if ID.fullmatch(id) and (file.exists() or about(file).exists()) else None
+    return file if ID.fullmatch(id) and (file.exists() or about(file).exists()) and not is_hidden(file) else None
 
 
 def about(file: Path) -> Path:
@@ -52,8 +53,23 @@ def create(file: Path, name: str) -> None:
     write_json(about(file), {"name": name, "created": time.time()})
 
 
-def listed(folder: Path) -> list[dict]:
-    """mitac.session_list() of one agent. A broken chat is in it too: the student must know that it is there."""
+def hide(file: Path) -> None:
+    """刪除 while a reply still runs. PEAS can write its file again until the reply ends, so the mark stays until remove()."""
+    write_json(about(file), {"name": "", "deleted": True})
+
+
+def is_hidden(file: Path) -> bool:
+    return bool((read_about(file) or {}).get("deleted"))
+
+
+def remove(file: Path) -> None:
+    for path in (file, file.with_name(file.name + ".tmp"), about(file)):   # .tmp: a program that ended in the middle of a save
+        with_file(lambda: path.unlink(missing_ok=True))
+
+
+def listed(folder: Path, in_use: set[Path]) -> list[dict]:
+    """mitac.session_list() of one agent. A broken chat is in it too: the student must know that it is there.
+    in_use: the hidden files that a reply can still write. The other hidden ones are from before a crash, so they go now."""
     try:
         ids = {path.stem for path in folder.iterdir() if path.suffix in (".jsonl", ".json") and ID.fullmatch(path.stem)}
     except FileNotFoundError:   # nobody chatted with it yet
@@ -61,7 +77,12 @@ def listed(folder: Path) -> list[dict]:
     except OSError as error:
         raise MitacError(IN_USE) from error
     files = [folder / f"{id}.jsonl" for id in sorted(ids)]
-    return session_list([{"id": file.stem, "sessionName": name_of(file), "lastUpdateTime": updated(file)} for file in files])
+    for file in filter(is_hidden, files):
+        if file not in in_use:
+            with suppress(OSError):   # the next call tries again
+                remove(file)
+    return session_list([{"id": file.stem, "sessionName": name_of(file), "lastUpdateTime": updated(file)}
+                         for file in files if chat_file(folder, file.stem)])
 
 
 def name_of(file: Path) -> str:
