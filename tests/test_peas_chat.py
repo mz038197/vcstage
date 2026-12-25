@@ -224,7 +224,7 @@ def test_a_refused_old_key_does_not_end_the_new_link(peas):
     peas.got("你好")
     peas.link(key="fake-linked-key-8")
     peas.put("go")
-    assert "再送一次" in talk.end()[-1]["error"]
+    assert "再試一次" in talk.end()[-1]["error"]
     assert peas.status()["link"] == "ok" and peas.say("再來")[-1] == {"done": True}
     assert peas.starts()[-1]["model"]["key"] == "fake-linked-key-8"
 

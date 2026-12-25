@@ -104,4 +104,4 @@ def key_refused(root: Path, key: str) -> str:
     """The router answered 401 to this key. The text for the student."""
     with suppress(OSError):   # nobody can write the file: the next message finds it out again
         router_link.key_refused(root, key)
-    return router_link.linked_key(root).problem or "剛剛換了課堂金鑰。請再送一次訊息。"   # None: there is a new key now
+    return router_link.linked_key(root).problem or "剛剛換了課堂金鑰。請再試一次。"   # None: there is a new key now

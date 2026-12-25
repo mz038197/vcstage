@@ -34,7 +34,7 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands,
-               peas_install, peas_model, project_agents_list, router_link, router_models,
+               peas_install, peas_model, peas_page, project_agents_list, router_link, router_models,
                space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
@@ -717,7 +717,8 @@ def peas_list() -> dict:
     rows = peas_agents.read_rows(AGENTS_FILE.parent, found)
     names = {"agents": [{"name": row.name} for row in rows if row.settings], "default": ""}
     return {"agents": [peas_agents.shown(row) for row in rows], "note": None, "details": None, "limits": [], "error": None,
-            "no_answer": False, "pages": {**project_agents_list.other_pages(names, found), "unnamed": None}, "needed": None,
+            "no_answer": False, "pages": {**project_agents_list.other_pages(names, found), "unnamed": None},
+            "needed": needed_from_peas(),
             "request": window_request(), "window": window_state(STATE.peas_agents)}
 
 
@@ -780,11 +781,20 @@ def needed_by_page(agents: dict | None) -> dict | None:
     number, need = PAGE_HINT.now()
     if need is None or not (STATE.client and STATE.client.token):
         return None
-    hint = page_hint.shown(need, this_place(), agents, old_app())
+    return with_number(page_hint.shown(need, this_place(), agents, old_app()), number, need.checked)
+
+
+def needed_from_peas() -> dict | None:
+    """The same for PEAS. It needs no login, and the files say all."""
+    number, need = PAGE_HINT.now()
+    return with_number(peas_page.shown(need, AGENTS_FILE.parent), number, False) if need else None
+
+
+def with_number(hint: dict | None, number: int, ask_platform: bool) -> dict | None:
     if hint is None:
         PAGE_HINT.close(number)
         return None
-    return {**hint, "number": number, "ask_platform": need.checked}
+    return {**hint, "number": number, "ask_platform": ask_platform}
 
 
 def old_app() -> int | None:
@@ -1024,8 +1034,10 @@ def make_peas_agents() -> peas_agents.PeasAgents:
     @contextmanager
     def no_reply_of(file: str):
         with REPLY_LOCK:   # a message that comes now waits, and then its agent is gone
-            if STATE.messages or ANSWERING.is_busy(peas_chat.PLACE, {file}):
+            if STATE.messages:
                 raise Stop("chat_running", "右邊正在回答。請等它說完，再刪除。")
+            if ANSWERING.is_busy(peas_chat.PLACE, {file}):   # a 網頁提問
+                raise Stop("chat_running")
             yield
 
     def open_models() -> list[str]:
@@ -1519,8 +1531,9 @@ async def agent_ask(body: AskBody, request: Request):
     page = WaitingPage(request.is_disconnected)
     if not body.question.strip():
         raise PageQuestionError("empty_question")
-    if not await page.run(uses_agent_builder):   # never an agent of the other source in silence
-        raise PageQuestionError("source_closed")
+    source = await page.run(chat_source)   # one time: never an agent of the other source in silence
+    if source is not AGENT_BUILDER:
+        return await ask_peas(source, body, page, request)
     c = STATE.client
     if not c or not c.token:
         raise PageQuestionError("not_logged_in")
@@ -1543,6 +1556,31 @@ async def agent_ask(body: AskBody, request: Request):
         raise
     PAGE_HINT.answered(app_id)
     return {"answer": answer, "agent": name}
+
+
+async def ask_peas(source: ChatSource, body: AskBody, page: WaitingPage, request: Request) -> dict:
+    """agent_ask() for the agent 來源 PEAS. The agent has no tools of 這台電腦 here (peas_client.Run._start)."""
+    try:
+        client = source.client()
+    except ApiError as closed:   # for example, this computer does not have the packages. The right side says the same
+        raise PageQuestionError("source_closed", closed.detail) from closed
+    written = None if body.agent is None else body.agent.strip()
+    try:
+        agent = await page.run(peas_page.agent_for, AGENTS_FILE.parent, written)
+        try:
+            with ANSWERING.hold(peas_chat.PLACE, agent.file):
+                answer = await page_question.ask(client, peas_chat.PLACE, agent.file, body.question, page,
+                                                 request.state.hold.start)
+        except PageQuestionError as e:
+            if e.code == "not_logged_in":   # PEAS has no login. The cause says how to get a key
+                raise PageQuestionError("not_linked", str(e.__cause__)) from e
+            if e.code == "agent_not_found":   # its Agent 設定 went away in this moment
+                raise page_hint.CannotAsk(e.code, page_hint.Need(written or agent.name, unnamed=written is None)) from e
+            raise
+    except page_hint.CannotAsk as e:
+        await run_in_threadpool(show_hint, e.need)
+        raise
+    return {"answer": answer, "agent": agent.name}
 
 
 @app.exception_handler(PageLeft)

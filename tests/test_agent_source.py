@@ -258,7 +258,7 @@ def test_a_page_does_not_ask_the_other_source_in_silence(classroom):
     ask = {"question": "推薦", "agent": "海盜店長"}
     classroom.choose("peas")
     answer = this_computer().post("/api/agent/ask", json=ask)
-    assert answer.status_code == 409 and "PEAS" in answer.json()["error"]
+    assert (answer.status_code, answer.json()["code"]) == (404, "agent_not_found")   # it has no Agent 設定 here
     classroom.choose("agent_builder")
     assert this_computer().post("/api/agent/ask", json=ask).status_code == 200
 

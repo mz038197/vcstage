@@ -30,9 +30,10 @@ WAIT_SECONDS = 0.1     # between two looks at the stopped reply before this one
 # Settings of a developer that the packages of PEAS read by themselves. The first two can send each chat to another service
 NOT_FOR_PEAS = ("LANGSMITH_", "LANGCHAIN_", "DDGS_PROXY")
 
+PAGE_LIMIT_NOTE = f"（我已經用了 {MAX_TOOL_ROUNDS} 輪工具，所以先停在這裡。）"   # nobody can go on with a Session that is not kept
 LIMIT_NOTE = f"（我已經用了 {MAX_TOOL_ROUNDS} 輪工具，所以先停在這裡。要我接著做的話，請說「繼續」。）"
 NO_CHAT = "找不到這個對話。請按「新對話」再試一次。"
-AGAIN = "再送一次訊息，就會重新啟動它。"
+AGAIN = "再試一次，就會重新啟動它。"
 WHY_GONE = {
     ENDED: "PEAS 的程式自己結束了{code}，所以沒有回答完。" + AGAIN,
     NOT_STARTED: "PEAS 的程式啟動不了{code}。請更新 VCStage，再試一次。還是不行就問老師。",
@@ -43,7 +44,7 @@ WHY_GONE = {
 }
 CLASS_NOT_STARTED = "課堂還沒開始，所以 agent 還不能回答。請等上課後再試。"
 TOO_MANY = "現在很多人在用，agent 還不能回答。請過一下再試。"
-TOO_LONG = "這則訊息太長了，agent 讀不完。請縮短，或分成幾則再送。"
+TOO_LONG = "內容太長了，agent 讀不完。請縮短，或分成幾次。"
 MODEL_FAILED = "模型沒有給出可以用的回答。請過一下再試，還是不行就問老師。"
 REFUSED_BY_CODE = {"api_key_not_started": CLASS_NOT_STARTED, "model_not_allowed": peas_model.NO_MODEL, "upstream_busy": TOO_MANY,
                    "context_length_exceeded": TOO_LONG}
@@ -56,6 +57,7 @@ FAILED = {   # category: (the class of the error, the text)
                                      "請關掉正在使用 .vcstage 資料夾的程式，再試一次。"),
     protocol.FAILED: (MitacError, "agent 沒有回答完。請再試一次，還是不行就按「新對話」。"),
 }
+PAGE_FAILED = "agent 沒有回答完。請再試一次，還是不行就問老師。"   # a page has no 「新對話」
 
 
 @dataclass
@@ -246,6 +248,9 @@ class Run:
             sent = True   # from here on, hear() gets the end
             if self._stopped:   # 停止 came between these lines, when the program did not know the reply yet
                 program.stop_reply(self._id)
+        except MitacError as error:
+            error.not_begun = not sent
+            raise
         finally:
             if not sent:
                 self._client.release(self._chat)
@@ -330,7 +335,7 @@ class Run:
     def _end(self, reason: str) -> None:
         if reason == protocol.ROUND_LIMIT:
             self._used_tool = True
-            self._say(LIMIT_NOTE)
+            self._say(LIMIT_NOTE if self._chat.file else PAGE_LIMIT_NOTE)
             with suppress(MitacError, OSError):   # it is only missing when the student opens this Session again
                 if self._chat.file:
                     peas_sessions.add_note(self._chat.file, LIMIT_NOTE)
@@ -345,6 +350,8 @@ class Run:
         details = platform_errors.details(platform_errors.CHAT, status, error_type=code or message["error_type"])
         if category != protocol.REFUSED:
             of, text = FAILED[category]
+            if category == protocol.FAILED and self._chat.file is None:
+                text = PAGE_FAILED
             return of(text, details=details)
         if status == 401:   # only the key: the router gives another status for its own provider
             return AuthError(peas_model.key_refused(self._root, self._key), status, code, details)
@@ -384,4 +391,6 @@ def instructions(root: Path, file: str) -> str:
 
 def why_gone(message: dict) -> MitacError:
     code = message["code"]
-    return MitacError(WHY_GONE[message["why"]].format(code="" if code is None else f"（代碼 {code}）"))
+    error = MitacError(WHY_GONE[message["why"]].format(code="" if code is None else f"（代碼 {code}）"))
+    error.not_begun = message["why"] in (NOT_STARTED, TOO_SLOW, OTHER_VERSION)
+    return error

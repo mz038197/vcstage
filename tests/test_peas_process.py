@@ -43,7 +43,7 @@ def test_when_it_ends_by_itself_the_student_sees_why_and_the_next_message_starts
     peas.script(壞=[["text", "開頭"], ["exit", 7]])
     events = peas.say("壞")
     assert events[0] == {"delta": "開頭"}
-    assert "自己結束了（代碼 7）" in events[-1]["error"] and "再送一次" in events[-1]["error"] and events[-1]["code"] == "agent"
+    assert "自己結束了（代碼 7）" in events[-1]["error"] and "再試一次" in events[-1]["error"] and events[-1]["code"] == "agent"
     assert words(peas.say("好")) == "你說：好"
     assert len(peas.programs()) == 2 and len(peas.running()) == 1
     assert len({start["chat_file"] for start in peas.starts()}) == 1   # the same chat goes on
