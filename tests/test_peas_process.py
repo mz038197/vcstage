@@ -5,16 +5,18 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 from clients import this_computer
 from fake_router import router  # noqa: F401 (a fixture)
-from peas_project import STAND_IN, is_running, peas, stage, until  # noqa: F401 (fixtures)
+from peas_project import NEVER, STAND_IN, is_running, peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_source import words
 
-from shell import page_question, peas_install, peas_process, server
+from shell import page_question, peas_client, peas_install, peas_process, peas_tools, server
+from shell.mitac import MitacError
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -266,6 +268,161 @@ def test_it_ends_when_vcstage_closes_with_all_that_it_started(peas, stage):
     assert is_running(child)
     stage.close()   # also in the middle of a reply
     until(lambda: not is_running(pid) and not is_running(child))
+
+
+# The program goes away between the moment when VCStage chooses it for a message and the moment when it gets the message: one test
+# for each row of the table of VC-553. B1 is test_it_starts_with_the_first_message_and_stays, and B2 is
+# test_an_end_between_two_messages_is_not_an_error and test_the_other_chats_go_on_at_once_in_a_new_program.
+
+
+class Held:
+    """A message that has its program, and that waits before the program gets it. go() lets it go on."""
+
+    def __init__(self, peas, monkeypatch):  # noqa: F811
+        self._peas, self._patch = peas, monkeypatch
+        self._arrived, self._go = threading.Event(), threading.Event()
+
+    def begins(self, text, at=(peas_tools, "servers"), error=None):
+        """at: the function that waits, before it does its work or fails. RealPeas.program waits after it."""
+        (place, name), first = at, threading.Lock()
+        work = getattr(place, name)
+
+        def wait(*given, **more):
+            if not first.acquire(blocking=False):   # another message
+                return work(*given, **more)
+            program = work(*given, **more) if name == "program" else None
+            self._arrived.set()
+            assert self._go.wait(NEVER)
+            if error:
+                raise error
+            return program or work(*given, **more)
+        self._patch.setattr(place, name, wait)
+        self.talk = self._peas.begins(text)
+        assert self._arrived.wait(NEVER)
+        until(self._peas.running)
+        return self.talk
+
+    def go(self):
+        self._go.set()
+        return self.talk.end()
+
+
+@pytest.fixture
+def held(peas, monkeypatch):
+    found = Held(peas, monkeypatch)
+    yield found
+    found._go.set()
+
+
+def new_packages(monkeypatch):
+    link = Path(sys.executable)
+    monkeypatch.setattr(peas_install, "python", lambda _root: (link.parent / "." / ".." / link.parent.name / link.name, None))
+
+
+def page_asks():
+    answer = this_computer().post("/api/agent/ask", json={"question": "網頁", "agent": "廚師"})
+    assert answer.json().get("answer") == "你說：網頁", answer.text
+
+
+def retires(peas):
+    """A page over its time limit has a reply that does not stop, so the next question gets a new program."""
+    def is_new():
+        page_asks()
+        return len(peas.programs()) == 2
+    until(is_new)
+
+
+@pytest.fixture
+def hangs(peas, monkeypatch):
+    """begin(what): a page asks the only program, and its time is over soon. The reply does not stop."""
+    monkeypatch.setattr(peas_process, "STOP_SECONDS", 0.3)
+    peas.script(卡住=[["work", "never"]], 晚=[["work", "late"]], 慢=[["work", "late"], ["text", "慢慢來"]])
+
+    def begin(question):
+        with monkeypatch.context() as short:
+            page_over_its_time(short, question)
+    return begin
+
+
+def test_b3_the_program_retires_before_it_gets_the_message(peas, held, hangs):
+    held.begins("新的")
+    [old] = peas.running()
+    hangs("卡住")
+    retires(peas)
+    events = held.go()
+    assert words(events) == "你說：新的" and events[-1] == {"done": True}
+    until(lambda: not is_running(old))
+    assert words(peas.say("再來")) == "你說：再來" and len(peas.programs()) == 2
+
+
+def test_b4_the_program_retires_and_its_last_other_reply_ends(peas, held, hangs):
+    held.begins("新的")
+    [old] = peas.running()
+    beside = peas.begins("慢", test=True)
+    peas.got("慢")
+    hangs("晚")
+    retires(peas)
+    [program] = server.STATE.peas._old
+    peas.put("late")
+    assert words(beside.end()) == "慢慢來"
+    until(lambda: not program._replies)   # VCStage heard the end of both
+    events = held.go()
+    assert words(events) == "你說：新的" and events[-1] == {"done": True}
+    until(lambda: not is_running(old))
+
+
+def test_b5_new_packages_bring_another_program(peas, held, monkeypatch):
+    held.begins("新的")
+    [old] = peas.running()
+    new_packages(monkeypatch)
+    page_asks()
+    assert len(peas.programs()) == 2
+    events = held.go()
+    assert words(events) == "你說：新的" and events[-1] == {"done": True}
+    until(lambda: not is_running(old))
+    assert words(peas.say("再來")) == "你說：再來" and len(peas.programs()) == 2
+
+
+def test_b6_the_program_ends_by_itself(peas, held):
+    held.begins("新的")
+    os.kill(peas.running()[0], signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+    until(lambda: not server.STATE.peas._program.works)
+    [event] = held.go()
+    assert "自己結束了" in event["error"]
+    assert words(peas.say("再來")) == "你說：再來" and len(peas.running()) == 1
+
+
+@pytest.mark.parametrize("at", [(peas_client.RealPeas, "program"), (peas_tools, "servers")], ids=["at once", "in the preparation"])
+def test_b7_the_student_stops_it(peas, held, monkeypatch, at):
+    held.begins("新的", at).stop()
+    [old] = peas.running()
+    new_packages(monkeypatch)
+    page_asks()   # the old one retires
+    assert held.go() == []
+    until(lambda: not is_running(old))   # nothing holds it
+    assert words(peas.say("再來")) == "你說：再來" and len(peas.programs()) == 2
+
+
+def test_b8_vcstage_closes(peas, held):
+    held.begins("新的")
+    server.close_peas()
+    held.go()
+    until(lambda: not peas.running())
+    assert len(peas.programs()) == 1
+
+
+@pytest.mark.parametrize("retired", [False, True])
+def test_b9_the_preparation_fails(peas, held, monkeypatch, retired):
+    held.begins("新的", error=MitacError("準備不好。"))
+    [old] = peas.running()
+    if retired:
+        new_packages(monkeypatch)
+        page_asks()
+    [event] = held.go()
+    assert event["error"] == "準備不好。"
+    if retired:
+        until(lambda: not is_running(old))
+    assert words(peas.say("再來")) == "你說：再來" and len(peas.programs()) == (2 if retired else 1)
 
 
 HOST = """

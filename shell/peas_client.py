@@ -177,9 +177,9 @@ class RealPeas:
             raise NotFoundError(NO_CHAT)
         return self._chats.setdefault(session_id, Chat(session_id, (place, file), path))
 
-    def program(self, root: Path) -> PeasProcess:
+    def program(self, root: Path, reply: str) -> PeasProcess:
         """The program that runs, or a new one. After an update of the packages it is another one, and also after a stopped
-        reply that did not end."""
+        reply that did not end. It keeps a place for the reply with this id: start the reply, or free the place."""
         python, why = peas_install.python(root)
         if python is None:
             raise MitacError(why)
@@ -188,7 +188,7 @@ class RealPeas:
             old = self._program
             if self._closed:
                 raise MitacError(WHY_GONE[CLOSED])
-            if old and old.works and not old.is_retired and old.command == command:
+            if old and old.command == command and old.take_place(reply):
                 return old
             env = {name: value for name, value in my_tools.environment(root).items() if not name.upper().startswith(NOT_FOR_PEAS)}
             try:
@@ -196,6 +196,7 @@ class RealPeas:
             except OSError as error:
                 raise MitacError(WHY_GONE[NOT_STARTED].format(code=f"（{type(error).__name__}）")) from error
             new = self._program
+            new.take_place(reply)   # when it ended already, the reply says why
             self._old = [one for one in [*self._old, old] if one and one.works]
         if old:
             old.retire()
@@ -267,13 +268,13 @@ class Run:
             time.sleep(WAIT_SECONDS)
             if self._stopped:
                 return
-        sent = False
+        program, sent = None, False
         try:
             if self._chat.file:
                 peas_sessions.read_rows(self._chat.file)   # a broken file must not get to the program: it would lose a part of it
             if not self._ask_model():
                 return
-            program = self._client.program(self._root)
+            program = self._client.program(self._root, self._id)
             with self._lock:
                 if self._stopped:
                     return
@@ -287,6 +288,8 @@ class Run:
             raise
         finally:
             if not sent:
+                if program:
+                    program.free_place(self._id)
                 self._client.release(self._chat)
         while (item := self._items.get()) is not None:
             if isinstance(item, MitacError):

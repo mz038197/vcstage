@@ -40,6 +40,7 @@ class PeasProcess:
         self.command = command
         self._lock = threading.Lock()
         self._replies: dict[str, _Reply] = {}
+        self._places: set[str] = set()   # the replies that chose this program and did not start yet. It waits for them
         self._early: list[bytes] | None = []   # the lines from before "ready". None: it is ready
         self._why: tuple[str, str | int | None] | None = None   # (why, code) when it stops or ended
         self._retired = False
@@ -55,10 +56,22 @@ class PeasProcess:
     def works(self) -> bool:
         return self._why is None
 
-    @property
-    def is_retired(self) -> bool:
-        """It takes no new reply, because another program should take its place."""
-        return self._retired
+    def take_place(self, id: str) -> bool:
+        """Keep a place for this reply: also a retired program waits for it, until reply() or free_place().
+        False: it takes no new reply, because it ended, or because another program should take its place."""
+        with self._lock:
+            if self._why is not None or self._retired:
+                return False
+            self._places.add(id)
+            return True
+
+    def free_place(self, id: str) -> None:
+        """This reply does not start."""
+        with self._lock:
+            self._places.discard(id)
+            over = self._over()
+        if over:
+            self.stop(over)
 
     def reply(self, start: dict, hear: Hear) -> None:
         """start: the fields of "start". hear runs on another thread, or here when the program ended already."""
@@ -66,6 +79,7 @@ class PeasProcess:
         with self._lock:
             gone = self._why
             if gone is None:
+                self._places.discard(start["id"])
                 self._replies[start["id"]] = _Reply(hear)
                 self._send(line)
         if gone is not None:
@@ -86,9 +100,9 @@ class PeasProcess:
         """Another program takes its place: it stops after its last reply."""
         with self._lock:
             self._retired = True
-            idle = not self._replies
-        if idle:
-            self.stop()
+            over = self._over()
+        if over:
+            self.stop(over)
 
     def stop(self, why: str = CLOSED, code: str | int | None = None) -> None:
         """Stop the program and all that it started. Each open reply hears why."""
@@ -165,13 +179,10 @@ class PeasProcess:
                 else:
                     reply.tools.discard(message["call"])
                     reply.quiet_since = time.monotonic()
-            idle = self._retired and not self._replies
-            hangs = self._only_hangs()
+            over = self._over()
         reply.hear(message)
-        if idle:
-            self.stop()
-        elif hangs:
-            self.stop(HANGS)
+        if over:
+            self.stop(over)
 
     # --- the time limits
 
@@ -187,9 +198,9 @@ class PeasProcess:
             rest = self._rest(reply)
             if rest <= 0:
                 self._retired = True   # the other replies go on, and no new one comes
-            hangs = self._only_hangs()
-        if hangs:
-            self.stop(HANGS)
+            over = self._over()
+        if over:
+            self.stop(over)
         else:
             _later(rest if rest > 0 else STOP_SECONDS, lambda: self._check_stop(id))
 
@@ -197,9 +208,16 @@ class PeasProcess:
         """How many seconds a stopped reply still has. A tool that runs finishes, and the start has its own time limit."""
         return STOP_SECONDS if reply.tools or self._early is not None else reply.quiet_since + STOP_SECONDS - time.monotonic()
 
-    def _only_hangs(self) -> bool:
-        """Each reply that is left was stopped, and its time is up."""
-        return bool(self._replies) and all(reply.stopped and self._rest(reply) <= 0 for reply in self._replies.values())
+    def _over(self) -> str | None:
+        """Why the program must stop now, or None. From then on, it is retired: a new reply would end with it."""
+        if self._places:
+            return None
+        if self._replies:   # HANGS: each one that is left was stopped, and its time is up
+            over = HANGS if all(reply.stopped and self._rest(reply) <= 0 for reply in self._replies.values()) else None
+        else:
+            over = CLOSED if self._retired else None
+        self._retired = self._retired or over is not None
+        return over
 
 
 def _gone(why: tuple[str, str | int | None]) -> dict:
