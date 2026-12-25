@@ -534,6 +534,35 @@ def test_a11_another_name_of_an_agent_with_its_own_file_is_there_when_peas_does_
     assert stays(shop) == {"小店長": {"old.html"}}
 
 
+# The next three agents are not in the 名單, so Agent Builder does not find their names either.
+
+
+def not_in_the_list(shop, name="船長"):
+    """agents/captain.md with this name. Its 建立記錄 still has the name 船長, and a page writes that name."""
+    has_file(shop, "大店長")
+    has_file(shop, name, "captain")
+    shop.record("captain")
+    shop.page("old.html", 'agent.ask("走", {agent: "船長"})')
+
+
+def test_a17_an_old_name_that_only_the_record_has_is_not_there(shop):
+    not_in_the_list(shop, "新船長")
+    assert stays(shop) == {}
+
+
+def test_a18_an_agent_that_has_only_a_record_is_there_without_the_pages_that_no_source_answers(shop):
+    not_in_the_list(shop)
+    (shop.root / "agents" / "captain.md").unlink()
+    assert stays(shop) == {"船長": set()}
+
+
+def test_a19_a_broken_agent_file_has_only_the_pages_with_the_name_that_it_says(shop):
+    not_in_the_list(shop)
+    (shop.root / "agents" / "captain.md").write_text("---\n名字：新船長\n---\n", encoding="utf-8")   # no 用途
+    shop.page("new_captain.html", 'agent.ask("走", {agent: "新船長"})')
+    assert stays(shop) == {"船長": {"new_captain.html"}}
+
+
 def test_the_agent_of_an_old_project_is_in_the_question(classroom, window, monkeypatch):  # noqa: F811
     server.AGENTS_FILE.unlink()
     monkeypatch.setenv("MITAC_SPACE_ID", "2")

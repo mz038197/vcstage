@@ -238,6 +238,20 @@ def test_a_page_without_a_name_and_no_default(peas):  # noqa: F811
     assert close.status_code == 200 and hint() is None
 
 
+def test_a_page_without_a_name_when_peas_cannot_use_the_default(peas):  # noqa: F811
+    """The rows C4 and C5 of the table of VC-553."""
+    write_list(peas, "海盜店長", default="海盜店長")
+    assert error(ask(None))[1] == "agent_not_found"
+    needed = hint()
+    assert needed["title"] == "這個網頁需要「海盜店長」"
+    assert buttons(needed) == [("create", "海盜店長"), ("settings", None)]
+
+    (peas.root / "agents" / "pirate.md").write_text("名字：海盜店長\n", encoding="utf-8")
+    assert error(ask(None))[1] == "agent_not_created"
+    needed = hint()
+    assert needed["title"] == "這個網頁需要「海盜店長」" and "pirate.md" in needed["text"] and buttons(needed) == []
+
+
 def test_a_project_without_agents(peas):  # noqa: F811
     for file in ("captain", "cook"):
         (peas.root / "agents" / f"{file}.md").unlink()

@@ -81,7 +81,10 @@ def test_the_student_reads_about_each_group_of_tools(tmp_path):
     ("以前在 Agent Builder 選好的 agent，用 PEAS 也可以用", ["直接回答", "沒有提示"], ["一句話", "建立 agent"]),   # C1
     ("以前沒有選過，專案有可以用的 agent", ["一句話", "貼給 Coding Agent"], ["建立 agent"]),   # C2
     ("以前沒有選過，專案也沒有可以用的 agent", ["只有「＋ 建立 agent」"], ["一句話"]),   # C3
-], ids=["C1", "C2", "C3"])
+    ("以前在 Agent Builder 選好的 agent，專案裡沒有它的 Agent 設定",
+     ["這個網頁需要", "「自己建立」", "「打開「連線設定」」"], ["一句話", "直接回答"]),   # C4
+    ("以前在 Agent Builder 選好的 agent，它的 Agent 設定寫錯了", ["這個網頁需要", "寫錯了什麼"], ["自己建立", "直接回答"]),   # C5
+], ids=["C1", "C2", "C3", "C4", "C5"])
 def test_the_student_reads_what_happens_with_peas_when_a_page_names_no_agent(case, shown, not_shown):
     """One case for each row of the table of VC-553. What VCStage does is in test_peas_page_question.py."""
     [text] = re.findall(rf"^  - {case}：(.*)$", text_of(SETUP), re.MULTILINE)

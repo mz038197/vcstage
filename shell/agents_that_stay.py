@@ -6,7 +6,7 @@ This reads only files, and it needs no login.
 
 from __future__ import annotations
 
-from . import agent_files, peas_agents, project_agents_list
+from . import agent_files, agent_list, peas_agents, project_agents_list
 from .agent_files import Place
 from .agent_work import Stop
 from .agents_order import ordered
@@ -40,18 +40,23 @@ def list_is_broken() -> Stop:
 
 def that_stay(place: Place, agents: dict | None, found: Found) -> list[dict]:
     """The agents of the project that a page or the student does not get with PEAS. A page can also write another name of an
-    agent that works: when PEAS does not know that name, the name is there, with only the pages that write it."""
+    agent that works: when PEAS does not know that name, the name is there, with only the pages that write it.
+    A page counts only when Agent Builder finds its name, or a broken file says it. The change takes nothing from the others."""
     settings, with_peas, listed = agent_files.read_all(place.root), peas_agents.read_rows(place.root), []
     rows = project_agents_list.with_pages(project_agents_list.read_rows(place, agents), agents, found)
     for shown in ordered([{**row.shown(), "row": row} for row in rows]):
         row, own = shown["row"], settings.get(shown["file"])
         if shown["state"] in NOT_CHOSEN:
             continue
-        lost = [name for name in names_of(row) if row_of(rows, name) is row and not works_by_name(with_peas, name)]
-        if own and own.problem:
-            why = f"{own.file}.md：{own.problem}"
-            lost += [name for name in found.names if name not in lost and not works_by_name(with_peas, name)
-                     and agent_files.problem_of_name(place.root, name) == why]   # a broken file can still say its name
+        why = f"{own.file}.md：{own.problem}" if own and own.problem else None
+
+        def said(name: str) -> bool:   # a broken file can still say its name
+            return why is not None and agent_files.problem_of_name(place.root, name) == why
+
+        lost = [name for name in names_of(row) if row_of(rows, name) is row and not works_by_name(with_peas, name)
+                and (agents and agent_list.find(agents, name) or said(name))]
+        if why:
+            lost += [name for name in found.names if name not in lost and not works_by_name(with_peas, name) and said(name)]
             listed.append(entry(row.name, pages_with(row, lost, found), why))
         elif own is None and not works_by_name(with_peas, row.name):
             listed.append(entry(row.name, pages_with(row, lost, found)))
