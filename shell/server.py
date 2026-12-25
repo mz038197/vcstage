@@ -31,7 +31,8 @@ from pydantic import BaseModel, field_validator
 from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, peas_chat, page_question_cleanup, project_agents_list, router_link, space_agents, ai_decide)
+               page_question, my_tools_elsewhere, peas_chat, peas_install, page_question_cleanup, project_agents_list, router_link,
+               space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
 from .ai_access import Access
@@ -54,6 +55,8 @@ ENV_FILE = ROOT / ".env"
 AGENTS_FILE = ROOT / "agents.json"
 DEFAULT_PORT = 8790
 POLL_SECONDS = 1.0
+# Why nobody can choose PEAS yet, or None. VC-566 makes it None: then the choice installs PEAS, and its agents can answer.
+PEAS_CLOSED: str | None = "這個版本的 VCStage 還不能用 PEAS。"
 
 load_dotenv(ENV_FILE)
 MOCK = os.getenv("MITAC_MOCK") == "1"  # 模擬模式
@@ -81,6 +84,7 @@ class State:
     tools_page: my_tools_page.PagePort | None = None   # the 我的工具 page (docs/adr/0009)
     tools_page_problem: str = "「我的工具」的畫面沒有啟動。"   # what the menu shows when there is no tools_page
     peas: object | None = None   # the client of PEAS (chat_source.ChatClient). It keeps its chats after a change of the source
+    peas_packages: peas_install.PeasInstall = peas_install.PeasInstall()   # the packages of PEAS (docs/adr/0014)
     agents: ProjectAgents | None = None   # 建立, 修改 and so on (docs/adr/0010)
     commands: agent_command.Commands | None = None   # what the Coding Agent asks with shell/agent.py
     agent_window: agent_window.WindowPort | None = None   # the 確認視窗
@@ -323,8 +327,9 @@ def chat_source() -> ChatSource:
     root = AGENTS_FILE.parent
     if agent_source.load(root).id != agent_source.PEAS:
         return AGENT_BUILDER
-    if not MOCK:   # not open yet: closed_sources()
-        return peas_chat.PeasChat(root, None)
+    if not MOCK:   # no client yet: VC-566 starts PEAS with the Python program of peas_install.python()
+        why = None if PEAS_CLOSED else peas_install.python(root)[1]
+        return peas_chat.PeasChat(root, None, closed=why or peas_chat.CLOSED)
     from . import mock_peas   # 模擬模式
     if STATE.peas is None:
         STATE.peas = mock_peas.MockPeas(lambda: AGENTS_FILE.parent)
@@ -333,7 +338,20 @@ def chat_source() -> ChatSource:
 
 def closed_sources() -> dict[str, str]:
     """The sources that the student cannot choose now, and why."""
-    return {} if MOCK else {agent_source.PEAS: "這個版本的 VCStage 還不能用 PEAS。"}
+    return {} if MOCK or not PEAS_CLOSED else {agent_source.PEAS: PEAS_CLOSED}
+
+
+def needs_peas_packages() -> bool:
+    """模擬模式 has a PEAS of its own, and it installs nothing."""
+    return not MOCK and not PEAS_CLOSED
+
+
+def switch_to_peas() -> None:
+    """The installation is complete: now the project gets the source that the student chose."""
+    with no_reply():
+        if STATE.peas_packages.wanted:   # not when the student chose Agent Builder in the meantime
+            agent_source.choose(AGENTS_FILE.parent, agent_source.PEAS, closed_sources())
+    check_project_files()
 
 
 def uses_agent_builder() -> bool:
@@ -423,6 +441,7 @@ def agents_snapshot() -> tuple:
     root, stamps = AGENTS_FILE.parent, {}
     # made-agents.json: a work that stopped half-way changes only this one, and its row has 繼續 then
     for path in (AGENTS_FILE, agent_source.path(root), agent_files.chat_path(root), peas_chat.chat_path(root),
+                 peas_install.ready_path(root),
                  agent_files.made_path(root), *(root / "agents").glob("*")):
         try:
             st = path.stat()
@@ -547,8 +566,10 @@ def index():
 # --- status / settings
 @app.get("/api/status")
 def status():
-    source = agent_source.for_screen(agent_source.load(AGENTS_FILE.parent), closed_sources())
-    return {"mock": MOCK, "source": source, **chat_source().status()}
+    root = AGENTS_FILE.parent
+    source = agent_source.for_screen(agent_source.load(root), closed_sources())
+    install = STATE.peas_packages.for_screen(root) if needs_peas_packages() else None
+    return {"mock": MOCK, "source": {**source, "install": install}, **chat_source().status()}
 
 
 class SourceBody(BaseModel):
@@ -557,11 +578,18 @@ class SourceBody(BaseModel):
 
 @app.post("/api/agent-source")
 def choose_agent_source(body: SourceBody):
-    """選 agent 來源 (docs/adr/0014). The agents, the 聊天對象 and the chats of the other source stay."""
+    """選 agent 來源 (docs/adr/0014). The agents, the 聊天對象 and the chats of the other source stay.
+    installing: the packages of PEAS are not here yet. The source changes when they are."""
+    root = AGENTS_FILE.parent
     with as_api_error(), no_reply():
-        agent_source.choose(AGENTS_FILE.parent, body.source, closed_sources())
+        agent_source.check(body.source, closed_sources())
+        if body.source == agent_source.PEAS and needs_peas_packages() and peas_install.python(root)[0] is None:
+            STATE.peas_packages.start(root, switch_to_peas)
+            return {"ok": True, "installing": True}
+        STATE.peas_packages.forget()
+        agent_source.choose(root, body.source, closed_sources())
     check_project_files()
-    return {"ok": True}
+    return {"ok": True, "installing": False}
 
 
 @app.get("/api/connection")

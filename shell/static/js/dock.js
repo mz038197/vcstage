@@ -71,6 +71,7 @@ function syncConn(){
     syncChatLog(); syncSessions();
   }
   followSource();   // agent-source.js
+  followInstall();   // peas-install.js
 }
 
 // ---------- 聊天對象 (docs/design/make-agent.md, section 11.5)

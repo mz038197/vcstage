@@ -49,12 +49,17 @@ def load(root: Path) -> Chosen:
     return Chosen(AGENT_BUILDER, f"看不懂 {FILE}，所以先用 Agent Builder。請再選一次。")
 
 
-def choose(root: Path, source: str, closed: dict[str, str]) -> None:
-    """Write the choice of the student. closed: the sources that nobody can choose now, and why."""
+def check(source: str, closed: dict[str, str]) -> None:
+    """Raises a Stop when nobody can choose this source now. closed: these sources, and why."""
     if source not in FEATURES:
         raise Stop("no_such_source", "沒有這種 agent 來源。請再選一次。")
     if source in closed:
         raise Stop("source_closed", closed[source])
+
+
+def choose(root: Path, source: str, closed: dict[str, str]) -> None:
+    """Write the choice of the student."""
+    check(source, closed)
     if load(root) == Chosen(source):
         return
     try:
