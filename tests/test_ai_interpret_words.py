@@ -1,6 +1,6 @@
 """The explanation of 即時口譯 at the top of stage/ai.js, and its example (VC-600).
 
-The names, the numbers and the codes of the explanation are compared with the program. interpret_words_page.js runs the
+The tests compare the names, the numbers and the codes of the explanation with the program. interpret_words_page.js runs the
 example in Node with the fake browser of interpret_page.js. One test gives what the example sends to VCStage, with a
 local fake router.
 """
