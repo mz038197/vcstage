@@ -12,7 +12,7 @@ from pathlib import Path
 
 # The same text is in .env.example. No quotes: with an open quote in the file before it, they would make one long value.
 LINES = """\
-# 課堂金鑰：網頁的朗讀、語音輸入、即時字幕和決策會用到
+# 課堂金鑰：網頁的朗讀、語音輸入、即時字幕、即時通話和決策會用到
 # 1. 到 https://ai.vanscoding.com/portal 輸入老師的邀請碼，按「複製 API Key」
 # 2. 貼在 .env 這一行的 = 後面，然後存檔
 # 每次上課都要換新的。不要貼到網頁程式或聊天裡
