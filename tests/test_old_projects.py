@@ -5,6 +5,7 @@ import json
 import pytest
 from clients import this_computer
 from dotenv import dotenv_values
+from test_update_vcstage import built, world, write  # noqa: F401  (built and world are fixtures)
 from window_project import FIELDS, folder, listed, platform, project, row  # noqa: F401  (fixtures)
 
 from shell import server
@@ -152,6 +153,41 @@ def test_a_project_with_only_a_space_can_connect_and_chat(old, monkeypatch):
     (old.root / "agents.json").unlink()
     monkeypatch.setenv("MITAC_SPACE_ID", "2")
     assert talk().status_code == 200 and old.names() == {"space_id": 2, "default": "", "agents": []}
+
+
+# --- after 更新 VCStage: the agent 來源 is new (docs/adr/0014)
+
+
+def test_an_update_leaves_the_work_of_the_student_and_chooses_no_source(world):  # noqa: F811
+    mine = {"agents.json": '{"space_id": 2}\n', "agents/pirate.md": "我的 agent\n", "agents/pirate.record.json": "{}\n",
+            "stage/index.html": "我的網頁\n", "stage/pages.json": "[]\n", "stage/db/app.db": "我的資料\n"}
+    write(world.project, mine)
+    world.publish({"shell/agent_source.py": "new\n", "shell/peas/packages.txt": "new\n"}, "3")
+    world.ok("start")
+    world.ok("finish")
+    assert world.text("shell/agent_source.py") == "new\n"
+    assert {path: world.text(path) for path in mine} == mine
+    assert not [path for path in world.files() if path == "agent-source.json" or path.endswith(".peas.json")]
+
+
+@pytest.mark.parametrize("has_list", [False, True], ids=["only .env", "an old agents.json"])
+def test_an_old_project_stays_with_agent_builder_and_nothing_of_it_changes(old, has_list):
+    write(old.root, {"stage/index.html": '<script>agent.ask("推薦")</script>\n', "stage/pages.json": "[]\n",
+                     "stage/db/migrations/001_snacks.sql": "CREATE TABLE snacks (name TEXT);\n"})
+    if has_list:
+        write(old.root, {"agents.json": json.dumps({"space_id": 2, "default": "quiz_teacher", "agents": [
+            {"name": "quiz_teacher", "purpose": "", "app_id": 81, "app_name": "quiz_teacher_app"}]})})
+    sql = this_computer()
+    assert sql.post("/api/db/sql", json={"sql": "INSERT INTO snacks VALUES ('司康')"}).status_code == 200
+    files = old.files()
+
+    status = this_computer().get("/api/status").json()
+    assert (status["source"]["id"], status["source"]["problem"], status["logged_in"]) == ("agent_builder", None, True)
+    assert chat() and ask().json()["answer"] and app_of_chat() == "81"
+    assert "quiz_teacher" in [one["name"] for one in listed(check=True)["agents"]]
+    assert sql.post("/api/db/sql", json={"sql": "SELECT name FROM snacks"}).json()["rows"] == [{"name": "司康"}]
+    after = {path: content for path, content in old.files().items() if path != ".vcstage/chat.json"}   # who the chat is with
+    assert after == files   # so no agent-source.json, and no packages of PEAS
 
 
 def test_only_an_old_list_works_as_before_and_does_not_change(old, monkeypatch):

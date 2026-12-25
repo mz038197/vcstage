@@ -94,18 +94,21 @@
 
 ## 課堂金鑰
 
-三種功能都要用課堂金鑰，它在 `.env` 的 `VCR_API_KEY`。**金鑰由學生自己貼，你不讀 `.env`。**
+三種功能都要用課堂金鑰。**金鑰由學生自己連結或貼上，你不讀 `.env`。** VCStage 用哪一把，看 agent 來源（`agent-source.json`，沒有這個檔案就是 Agent Builder）：
 
-`code` 是 `key_missing` 或 `key_rejected` 時，請學生自己做：
+- **PEAS**：先用學生在「連線設定」第 3 步按「連結」拿到的。沒有連結或它不能用時，才用 `.env` 的 `VCR_API_KEY`。
+- **Agent Builder**：只用 `.env` 的 `VCR_API_KEY`。
+
+`code` 是 `key_missing` 或 `key_rejected` 時，用 PEAS 的學生到第 3 步按「連結」，再回到網頁按一次。用 Agent Builder 的學生自己做：
 
 1. 到 <https://ai.vanscoding.com/portal> 輸入老師的邀請碼，按「複製 API Key」。
 2. 打開 `.env`，貼在 `VCR_API_KEY=` 的後面，存檔。沒有這一行時，重新執行 `uv run app`，VCStage 會加上。
 3. 回到網頁再按一次。不用重開 VCStage。
 
-每次上課都要換新的金鑰。下課後金鑰會停，三種功能也會停，這不是程式壞了。金鑰只放在 `.env`，不要寫進網頁或其他檔案。學生把金鑰貼到聊天裡時，不要用它，請他自己貼進 `.env`。
+每次上課都要重新連結，或換新的金鑰。下課後金鑰會停，三種功能也會停，這不是程式壞了。貼上的金鑰只放在 `.env`，不要寫進網頁或其他檔案。學生把金鑰貼到聊天裡時，不要用它，請他自己貼進 `.env`。
 
-`code` 是 `not_open` 時，請學生問老師。改程式沒有用。
+`code` 是 `not_open` 時，請學生問老師。改程式沒有用。VCStage 照老師的設定選模型：老師選「學生自選」時，語音輸入和決策用老師開放的第一個模型。朗讀只能用 `shell/ai_speak.py` 裡的 `MODEL`，老師沒有開放它時，朗讀就不能用。
 
 ## AI 服務的完整文件
 
-寫網頁時不用讀。要改 `shell/ai.py`、`shell/ai_speak.py`、`shell/ai_listen.py` 或 `shell/ai_decide.py` 時才讀：<https://github.com/mz038197/vans_coding_router/blob/master/docs/openapi/chat-completions-and-responses.openapi.yaml>
+寫網頁時不用讀。要改 `shell/ai.py`、`shell/ai_access.py`、`shell/ai_speak.py`、`shell/ai_listen.py` 或 `shell/ai_decide.py` 時才讀：<https://github.com/mz038197/vans_coding_router/blob/master/docs/openapi/chat-completions-and-responses.openapi.yaml>

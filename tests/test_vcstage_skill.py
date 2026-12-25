@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from shell import page_question, peas_agreement, peas_tools
+
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / ".agents" / "skills" / "vcstage"
 SETUP = REPO / "SETUP.md"
@@ -45,6 +47,34 @@ def test_the_bash_command_prints_a_clone_path_that_every_program_can_open(tmp_pa
         assert (clone / ".git").is_dir()
     finally:
         shutil.rmtree(clone, ignore_errors=True)
+
+
+def test_each_code_that_a_page_reads_about_is_a_code_of_vcstage():
+    comment = text_of(REPO / "stage" / "agent.js").split("const agent =")[0]
+    told = set(re.findall(r'"([a-z]+_[a-z_]+)"', comment))
+    assert {"not_linked", "source_closed", "agent_not_created"} <= told <= set(page_question.ERRORS)
+    skill = text_of(SKILL / "references" / "ask-agent-from-page.md")
+    assert {"not_linked", "source_closed"} <= set(re.findall(r"`([a-z]+_[a-z]+)`", skill)) & set(page_question.ERRORS)
+
+
+def test_the_skill_names_each_choice_of_a_peas_agent():
+    told = text_of(SKILL / "references" / "peas-agent.md")
+    assert [key for key in ("model", *peas_tools.NEW_AGENT) if f"`{key}`" not in told] == []
+
+
+def test_the_skill_keeps_the_agreement_for_the_student():
+    rules = text_of(SKILL / "SKILL.md")
+    agreed = peas_agreement.path(REPO).relative_to(REPO).as_posix()
+    key = "~/" + peas_agreement.KEY_FILE.relative_to(Path.home()).as_posix()
+    line = next(line for line in rules.splitlines() if agreed in line)
+    assert key in line and "學生自己" in line
+
+
+def test_the_student_reads_about_each_group_of_tools(tmp_path):
+    for_students = text_of(SETUP).split("\n## 給老師")[0]
+    part = for_students.split("\n### 三組工具\n")[1].split("\n### ")[0]
+    groups = [group["name"] for group in peas_tools.shown(tmp_path, "cook", lambda: (None, ""))["groups"]]
+    assert len(groups) == 3 and [name for name in groups if f"**{name}**" not in part] == []
 
 
 def test_the_skill_has_one_copy():
