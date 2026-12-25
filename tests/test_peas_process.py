@@ -169,7 +169,8 @@ from shell import my_tools, peas_process
 root = Path(sys.argv[1])
 program = peas_process.PeasProcess([sys.executable, "-I", "-X", "utf8", sys.argv[2]], root, my_tools.environment(root))
 program.reply({"id": "1", "chat_file": str(root / "chat.jsonl"), "workspace": str(root), "project": str(root), "instructions": "",
-               "message": "child", "max_tool_rounds": 1, "model": {"url": "", "name": "", "key": ""}}, lambda message: None)
+               "message": "child", "max_tool_rounds": 1, "model": {"url": "", "name": "", "key": ""},
+               "mcp_servers": {}}, lambda message: None)
 import os
 print(os.getpid(), flush=True)
 time.sleep(120)
