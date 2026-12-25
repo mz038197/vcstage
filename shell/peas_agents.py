@@ -5,7 +5,7 @@ PeasAgents has the same functions as ProjectAgents, and its plans have the same 
 The plan has source: "peas", because some of its texts are different. It never asks or changes Agent Builder.
 
     agents/<file>.md          the Agent 設定, for both sources. Its format does not change for PEAS
-    agents/<file>.peas.json   what only PEAS keeps of the agent (EXTRA). 刪除 takes it away too, so that a new agent with
+    agents/<file>.peas.json   what only PEAS keeps of the agent (peas_choices.py). 刪除 takes it away too, so that a new agent with
                               the same file name does not get the choices of the old one
 
 刪除 changes nothing when it cannot do everything: see delete().
@@ -28,18 +28,14 @@ from .agent_work import Desk, Plan, Stop, check_file_name, no_such_file, not_wri
 from .mitac import MitacError
 from .page_agents import Found, to_change
 from .peas_chat import PLACE
+from .peas_choices import extra_path
 from .project_agents_list import Row, row_of, with_pages
 
-EXTRA = ".peas.json"
 PLAN_SECONDS = 600   # as for the plans of ProjectAgents
 NO_SEND = "選 PEAS 時不用送出。檔案存好以後，下一則訊息就用新的內容。"
 ONLY_AGENT_BUILDER = "這個專案的 agent 來源是 PEAS，沒有 Space，所以不能這樣做。要用 Space 裡的 agent，請先在「連線設定」第 1 步換回 Agent Builder。"
 CHANGED = "Agent 設定剛剛改過了，所以沒有刪除。請再看一次。"
 CHATS_STAY = "刪不了它的對話，所以什麼都沒有刪。請等一下再按一次。"
-
-
-def extra_path(root: Path, file: str) -> Path:
-    return root / "agents" / (file + EXTRA)
 
 
 # --- the agents
