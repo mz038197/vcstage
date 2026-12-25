@@ -19,10 +19,10 @@ FILE = "agent-source.json"
 # What the right side shows for each source. The screen asks for these words (sourceHas in util.js), never for the source.
 FEATURES = {
     AGENT_BUILDER: ("login", "space", "agent_list", "tool_links"),
-    # login: step 1 has the login. space: the project has a Space. agent_list: step 2 has the list and the 確認視窗.
+    # login: step 1 has the login. space: the project has a Space. agent_list: step 2 has the list, and the 確認視窗 opens.
     # tool_links: step 3 has the tools of the Space
     # router_link: step 3 has vans-mcp, with 連結 and 撤銷 (router_link.py)
-    PEAS: ("router_link",),
+    PEAS: ("agent_list", "router_link"),
 }
 
 

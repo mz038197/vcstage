@@ -1,0 +1,193 @@
+// The 確認視窗 with the plans of shell/peas_agents.py, for tests/test_peas_agents_page.py:
+// node peas_agents_page.js <shell/static> <test>
+// The browser and the server are fakes.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const STATIC = process.argv[2];
+const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+
+class Element {
+  constructor(tag){
+    Object.assign(this, { tag, children: [], attributes: {}, disabled: false, hidden: false, value: "", events: {} });
+    this.classList = { toggle() {} };
+  }
+  setAttribute(name, value){ this.attributes[name] = String(value); }
+  addEventListener(name, run){ this.events[name] = run; }
+  append(...children){ for (const one of children) this.children.push(typeof one === "object" ? one : { textContent: String(one) }); }
+  replaceChildren(...children){ this.children = []; this.append(...children); }
+  get textContent(){ return this.children.map(one => one.textContent).join(""); }
+  set textContent(text){ this.children = [{ textContent: String(text) }]; }
+  get all(){ return this.children.flatMap(one => one instanceof Element ? [one, ...one.all] : []); }
+  querySelectorAll(){ return this.all.filter(one => ["button", "summary", "input", "select", "textarea"].includes(one.tag)); }
+  contains(one){ return one === this || this.all.includes(one); }
+  focus(){ page.document.activeElement = this; }
+}
+
+let page, plan;            // plan: the answer to the next question for a plan, or a function of its body
+const sent = [], told = [], results = [];   // the presses, the words for VCStage, and the answers to the next presses
+
+async function open(hash){
+  const win = new Element("div"), kept = {}, listeners = {};
+  page = {
+    console, setTimeout: (run, ms) => setTimeout(run, ms === 1000 ? 0 : ms), URLSearchParams, Date, Math, JSON, clearTimeout,
+    location: { hash, reload() {} },
+    sessionStorage: { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: key => { delete kept[key]; } },
+    parent: { postMessage: word => told.push(word) },
+    document: { activeElement: null, body: new Element("body"), createElement: tag => new Element(tag),
+      getElementById: id => id === "win" ? win : win.all.find(one => (one.id || one.attributes.id) === id),
+      addEventListener: (name, run) => { listeners[name] = run; } },
+    fetch: async (url, { body }) => {
+      const given = body && JSON.parse(body);
+      if (url === "/window/answer") sent.push(given);
+      const data = url === "/window/plan" ? plan : url === "/window/answer" ? results.shift() : { running: null, last: null, request: null };
+      return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(data)) };
+    },
+  };
+  vm.createContext(page);
+  const html = fs.readFileSync(path.join(STATIC, "agent-window", "index.html"), "utf-8");
+  for (const [, file] of html.matchAll(/<script src="\/static\/([^"]+)"/g))   // in the order of the page
+    vm.runInContext(fs.readFileSync(path.join(STATIC, file), "utf-8"), page, { filename: file });
+  page.win = win;
+  listeners.DOMContentLoaded();
+  await settle(); await settle();
+}
+
+const text = () => page.win.textContent;
+const field = id => page.document.getElementById(id);
+const button = name => page.win.querySelectorAll().find(one => one.tag === "button" && one.textContent === name);
+const press = async name => { assert.equal(button(name).disabled, false, name); button(name).onclick(); await settle(); await settle(); };
+const type = (id, words) => { field(id).value = words; field(id).oninput(); field(id).events.input?.(); };
+const noAgentBuilder = () => assert.doesNotMatch(text(), /Agent Builder|Space|平台|送出|agents\.json/);
+
+const TEXTS = { name: "船長", purpose: "開船", personality: "你是一位船長。" };
+const base = (window, more) => ({ ok: true, source: "peas", plan_id: "p1", window, my_tool: null, file: "captain", name: "船長", ...more });
+const CREATE = base("create", { do: "create", kind: "make", file: null, name: "", fields: {}, in_space: [] });
+const EDIT = base("edit", { do: "edit", kind: "update", fields: TEXTS, unsent: false, notes: [], in_space: [], number: null, unclear: [],
+                            names: [{ name: "船長", pages: ["航海"], maybe: [] }] });
+const DELETE = base("peas_delete", { do: "delete", kind: "delete", pages: ["航海"], unclear: [], unnamed: 0, is_partner: true });
+const DONE = { ok: true, file: "captain", name: "船長", agent_id: null, app_id: "captain", notes: [] };
+const FAILED = { ok: false, details: null, retry: true, file: null };
+
+const tests = {
+  async create_has_only_the_three_texts(){
+    plan = CREATE;
+    await open("#do=create");
+    noAgentBuilder();
+    assert.ok(!page.win.all.some(one => one.attributes.type === "radio" || one.tag === "select"));
+    type("name", "船長"); type("purpose", "開船"); type("personality", "你是一位船長。");
+    assert.match(text(), /按建立就會存進專案，馬上可以和它聊。/);
+    results.push({ ...DONE, kind: "make" });
+    await press("建立");
+    assert.deepEqual([sent[0].choice, sent[0].fields], ["make", TEXTS]);
+    assert.match(text(), /「船長」建好了/);
+    noAgentBuilder();
+    assert.ok(told.includes("agent-window:done"));
+    await press("和它聊");
+    assert.equal(told.at(-1), "agent-window:chat");
+  },
+
+  async edit_says_that_the_next_message_uses_it(){
+    plan = EDIT;
+    await open("#do=edit&file=captain");
+    assert.equal(field("name").value, "船長");
+    type("name", "老船長");
+    assert.match(text(), /有 1 頁還寫著舊名字：航海。儲存後，那些網頁也要改成新名字。/);
+    assert.match(text(), /儲存後，下一則訊息就用新的內容。/);
+    noAgentBuilder();
+    results.push({ ...DONE, name: "老船長", kind: "update" });
+    await press("儲存");
+    assert.equal(sent[0].fields.name, "老船長");
+    assert.match(text(), /「老船長」存好了下一則訊息就用新的內容。/);
+    noAgentBuilder();
+  },
+
+  async a_file_that_the_coding_agent_changed_is_a_choice(){
+    plan = EDIT;
+    await open("#do=edit&file=captain");
+    type("purpose", "掌舵");
+    results.push({ ...FAILED, code: "file_changed", message: "剛剛改過了", retry: false,
+                   plan: { ...EDIT, window: "typed", plan_id: "p2", fields: { ...TEXTS, purpose: "找寶藏" } } });
+    await press("儲存");
+    assert.match(text(), /Coding Agent 剛剛也改了這個 agent/);
+    assert.ok(text().includes("掌舵") && text().includes("找寶藏"));
+    results.push({ ...DONE, kind: "update" });
+    await press("用我打的");
+    assert.deepEqual([sent[1].plan_id, sent[1].fields.purpose], ["p2", "掌舵"]);
+    assert.match(text(), /存好了/);
+  },
+
+  async delete_says_what_goes_and_waits_for_the_student(){
+    plan = DELETE;
+    await open("#do=delete&file=captain");
+    for (const said of ["要刪掉「船長」嗎？", "Agent 設定", "這台電腦上和它的對話", "有 1 頁還在用它：航海", "請換一個人聊"]) assert.ok(text().includes(said), said);
+    noAgentBuilder();
+    assert.equal(sent.length, 0);
+    results.push({ ...DONE, app_id: null, kind: "delete" });
+    await press("刪掉它");
+    assert.equal(sent[0].choice, "delete");
+    assert.match(text(), /「船長」已經刪掉了。.*請把 agents\/ commit。/);
+  },
+
+  async a_refused_delete_says_why(){
+    plan = { ...FAILED, code: "on_agent_builder", retry: false, message: "「船長」在 Agent Builder 也有，請先換回 Agent Builder。" };
+    await open("#do=delete&file=captain");
+    assert.match(text(), /現在不能刪除.*請先換回 Agent Builder/);
+    assert.equal(button("刪掉它"), undefined);
+  },
+
+  async a_failed_delete_can_be_tried_again(){
+    plan = DELETE;
+    await open("#do=delete&file=captain");
+    results.push({ ...FAILED, code: "not_written", message: "刪不了它的對話，所以什麼都沒有刪。", kind: "delete" });
+    await press("刪掉它");
+    assert.match(text(), /「船長」還沒有刪好.*什麼都沒有刪/);
+    await press("再試一次");
+    assert.match(text(), /要刪掉「船長」嗎？/);
+  },
+
+  // Another tab changed the agent 來源 while this window was open.
+  async a_press_for_peas_does_not_go_to_agent_builder(){
+    plan = CREATE;
+    await open("#do=create");
+    type("name", "船長");
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false });
+    plan = { ...CREATE, source: undefined, space_id: 2, plan_id: "p2" };
+    await press("建立");
+    assert.equal(sent.length, 1);   // not sent again
+    assert.equal(field("name").value, "船長");
+    assert.match(text(), /按建立就會在 Agent Builder 做一個新的。/);
+    assert.ok(page.win.all.some(one => one.attributes.type === "radio"));
+  },
+
+  async a_press_after_ten_minutes_still_goes_on(){
+    plan = CREATE;
+    await open("#do=create");
+    type("name", "船長");
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false }, { ...DONE, kind: "make" });
+    plan = { ...CREATE, plan_id: "p2" };
+    await press("建立");
+    assert.deepEqual(sent.map(one => one.plan_id), ["p1", "p2"]);
+    assert.match(text(), /建好了/);
+  },
+
+  async the_window_of_an_agent_has_no_number_and_no_space(){
+    const agent = { name: "船長", purpose: "開船", agent_id: null, file: "captain", agent_state: "ok", unhealthy: null, fix: null, next: null, about: null,
+      notes: [], details: null, to_copy: null, rename: null, pages: [{ file: "sea.html", title: "航海" }], unnamed_pages: [], maybe_pages: [], unloaded_files: [],
+      use_text: "請讓我的網頁用「船長」。", type: null, members: null, tools: null, model: null, unknown_save: null,
+      mine: [{ text: "修改個性", ask: { do: "edit", file: "captain" } }, { text: "刪除", ask: { do: "delete", file: "captain" } }] };
+    plan = base("agent", { do: "agent", kind: "look", agent });
+    await open("#do=agent&file=captain");
+    for (const said of ["船長", "開船", "正常", "航海"]) assert.ok(text().includes(said), said);
+    assert.doesNotMatch(text(), /編號/);
+    noAgentBuilder();
+    button("刪除").onclick();
+    assert.equal(new URLSearchParams(String(page.location.hash)).get("do"), "delete");
+  },
+};
+
+let done = false;
+process.on("exit", code => { if (!done && code === 0) process.exitCode = 1; });   // a promise that never settles
+tests[process.argv[3]]().then(() => { done = true; process.exit(0); }, e => { console.error(e); process.exit(1); });

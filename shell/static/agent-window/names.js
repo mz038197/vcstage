@@ -18,7 +18,7 @@ function renameText(plan, wanted){
   const old = names.filter(one => one.name !== wanted), all = key => [...new Set(old.flatMap(one => one[key]))];
   const pages = all("pages"), maybe = all("maybe").filter(page => !pages.includes(page));
   const others = (plan.unclear || []).filter(page => !pages.includes(page));
-  const later = "儲存後舊名字暫時還能用。";
+  const later = inPeas(plan) ? "儲存後，那些網頁也要改成新名字。" : "儲存後舊名字暫時還能用。";
   if (pages.length) return titled(pages, n => `有 ${n} 頁還寫著舊名字`) + later + (others.length ? titled(others, n => `另外有 ${n} 頁看不出來`) : "");
   return maybe.length ? titled(maybe, n => `有 ${n} 頁看不出來，可能還寫著舊名字`) + later : "";
 }

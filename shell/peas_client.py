@@ -1,4 +1,4 @@
-"""The chat with the agents of PEAS on this computer (docs/adr/0014): the chat_source.ChatClient of peas_chat.py.
+"""The chat with the agents of PEAS on this computer (docs/adr/0014): the peas_chat.PeasClient outside the 模擬模式.
 
 The agents run in a program of their own (shell/peas_process.py). It starts with the first message, and again after it ended.
 Only a message starts a call of the model, and it uses only the linked key (shell/router_link.py), never the one in .env.
@@ -9,6 +9,7 @@ memory.
 from __future__ import annotations
 
 import queue
+import shutil
 import threading
 import time
 import uuid
@@ -68,7 +69,7 @@ class Chat:
     deleted: bool = False
 
 
-class PeasClient:
+class RealPeas:
     def __init__(self, root: Callable[[], Path]):
         """root: the project folder. It is asked again for each message."""
         self._root = root
@@ -77,7 +78,7 @@ class PeasClient:
         self._program: PeasProcess | None = None
         self._closed = False
 
-    # --- chat_source.ChatClient
+    # --- peas_chat.PeasClient
 
     def list_sessions(self, place, file) -> list[dict]:
         with self._lock:
@@ -92,7 +93,7 @@ class PeasClient:
         root, id = self._root(), session_id or uuid.uuid4().hex
         linked(root)
         with self._lock:
-            self._chats[id] = Chat(id, (place, file), name, peas_install.folder(root) / "chats" / file / f"{id}.jsonl")
+            self._chats[id] = Chat(id, (place, file), name, chats_folder(root, file) / f"{id}.jsonl")
         return id
 
     def delete_session(self, place, file, session_id: str) -> None:
@@ -105,6 +106,19 @@ class PeasClient:
                     raise MitacError("刪不掉這個對話的檔案。請關掉正在使用 .vcstage 資料夾的程式，再試一次。") from error
             chat.deleted = True   # a stopped reply that still runs writes its file at its end
             del self._chats[chat.id]
+
+    def delete_chats(self, place, file) -> None:
+        folder = chats_folder(self._root(), file)
+        gone = folder.with_name(f"{file}-deleted-{uuid.uuid4().hex}")   # no Agent 設定 can have this name
+        with self._lock:
+            try:   # the whole folder at once: when one file is in use, all stay
+                folder.rename(gone)
+            except FileNotFoundError:
+                pass   # nobody chatted with it yet
+            for chat in [chat for chat in self._chats.values() if chat.ids == (place, file)]:
+                chat.deleted = True
+                del self._chats[chat.id]
+        shutil.rmtree(gone, ignore_errors=True)
 
     def run_sse(self, place, file, session_id: str, text: str, after_stop: bool = False) -> ReplyStream:
         root = self._root()
@@ -168,7 +182,7 @@ class Run:
     """One reply, from the message of the student to its end. The program can need longer than the screen: after 停止, the
     stream ends at once, and hear() still gets the end."""
 
-    def __init__(self, client: PeasClient, root: Path, chat: Chat, text: str, sent_text: str, key: str, instructions: str):
+    def __init__(self, client: RealPeas, root: Path, chat: Chat, text: str, sent_text: str, key: str, instructions: str):
         self._client, self._root, self._chat, self._text, self._key = client, root, chat, text, key
         self._sent_text, self._instructions = sent_text, instructions
         self._id = uuid.uuid4().hex
@@ -277,6 +291,11 @@ class Run:
             problem = router_link.linked_key(self._root).problem   # None: there is a new key now
             return AuthError(problem or "剛剛換了課堂金鑰。請再送一次訊息。", status, code, details)
         return MitacError(REFUSED_BY_CODE.get(code) or REFUSED_BY_STATUS.get(status, MODEL_FAILED), status, code, details)
+
+
+def chats_folder(root: Path, file: str) -> Path:
+    """The chats of one agent. file: the name of its Agent 設定."""
+    return peas_install.folder(root) / "chats" / file
 
 
 def linked(root: Path) -> str:

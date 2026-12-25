@@ -79,11 +79,15 @@ READY_AGENTS = [
 ]
 
 
+COPIED: dict[Path, int] = {}   # 複本裡的 Agent 設定：上次看到專案的那一個是什麼時候改的
+
+
 def copy_agents(root: Path) -> Path:
     """一個暫存資料夾，裡面有這個專案的 agents/、agents.json 和 agent 來源。用完要刪掉。"""
     folder = Path(tempfile.mkdtemp(prefix="vcstage-mock-"))
     if (root / "agents").is_dir():
         shutil.copytree(root / "agents", folder / "agents")
+        COPIED.update({folder / "agents" / path.name: path.stat().st_mtime_ns for path in (root / "agents").glob("*.md")})
     if (root / "agents.json").is_file():
         shutil.copy2(root / "agents.json", folder / "agents.json")
     if agent_source.path(root).is_file():
@@ -93,14 +97,16 @@ def copy_agents(root: Path) -> Path:
 
 def copy_new_settings(root: Path, folder: Path) -> None:
     """Coding Agent 在專案裡寫的 Agent 設定，放進複本。比複本舊的不動，因為學生可能在視窗裡改過複本。
+    學生在視窗裡刪掉的（選 PEAS 時）也不放回來，除非專案的檔案又改了。
     現在讀不到的那一個（剛好被刪掉，或別的程式正在用）先跳過，下一次再試。"""
     for path in (root / "agents").glob("*.md"):
         copied = folder / "agents" / path.name
         try:
             changed = path.stat()
-            if not copied.exists() or changed.st_mtime_ns > copied.stat().st_mtime_ns:
+            if changed.st_mtime_ns > copied.stat().st_mtime_ns if copied.exists() else COPIED.get(copied) != changed.st_mtime_ns:
                 replace_file(copied, path.read_bytes())
                 os.utime(copied, ns=(changed.st_atime_ns, changed.st_mtime_ns))
+            COPIED[copied] = changed.st_mtime_ns
         except OSError:
             pass
 

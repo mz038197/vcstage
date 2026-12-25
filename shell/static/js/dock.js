@@ -82,7 +82,6 @@ async function loadPartner(){
   PARTNER = r.data;
   if (JSON.stringify(PARTNER) === before) return;
   PARTNER_TOOLS = ""; renderWhoBar(); loadPartnerTools();
-  if (SETTINGS_OPEN && !sourceHas("agent_list")) renderSettings();   // step 2 has the same agents
   if (!SENDING) syncChatLog();   // an error in the chat lists who can take its place
 }
 

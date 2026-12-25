@@ -55,7 +55,7 @@ function loginStep(){
 
 // ---------- step 2. Its parts have their own files: project-space.js and agent-list.js, from top to bottom.
 function selectStep(){
-  if (!sourceHas("agent_list")) return peopleStep();   // agent-source.js
+  if (!sourceHas("space")) return peopleStep();   // agent-source.js
   const s = STATUS, title = "選擇 Space 和 agent";
   if (s.list_error && !SET.rebuild) return stepCard(2, title, `<p class="msgline err">${esc(s.list_error)}</p>
     <p class="msgline">修好 <code>agents.json</code> 以後，按「重新讀取」。也可以${s.logged_in ? "" : "先登入，再"}按「重新建立名單」。</p>
@@ -191,7 +191,7 @@ function renderSettings(){
   keepPlace(() => [loginStep, selectStep, authStep, testStep, doneCard].forEach((step, n) => {
     const box = document.getElementById("set-" + (n + 1)), now = document.activeElement;
     // Steps 3 and 4 can finish while the student types in the search field of step 2. Do not take that field away.
-    if (n === 1 && STATUS.logged_in && now && now.type === "text" && box.contains(now)) return;
+    if (n === 1 && isLoggedIn() && now && now.type === "text" && box.contains(now)) return;
     keepFocus(box, () => { box.innerHTML = step(); });
   }));
   goToList();
@@ -204,7 +204,6 @@ async function refreshSettings(opened){
   await loadStatus();
   renderSettings();
   if (!sourceHas("tool_links")) loadRouterLink();   // router-link.js. Do not wait for the router
-  if (STATUS && !sourceHas("agent_list")){ await loadPartner(); return renderSettings(); }
   if (STATUS) loadProjectAgents(opened ? "?opened=1" : "");   // it asks the platform too: do not wait for it
   if (!STATUS || !STATUS.logged_in || (STATUS.list_error && !SET.rebuild)) return;
   if (SET.spaces === null){
