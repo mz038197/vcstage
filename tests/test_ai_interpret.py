@@ -305,6 +305,16 @@ def test_with_peas_the_key_is_the_linked_one(student, router, page):  # noqa: F8
     assert LINKED_KEY not in there.address
 
 
+@pytest.mark.parametrize("message", [{"type": "sound"}, {"type": "session.update"}, {"type": "start"}, {}])
+def test_a_message_that_is_not_in_the_list_ends_it_with_a_reason(router, page, message):  # noqa: F811
+    one = page().starts()
+    one.send(**message)
+    assert one.ends()[1]["code"] == "bad_request"
+    there = router.realtime.connection()
+    assert there.closed.wait(2)
+    assert [event["type"] for event in there.events] == ["session.update"]   # the router did not get it
+
+
 # --- only this computer
 
 

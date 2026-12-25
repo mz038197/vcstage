@@ -81,12 +81,13 @@ class Interpretation(Live):
 
     async def _read_page(self):
         async for told in self.from_page():
-            kind = "sound" if isinstance(told, bytes) else told.get("type")
+            is_sound = isinstance(told, bytes)
+            kind = None if is_sound else told.get("type")
             if self._begun.is_set() == (kind == "start"):   # 第一個一定是 start，而且只有一個
                 raise AiError("bad_request")
             if kind == "start":
                 self._begun.set()
-            elif kind == "sound":
+            elif is_sound:
                 if self._stop_at is None:
                     self._sound.put_nowait(told)
             elif kind == "stop":

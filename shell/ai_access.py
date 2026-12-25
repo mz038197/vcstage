@@ -1,4 +1,4 @@
-"""朗讀、語音輸入、決策、即時字幕和即時通話用哪一把課堂金鑰和哪一個模型（docs/adr/0012 和 0014）。
+"""朗讀、語音輸入、決策、即時字幕、即時通話和即時口譯用哪一把課堂金鑰和哪一個模型（docs/adr/0012 和 0014）。
 
 金鑰：選 PEAS 時先用連結的，沒有或不能用時用 .env 的。選 Agent Builder 時只用 .env 的，以前連結過也一樣。
 模型：先送 AUTO。router 只在老師選「學生自選」時拒絕它，這時才問清單，並記住選好的模型 KEEP_SECONDS 秒。
@@ -62,7 +62,7 @@ class Access:
         return self.with_key(lambda key: with_model(send, key, f"{path}/models", only, lambda model: post(key, model)))
 
     def with_key(self, work: Callable[[str], T]) -> T:
-        """用對的金鑰做 work(金鑰)。即時字幕和即時通話直接用這個，因為它們不是一次 HTTP 呼叫。
+        """用對的金鑰做 work(金鑰)。即時字幕、即時通話和即時口譯直接用這個，因為它們不是一次 HTTP 呼叫。
         router 說連結的金鑰不能用時（401），它還沒做任何事，所以可以再用 .env 的做一次。"""
         if agent_source.load(self.root).id != agent_source.PEAS:
             return work(ai.read_key(self.env_file))

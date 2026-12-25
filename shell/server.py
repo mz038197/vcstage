@@ -1617,7 +1617,7 @@ async def page_question_error(_req, exc: PageQuestionError):
     return JSONResponse({"error": exc.message, "code": exc.code}, status_code=exc.status)
 
 
-# --- 朗讀、語音輸入、即時字幕、即時通話和決策（docs/adr/0012、0015 和 0016）：stage/ai.js 呼叫這裡。每一種的流程在自己的檔案，共用的在 ai.py。
+# --- 朗讀、語音輸入、即時字幕、即時通話、即時口譯和決策（docs/adr/0012、0015 和 0016）：stage/ai.js 呼叫這裡。每一種的流程在自己的檔案，共用的在 ai.py。
 def ai_access() -> Access:
     return Access(AGENTS_FILE.parent, ENV_FILE)
 

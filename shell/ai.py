@@ -1,8 +1,9 @@
-"""朗讀、語音輸入、即時字幕、即時通話和決策共用的部分：讀課堂金鑰、呼叫 router、換成中文說明（docs/adr/0012、0015 和 0016）。
+"""朗讀、語音輸入、即時字幕、即時通話、即時口譯和決策共用的部分：讀課堂金鑰、呼叫 router、換成中文說明（docs/adr/0012、0015 和 0016）。
 用哪一把金鑰和哪一個模型在 ai_access.py。
 
 每一種功能有自己的檔案（例如 ai_speak.py）：檢查網頁送來的內容，用 ask_router() 問一次，再檢查回覆。
-即時字幕和即時通話不用 ask_router()，因為它們是一直開著的連線（ai_live.py、ai_captions.py 和 ai_call.py）。
+即時字幕、即時通話和即時口譯不用 ask_router()，因為它們是一直開著的連線（ai_live.py、ai_captions.py、ai_call.py 和
+ai_interpret.py）。
 HTTP 入口在 server.py。課堂金鑰和 router 的原文都不可以出現在回覆、錯誤或記錄。
 """
 
@@ -28,7 +29,7 @@ PORTAL = "https://ai.vanscoding.com/portal"   # 學生在這裡拿課堂金鑰
 KEY_NAME = "VCR_API_KEY"   # .env 的那一格
 TIME_LIMIT = 60.0          # 秒，一次呼叫最多等這麼久
 CHECK_SECONDS = 0.1        # 等待時，多久看一次網頁還在不在、有沒有超過時間
-MICROPHONE = threading.Lock()   # 語音輸入、即時字幕和即時通話共用，所以不會同時用麥克風，各自也一次一個
+MICROPHONE = threading.Lock()   # 語音輸入、即時字幕、即時通話和即時口譯共用，所以不會同時用麥克風，各自也一次一個
 
 # code: (HTTP 狀態, 給使用者看的說明)。只放幾種功能都會用到的。一種功能自己的 code 寫在它的檔案。
 ERRORS = {
