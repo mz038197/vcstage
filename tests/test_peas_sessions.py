@@ -202,7 +202,7 @@ def test_a_message_that_did_not_get_to_the_program_does_not_hold_the_chat(peas, 
     assert words(peas.say("再來")) == "你說：再來"
 
 
-def no_tools(*_given):
+def no_tools(*_given, **_named):
     raise MitacError("不知道")
 
 
