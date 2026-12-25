@@ -203,14 +203,16 @@ class Commands:
 
     rows: the list of this project as the platform says now: server.agents_for_command().
     space: the Space of a project with no agent 名單, or None. url: the address of VCStage for the student.
-    before: runs before each command. read_space: asks the platform for list, and step 2 gets the same answer."""
+    before: runs before each command. read_space: asks the platform for list, and step 2 gets the same answer.
+    other_source: the commands of the agent 來源 that the project uses now, or None for Agent Builder (peas_commands.py)."""
 
     def __init__(self, agents: ProjectAgents, rows: Callable[[], dict], space: Callable[[], int | None], url: str,
                  mock: bool = False, before: Callable[[], None] = lambda: None,
                  clock: Callable[[], float] = time.monotonic,
-                 read_space: Callable[[MitacClient, int], space_agents.Space] = space_agents.read_space):
+                 read_space: Callable[[MitacClient, int], space_agents.Space] = space_agents.read_space,
+                 other_source: Callable[[WindowRequests], dict[str, Callable[[dict], dict]] | None] = lambda _requests: None):
         self._agents, self._rows, self._space, self._url = agents, rows, space, url
-        self._mock, self._before, self._read_space = mock, before, read_space
+        self._mock, self._before, self._read_space, self._other_source = mock, before, read_space, other_source
         self.requests = WindowRequests(clock)
         self._commands = {"status": self._status, "list": self._list, "use": self._use, "send": self._send,
                           "delete": self._delete}
@@ -221,7 +223,7 @@ class Commands:
     def run(self, name: str, given: dict) -> dict:
         try:
             self._before()
-            answer = self._commands[name](given)
+            answer = (self._other_source(self.requests) or self._commands)[name](given)
         except Stop as stop:
             answer = failed(stop.result(None))
         return {**answer, "message": NOT_MADE + answer["message"]} if self._mock else answer
@@ -241,17 +243,14 @@ class Commands:
         rows = [row for row in listed["agents"] if file in (None, row["file"])]
         if file and not rows:
             raise no_such_file(file)
-        last, says = self.requests.now(), []
-        if last:
-            says.append(REQUEST_SAYS[last.state] if last.result is None else
-                        "學生選好了，已經做完。" if last.result.get("ok") else f"學生按了，但是沒有完成：{last.result['message']}")
+        last = self.requests.now()
         message = "".join([f"這個專案有 {len(rows)} 個 agent。" if file is None else f"這是「{rows[0]['name']}」的狀態。",
                            "" if listed["logged_in"] else "學生還沒登入，所以只看了專案裡的檔案。",
-                           listed["note"] or "", *says])
+                           listed["note"] or "", *request_says(last)])
         return {"ok": True, "result": "status", "message": message, "logged_in": listed["logged_in"],
                 "agents": [{**{key: row[key] for key in ROW_FIELDS}, "made_here": row["file"] is not None} for row in rows],
                 "other_pages": listed["pages"], "details": listed["details"],
-                "request": last and {**last.window, "state": last.state, "message": says[0]}}
+                "request": about_request(last)}
 
     def _list(self, given: dict) -> dict:
         words = given["search"].strip().lower() if isinstance(given.get("search"), str) else ""
@@ -345,8 +344,7 @@ class Commands:
         why = WHY.get(result.get("why") or WHY_OF.get(result["code"]))
         if result["code"] == "name_used":   # the title of the question that the student gets
             why = result["plan"]["title"] + "。" if result.get("plan") else WHY["name_used"]
-        return {"ok": False, "code": "waiting", "file": window.get("file"), "why": why or result["message"], "url": self._url,
-                "message": f"要由學生選。VCStage 已經準備好視窗。請學生看 {self._url}，按好以後告訴你。"}
+        return must_choose(window, why or result["message"], self._url)
 
 
 # --- the answers
@@ -357,6 +355,23 @@ def checked_file(file) -> str:
     if not isinstance(file, str) or file_name_problem(file):
         raise no_such_file()
     return file
+
+
+def request_says(last: WindowRequest | None) -> list[str]:
+    """How the last window for the student is now, for the message of status."""
+    if last is None:
+        return []
+    return [REQUEST_SAYS[last.state] if last.result is None else
+            "學生選好了，已經做完。" if last.result.get("ok") else f"學生按了，但是沒有完成：{last.result['message']}"]
+
+
+def about_request(last: WindowRequest | None) -> dict | None:
+    return last and {**last.window, "state": last.state, "message": request_says(last)[0]}
+
+
+def must_choose(window: dict, why: str, url: str) -> dict:
+    return {"ok": False, "code": "waiting", "file": window.get("file"), "why": why, "url": url,
+            "message": f"要由學生選。VCStage 已經準備好視窗。請學生看 {url}，按好以後告訴你。"}
 
 
 def failed(result: dict) -> dict:

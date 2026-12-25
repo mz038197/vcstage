@@ -27,6 +27,7 @@ let PROJECT_READ = 0;   // only the newest read may show its answer
 let PROJECT_CHECK = null;   // the last question to the platform
 // query: "" uses the answers that VCStage has. "?opened=1" and "?again=1": server.py, check_project_agents.
 async function loadProjectAgents(query = ""){
+  if (!sourceHas("agent_list")) return;
   const read = ++PROJECT_READ, isOld = () => read !== PROJECT_READ;
   SET.reading = true;
   const files = await getJSON("/api/project-agents");
@@ -83,6 +84,7 @@ async function projectFilesChanged(){
   readGoneAgain();
   await syncAgent();   // the 聊天對象 can be another one
   if (!SETTINGS_OPEN || !STATUS) return;   // openSettings() reads the list again
+  if (!sourceHas("tool_links")) loadRouterLink();
   const read = PROJECT_READ;
   await PROJECT_CHECK;
   if (read !== PROJECT_READ) return;   // a newer read has the new files
@@ -101,6 +103,7 @@ const withoutPages = row => JSON.stringify(Object.entries(row).filter(([field]) 
 
 // The files do not know the light. When they say something new about a row, its light stays until the platform answered.
 function withPlatformAnswer(row){
+  if (!sourceHas("login")) return row;   // PEAS: the files know the light
   const isSame = other => rowKey(other) === rowKey(row);
   const before = SET.projectFiles.find(isSame), shown = (SET.project || []).find(isSame);
   if (!before || !shown) return row;

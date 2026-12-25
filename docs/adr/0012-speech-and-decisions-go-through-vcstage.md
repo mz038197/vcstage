@@ -1,6 +1,6 @@
 # 朗讀, 語音輸入 and 決策 go through VCStage to the router
 
-Status: accepted (VC-476). Vans agreed to the decisions on 2026-12-23.
+Status: accepted (VC-476). Vans agreed to the decisions on 2026-12-23. ADR 0014 amends it: with PEAS, a linked key goes before the key in `.env`. With 學生自選, the model is not `vcr-auto`. It also changes the rule about the retry: VCStage sends a request again only when the router refused the key or the model, before a model started.
 
 The student's page must be able to speak a text, to hear the user, and to make a small decision. The classroom router `vans_coding_router` has an entry for each. Each entry needs a key of the router. For a student, that is the 課堂金鑰. A page cannot keep a secret. So the page calls `stage/ai.js`, VCStage sends the request to the router with the 課堂金鑰, and the page gets only the result. The Coding Agent writes only the page, as with `agent.ask` (ADR 0008).
 

@@ -9,6 +9,10 @@ const TEXTS = ["name", "purpose", "personality"];
 const sameFields = (one, other) =>
   [...TEXTS, ...("tools" in one && "tools" in other ? ["tools"] : [])].every(key => (one[key] || "").trim() === (other[key] || "").trim());
 
+// The plan is of a PEAS agent (shell/peas_agents.py): no Space, no first tools, and a saved file counts at once.
+const inPeas = plan => !!plan && plan.source === "peas";
+const commitText = plan => inPeas(plan) ? "請把 agents/ commit。" : "請把 agents/ 和 agents.json 一起 commit。";
+
 // The choice of a Space.
 function spaceSelect(spaces, chosen){
   const box = el("select", {}, el("option", {value: ""}, "請選一個"),

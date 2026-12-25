@@ -157,7 +157,7 @@ def test_a_second_vcstage_in_the_same_folder_shows_the_reason(project, capsys):
 
 
 def test_a_window_that_cannot_start_does_not_stop_vcstage(folder, monkeypatch):
-    def broken(*_):
+    def broken(*_, **__):
         raise RuntimeError("連接埠沒有回應。")
     monkeypatch.setattr(server.agent_window, "start", broken)
     assert server.start_agent_window(8790) is None

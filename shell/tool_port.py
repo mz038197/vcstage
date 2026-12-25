@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hmac
 import json
-import os
 import secrets
 from pathlib import Path
 from typing import IO, Callable
@@ -21,13 +20,13 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from . import my_tools, my_tools_mcp
+from .file_lock import AlreadyOpen, take_lock  # noqa: F401 (start() can raise AlreadyOpen)
 from .local_port import LocalPort
 from .my_tool_calls import MyToolCalls
+from .peas_tools import FROM_PEAS
 from .this_computer import host_names_this_computer
 
-
-class AlreadyOpen(Exception):
-    """Another VCStage has this project folder open, and it gives the tools."""
+ELSEWHERE = "同一個資料夾已經開著另一個 VCStage，「我的工具」由先開的 VCStage 提供。"
 
 
 class ToolPort(LocalPort):
@@ -57,7 +56,7 @@ def start(root: Path, calls: MyToolCalls | None = None) -> ToolPort:
     calls: the chat tells it which calls the student stopped."""
     folder = root / ".vcstage"
     folder.mkdir(exist_ok=True)
-    lock = take_lock(folder / "tools.lock")
+    lock = take_lock(folder / "tools.lock", ELSEWHERE)
     port = None
     try:
         port = ToolPort(root, lock, calls or MyToolCalls())
@@ -105,29 +104,9 @@ async def read_object(request: Request) -> dict | None:
     return given if isinstance(given, dict) else None
 
 
-def take_lock(path: Path) -> IO:
-    """The open lock file. The system frees the lock when this process ends, also after a crash."""
-    lock = path.open("a+b")
-    try:
-        if os.name == "nt":
-            import msvcrt
-            lock.seek(0)   # each process must lock the same byte
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except (PermissionError, BlockingIOError) as error:
-        lock.close()
-        raise AlreadyOpen("同一個資料夾已經開著另一個 VCStage，「我的工具」由先開的 VCStage 提供。") from error
-    except BaseException:
-        lock.close()
-        raise
-    return lock
-
-
 class Guard:
     """ASGI middleware: each request must come from a program on this computer that knows the code.
-    It calls on_allowed for each such request."""
+    It calls on_allowed for each such request that is not of a PEAS agent."""
 
     def __init__(self, app, code: str, on_allowed: Callable[[], None]):
         self._app, self._on_allowed = app, on_allowed
@@ -135,7 +114,7 @@ class Guard:
 
     async def __call__(self, scope, receive, send) -> None:
         refused = None if scope["type"] == "lifespan" else self._refuse(Headers(scope=scope))
-        if refused is None and scope["type"] != "lifespan":
+        if refused is None and scope["type"] != "lifespan" and FROM_PEAS not in Headers(scope=scope):
             self._on_allowed()
         await (refused or self._app)(scope, receive, send)
 

@@ -45,6 +45,8 @@ const answer = await agent.ask("推薦一個配紅茶的點心", { agent: "海�
 | `empty_question` | 400 | 問題是空白的。 |
 | `busy` | 409 | 上一個問題還在想，請等一下。 |
 | `not_logged_in` | 401 | 尚未登入，請打開右邊的「連線設定」登入。 |
+| `not_linked` | 401 | 只有 PEAS。沒有可以用的課堂金鑰，說明寫出到第 3 步按「連結」。 |
+| `source_closed` | 409 | 只有 PEAS。PEAS 現在不能用，例如這台電腦還沒有安裝。說明寫出下一步。 |
 | `no_list` | 400 | 現在問不到 agent。請看右邊的說明。還沒有名單時用這個。 |
 | `no_name` | 400 | 這個網頁沒有寫要問誰。請看右邊的說明。名單沒有預設 agent 時用這個。 |
 | `list_broken` | 400 | agent 名單（agents.json）壞了。請打開右邊的「連線設定」。 |

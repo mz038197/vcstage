@@ -345,3 +345,8 @@ def test_the_student_gets_a_project_that_opens(tmp_path, monkeypatch):
         "agents", "pyproject.toml", "shell", "stage", "tools", "uv.lock"}
     assert not [path for path in files if path.split("/")[2:3] and path.split("/")[2] in (
         "migrate-to-shoehorn", "scaffold-exercises", "setup-pre-commit", "setup-ts-deep-modules")]
+    ours = git(REPO, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "HEAD", "shell", "stage", "agents", "tools",
+               ".agents/skills/vcstage").splitlines()
+    assert {"shell/peas/packages.txt", "shell/peas/program.py", "shell/static/js/agent-source.js"} <= set(ours) <= set(files)
+    # What the student chooses. In the template, it would choose for each new project
+    assert not [path for path in files if path == "agent-source.json" or path.endswith(".peas.json")]

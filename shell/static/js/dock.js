@@ -1,6 +1,6 @@
 // Chat dock (right column): the Session list, the chat log and the message box.
 // The dock holds everything about the agent:
-//   - the chat: one Agent Builder Session per conversation. The platform keeps every
+//   - the chat: one Session per conversation. The platform, or for PEAS this computer (docs/adr/0014), keeps every
 //     Session and its 對話記錄 (docs/adr/0002); the backend keeps only the current id.
 //     The 對話清單 lists them; "新對話" drops the id so the next message makes a new one.
 //   - the connection chip in the header, which opens the connection settings in the dock.
@@ -12,6 +12,7 @@ const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, activi
                   // activity: the newest agent 動態 of a pending reply ({activity, tool, text}), or null.
                   // It is only on the screen: it is not saved, and it goes away when the reply ends.
                   // stopped: the student clicked 停止. "（已停止）" is only on the screen (docs/adr/0005).
+                  // notices: what the agent could not use ({notice, link}, shell/peas_client.py). Only on the screen too.
 let SENDING = false;
 let CURRENT_REPLY = null;  // while SENDING: {id, abort: AbortController, request: the POST /api/chat/stop or null, reply}
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
@@ -19,6 +20,7 @@ let CURRENT = null;       // the open Session id; null = no Session yet: the nex
 let SESSIONS_FOR = "";    // agentKey() when the 對話清單 was read
 let LIST_ERROR = "";      // why agents.json cannot be used: the chat stops and shows it
 let NO_AGENT = false;     // the project has no agent to chat with: the chat stops and says what to do
+let LINKED = true;        // isLinked() when the chat was drawn
 let SETTINGS_OPEN = false;
 let PARTNER = {partner: null, agents: []};   // the 聊天對象 and who can take its place (/api/chat/partner)
 let PARTNER_TOOLS = "";     // what the 聊天對象 finds with 我的工具 here, when it was made somewhere else
@@ -37,39 +39,46 @@ const waitToSwitch = () => NEXT_PARTNER ? `等它說完，就會換成和「${NE
 // "relogin": everything is set, only the password is gone (or the token expired).
 // "no_agent": logged in, but there is nobody to chat with.
 // "setup": first run, or an agent with no App, or a broken agents.json. "offline": the local program did not answer.
+// "unlinked": PEAS has no key that works, so nobody can answer until 連結 in step 3. For PEAS, "ok" means that the router
+// accepts the key, and "unknown" that it gave no clear answer.
 // "elsewhere": the page is not open at the local address of the computer that runs VCStage (docs/adr/0007).
 const PLATFORM_CONN = {ok: "ok", unreachable: "unreachable", agent_broken: "agent", app_missing: "agent", unknown: "unknown"};
 function connState(){
   if (LOCAL_URL) return "elsewhere";
   if (!STATUS) return "offline";
+  if (isConfigured() && !isLinked()) return "unlinked";
   if (isConfigured()) return PLATFORM_CONN[PLATFORM] || "checking";
-  if (STATUS.logged_in && STATUS.no_agent) return "no_agent";
-  if (STATUS.logged_in && STATUS.partner === "gone") return "agent";
-  if (!STATUS.logged_in && STATUS.email && STATUS.space_id
+  if (isLoggedIn() && STATUS.no_agent) return "no_agent";
+  if (isLoggedIn() && STATUS.partner === "gone") return "agent";
+  if (!isLoggedIn() && STATUS.email && STATUS.space_id
       && (STATUS.app_id || STATUS.no_agent || STATUS.partner === "gone")) return "relogin";
   return "setup";
 }
 const CONN_TEXT = {ok: "已連線", checking: "檢查連線中…", unreachable: "連不到 Agent Builder",
                    agent: "agent 有問題", unknown: "無法確認 agent", relogin: "需要登入",
-                   setup: "尚未設定", no_agent: "還沒有 agent", offline: "連不到本機程式", elsewhere: "不能在這台電腦聊天"};
+                   setup: "尚未設定", no_agent: "還沒有 agent", offline: "連不到本機程式", unlinked: "還沒連結", elsewhere: "不能在這台電腦聊天"};
+const connText = s => s === "unknown" && !sourceHas("login") ? "無法確認 router"
+  : s === "unlinked" && STATUS.link === "expired" ? "要重新連結" : CONN_TEXT[s];
 
 // loadStatus() calls this after every STATUS change; the dock calls it when its view changes.
 function syncConn(){
   const s = connState();
   if (s === "elsewhere") showElsewhere();
   for (const id of ["conn-dot", "conn-dot2"]) document.getElementById(id).className = "dot " + s;
-  document.getElementById("conn-dot2").title = CONN_TEXT[s];
-  document.getElementById("conn-text").textContent = CONN_TEXT[s];
-  document.getElementById("dock-title").textContent = SETTINGS_OPEN ? "連線設定" : "Remote Agent";
+  document.getElementById("conn-dot2").title = connText(s);
+  document.getElementById("conn-text").textContent = connText(s);
+  document.getElementById("dock-title").textContent = SETTINGS_OPEN ? "連線設定" : agentTitle();
   const needsLogin = s === "relogin" && !SETTINGS_OPEN;
   document.body.classList.toggle("needs-login", needsLogin);
   renderRelogin(needsLogin);
   const broken = STATUS && STATUS.list_error || "";
-  const nobody = !!(STATUS && STATUS.no_agent);
-  if (broken !== LIST_ERROR || nobody !== NO_AGENT){
-    LIST_ERROR = broken; NO_AGENT = nobody;
+  const nobody = !!(STATUS && STATUS.no_agent), linked = isLinked();
+  if (broken !== LIST_ERROR || nobody !== NO_AGENT || linked !== LINKED){
+    LIST_ERROR = broken; NO_AGENT = nobody; LINKED = linked;
     syncChatLog(); syncSessions();
   }
+  followSource();   // agent-source.js
+  followInstall();   // peas-install.js
 }
 
 // ---------- 聊天對象 (docs/design/make-agent.md, section 11.5)
@@ -85,7 +94,7 @@ async function loadPartner(){
 
 async function loadPartnerTools(){
   const who = JSON.stringify(PARTNER.partner);
-  const r = PARTNER.partner && STATUS && STATUS.logged_in ? await getJSON("/api/chat/partner/tools") : null;
+  const r = PARTNER.partner && isLoggedIn() ? await getJSON("/api/chat/partner/tools") : null;
   if (who !== JSON.stringify(PARTNER.partner)) return;   // the student chose another one before this answer came
   PARTNER_TOOLS = r && r.ok && r.data.note || "";
   renderWhoBar();
@@ -100,8 +109,8 @@ const isPartner = agent => !!PARTNER.partner && PARTNER.partner.app_id === agent
 
 function renderWhoBar(){
   const el = document.getElementById("whobar"), now = PARTNER.partner, usable = now && now.state !== "gone" && !PARTNER_GONE;
-  const shown = STATUS && STATUS.logged_in   // an old project has no names
-    && (PARTNER.agents.length || now || (STATUS.no_agent && STATUS.space_id));
+  const shown = isLoggedIn()   // an old project has no names
+    && (PARTNER.agents.length || now || (STATUS.no_agent && hasSpace()));
   if (!shown || busy()) MENU_OPEN = false;
   const item = (agent, i) => {
     const why = cannotChat(agent), on = usable && isPartner(agent);
@@ -202,10 +211,10 @@ async function syncAgent(){
 }
 // The 聊天對象 is gone, or it has no App yet: after another Space in step 2, the student connects the agents one by one.
 // Not the same as NO_AGENT: then there is no 對話清單 to read.
-const noApp = () => !!(STATUS && STATUS.logged_in && STATUS.space_id && !STATUS.app_id && !STATUS.no_agent);
+const noApp = () => isLoggedIn() && hasSpace() && !STATUS.app_id && !STATUS.no_agent;
 // With no App the key has the name: the chat must say which agent has no App, also after a repair or another default.
 const agentKey = () => isConfigured() || noApp()
-  ? [STATUS.email, STATUS.space_id, STATUS.app_id || STATUS.agent].join("|") : "";
+  ? [sourceId(), STATUS.email, STATUS.space_id, STATUS.app_id || STATUS.agent].join("|") : "";
 
 // Another computer, or the network address of this one: one clear text in place of the chat and the settings.
 function showElsewhere(){
@@ -226,6 +235,7 @@ function openSettings(){
   placePageHint();
   setDockClosed(false);
   syncConn();
+  SOURCE_MSG = "";
   SET.find = ""; SET.talkAsks = null; SET.move = null; SET.selMsg = ""; SET.selDetails = null;
   startList();
   return refreshSettings(true);
@@ -271,7 +281,7 @@ function errorHint(code){
   if (code === "partner_gone") return otherAgents();
   if (code === "auth" || code === "config")
     return `${code === "config" && PARTNER.partner ? otherAgents() : ""}<br><a href="#" onclick="openSettings();return false">打開連線設定</a>`;
-  if (code === "network") return `<br>請確認這台電腦連得到學校的伺服器。`;
+  if (code === "network" && sourceHas("login")) return `<br>請確認這台電腦連得到學校的伺服器。`;   // of PEAS, the error says it all
   return "";
 }
 
@@ -285,17 +295,21 @@ function activityText(m){
 function renderChatLog(){
   if (LIST_ERROR) return `<div class="card error"><div class="r">${esc(LIST_ERROR)}</div>${errorHint("auth")}</div>`;
   if (NO_AGENT && !SENDING) return `<div class="empty">還沒有 agent。請 Coding Agent 幫你做一個，或打開「連線設定」建立一個。${errorHint("auth")}</div>`;
+  if (!CHAT.length && isConfigured() && !isLinked())
+    return `<div class="empty">${STATUS.link === "expired" ? "課堂金鑰不能用了，可能已經下課。上課時請重新連結" : "還沒連結 vans-mcp，所以 agent 還不能回答。請先連結"}：打開「連線設定」，在第 3 步按「連結」。${errorHint("auth")}</div>`;
   if (!CHAT.length)
     return `<div class="empty">在這裡和${STATUS && STATUS.agent ? `「${esc(STATUS.agent)}」聊` : "你在 Agent Builder 做的 agent 對話"}。它改了 <code>stage/</code> 裡的檔案，中間的舞台會自動更新。</div>`;
-  return CHAT.map((m, i) => {
-    if (m.role === "user") return `<div class="bubble">${esc(m.text)}</div>`;
+  const card = (m, i) => {
     if (m.error) return `<div class="card error">${m.text ? `<div class="r">${esc(m.text)}</div><hr style="border:none;border-top:1px solid var(--line2);margin:8px 0">` : ""}
       <div class="r">${esc(m.error)}</div>${errorHint(m.code)}${detailsBox(m.details, m.open, `CHAT[${i}].open = this.open`)}</div>`;
     if (m.pending && !m.text) return `<div class="card"><div class="meta activity">${activityText(m)}</div></div>`;
     if (m.stopped) return `<div class="card">${m.text ? `<div class="r">${esc(m.text)}</div>` : ""}<div class="meta stopped">（已停止）</div></div>`;
     const line = m.pending && m.activity ? `<div class="meta activity">${activityText(m)}</div>` : "";
     return `<div class="card"><div class="r">${esc(m.text)}${m.pending && !m.activity ? '<span class="caret"></span>' : ""}</div>${line}</div>`;
-  }).join("");
+  };
+  return CHAT.map((m, i) => m.role === "user" ? `<div class="bubble">${esc(m.text)}</div>`
+    : (m.notices || []).map((one, n) => `<div class="note">${esc(one.notice)}${one.link ? ` <a href="${esc(one.link)}" target="_blank" rel="noopener noreferrer">打開連結頁</a>` : ""}${one.agent_window
+      ? ` <button type="button" class="sessbtn" onclick="openAgentWindow('agent', CHAT[${i}].notices[${n}].agent_window)">看警告</button>` : ""}</div>`).join("") + card(m, i)).join("");
 }
 
 function syncChatLog(){
@@ -332,9 +346,10 @@ async function sendChat(){
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
-  const app = STATUS && STATUS.app_id ? Number(STATUS.app_id) : null;   // who the student sees at the top
+  const app = chatAppId();   // who the student sees at the top
   await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app}, ev => {
     if (reply.stopped) return;
+    if (ev.notice) (reply.notices ||= []).push(ev);
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
     if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool, text: ev.text};
     if (ev.error){ reply.error = ev.error; reply.code = ev.code; reply.details = ev.details; }
@@ -406,7 +421,7 @@ function syncSessions(){
   const del = document.getElementById("delchat");
   del.disabled = busy() || !CURRENT;
   if (del.disabled) disarmDelete();
-  renderWhoBar(); syncTalkButtons();
+  renderWhoBar(); syncTalkButtons(); syncSourceButtons();
 }
 
 function chatError(text, code = "agent", details = null){

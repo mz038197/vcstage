@@ -1,12 +1,12 @@
 # VCStage
 
 A student project template: the student builds a page on the stage, and the student's
-Agent Builder agent helps by chat.
+agent helps by chat. The agent comes from Agent Builder or from PEAS.
 
 ## Language
 
 **Session**:
-One conversation between the student and the student's agent. The Agent Builder platform keeps it, and the agent remembers everything said in it.
+One conversation between the student and the student's agent. The agent remembers what was said in it. The Agent Builder platform keeps the Sessions of a Remote Agent. This computer keeps the Sessions of a PEAS agent, and there a summary can take the place of the oldest part for the model. The student still sees the messages that the summary replaces. A message whose reply failed or was stopped can be missing when the student opens the Session again.
 _Avoid_: 對話檔, session file, chat
 
 **對話記錄** (chat history):
@@ -26,7 +26,7 @@ The Sessions of the student with the 聊天對象, newest first. A 網頁提問 
 _Avoid_: history list, 歷史紀錄
 
 **授權** (authorization):
-The student's consent on the platform that lets the agent use one MCP 工具 or API tool with the student's account.
+The student's consent that lets the agent use one MCP 工具 or API tool with the student's account. A Remote Agent gets it on the platform. For a PEAS agent, the student gives it for vans-mcp with 連結 in VCStage, on a page of the router that asks for the invite code of the teacher when it is necessary, and for Google and Discord separately: with a link of vans-mcp that goes to the page of Google, and on a page of vans-mcp for Discord.
 _Avoid_: 連線, connection, login
 
 **授權狀態** (authorization state):
@@ -38,7 +38,7 @@ Whether the student can chat with the Remote Agent now. The chip at the top of t
 _Avoid_: 授權 (that is one tool, not the platform)
 
 **MCP 工具** (MCP tool):
-One MCP server in the student's Space that the agent can use. The platform calls it "MCP Server".
+One MCP server that the agent can use. For a Remote Agent, it is in the student's Space. The platform calls it "MCP Server".
 _Avoid_: MCP Server
 
 **我的工具** (my tool):
@@ -61,16 +61,28 @@ _Avoid_: 連線狀態 (that is the chat with the Remote Agent), 授權狀態
 An agent of the student in Agent Builder. The student makes it on the platform web page, or in a project with an Agent 設定. One project can use several, and several projects can use the same one. It runs on the platform, and it reaches the student's computer only through the Local Tools of vans-mcp-server and VansPod.
 _Avoid_: 平台 agent, App Agent, 你的 agent, AI ①
 
+**agent 來源** (agent source):
+Where the agents of one project run: Agent Builder or PEAS. A project uses one at a time, and Agent Builder is the default. The agents and the Sessions of the other one stay.
+_Avoid_: 模式, 平台 (only Agent Builder is one), provider (that is a model service)
+
+**PEAS agent**:
+An agent of the project that runs on the student's computer, made from an Agent 設定. It uses a model through the router with the 課堂金鑰. When the agent 來源 is PEAS, it takes the place of the Remote Agent in the terms of this glossary, with two exceptions. The 連線狀態 can also be 還沒連結, 要重新連結 or 無法確認 router. The first 聊天對象 is the first agent that works, not the 預設 agent. The parts of a term about the platform, the App, the Space or VansPod are only for Agent Builder.
+_Avoid_: 本機 agent (its model is not on the computer), Remote Agent, Coding Agent
+
+**這台電腦** (this computer):
+The tools of a PEAS agent that read and write files of the project or run commands. The student ticks them for each agent, and agrees to their warning one time for each agent on each computer. A project folder that moved needs a new agreement. A 網頁提問 cannot use them.
+_Avoid_: 我的工具 (the student writes those), Local Tool (that is a tool of VansPod)
+
 **agent 名單** (agent list):
 The names that the pages of this project can write, and the Remote Agent behind each name. It does not say which page uses an agent: that comes from the files of the pages. The student sees no list to tick. An agent made in the project gets its name and purpose from its Agent 設定. The list can be empty.
 _Avoid_: agent 設定檔 (say Agent 設定 for the text that describes one agent), roster, App 清單, the agents in the Space (those are all agents there, also the ones that this project does not use)
 
 **連線設定** (connection settings):
-The screen on the right in which the student logs in, sees the agents, gives the 授權 and tests the 聊天對象. Before VC-369 its name was Agent 設定.
+The screen on the right in which the student chooses the agent 來源, logs in to Agent Builder, sees the agents, gives the 授權 and tests the 聊天對象. With PEAS there is no login. Before VC-369 its name was Agent 設定.
 _Avoid_: Agent 設定 (that describes one agent), 設定畫面, 連線狀態 (that tells if the chat works now)
 
 **Agent 設定** (agent description):
-The text in the project that describes one Remote Agent: its name, its purpose, its first tools and its personality. The Coding Agent or the student writes it. The tools in it count only when VCStage makes the agent, or when it connects these first tools later. After that, the platform holds the tools. The part of the 連線設定 with this name is one list of all agents of the Space that the account can see. Things that the project needs and that are not in the Space come first. An agent that was made somewhere else has no Agent 設定 in this project. Before VC-369 this name meant the whole screen on the right, which is now 連線設定.
+The text in the project that describes one agent: its name, its purpose, its first tools and its personality. The Coding Agent or the student writes it. Both a Remote Agent and a PEAS agent can come from it. For a PEAS agent, a saved Agent 設定 counts at once, and the project holds its tools and its model. All that follows is only for a Remote Agent. The tools in it count only when VCStage makes the agent, or when it connects these first tools later. After that, the platform holds the tools. The part of the 連線設定 with this name is one list of all agents of the Space that the account can see. Things that the project needs and that are not in the Space come first. An agent that was made somewhere else has no Agent 設定 in this project. Before VC-369 this name meant the whole screen on the right, which is now 連線設定.
 _Avoid_: agent 設定檔 (the old word for this text), 代理人設定, 角色卡, 連線設定 (that is the whole screen)
 
 **送到 Agent Builder** (send):
@@ -126,8 +138,8 @@ One question about a text that the page of the student asks a model, with an ans
 _Avoid_: 網頁提問 (that asks a Remote Agent and gets free text), 判斷, 分類 (that is only one use)
 
 **課堂金鑰** (classroom key):
-The key that a student gets with the invite code of the teacher for one class session. The pages of the student use it for 朗讀, 語音輸入 and 決策. It stops when that class session ends, so the student gets a new one for each class session.
-_Avoid_: 密碼 (that is for Agent Builder), 授權 (that is for one tool on the platform), API Key without 課堂
+The key that a student gets with the invite code of the teacher for one class session. The pages of the student use it for 朗讀, 語音輸入 and 決策. A PEAS agent uses it for its model and for vans-mcp, but only the one that VCStage got with 連結, never the one in `.env`. It stops when that class session ends, so the student gets a new one for each class session.
+_Avoid_: 密碼 (that is for Agent Builder), 授權 (that is the consent, not the key), API Key without 課堂
 
 **Coding Agent**:
 The AI coding tool on the student's computer that writes the stage code for the student.

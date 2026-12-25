@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import math
 import threading
-from pathlib import Path
 
 from . import ai
 from .ai import AiError
+from .ai_access import Access
 
 LIMIT = 4000   # 字。文字的上限，也是問題加上全部選項的上限
 MOST_OPTIONS, MOST_LEVELS = 255, 10   # 模型最多收這麼多
@@ -21,7 +21,7 @@ ROUNDING = 1e-6   # 模型加總小數時的誤差
 IN_PROGRESS = threading.Lock()
 
 
-async def decide(request, env_file: Path, mock: bool) -> dict:
+async def decide(request, access: Access, mock: bool) -> dict:
     """網頁送 {text, kind, question}，kind 是 choose 時加 options，是 score 時加 levels。回傳 {answer, confidence}。
 
     answer：yes_no 是 True 或 False，另外兩種是網頁送來的其中一個文字。confidence：把握，0 到 1。
@@ -56,8 +56,8 @@ async def decide(request, env_file: Path, mock: bool) -> dict:
         answer, confidence = read(find_answer(response, asked["type"]), names)
         return {"answer": answer, "confidence": confidence}
 
-    return await ai.ask_router(request, IN_PROGRESS, env_file, "/decisions", read_response, json={
-        "model": ai.MODEL, "state": text, "questions": {KEY: {**asked, "instructions": question}}})
+    return await ai.ask_router(request, IN_PROGRESS, access, "/decisions", read_response, json={
+        "state": text, "questions": {KEY: {**asked, "instructions": question}}})
 
 
 def read_names(names, word: str, code: str, most: int) -> list[str]:

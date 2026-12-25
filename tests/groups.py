@@ -20,7 +20,8 @@ SECONDS_PER_TEST = 0.4   # all tests in series: about 14 minutes for 2100 tests
 SLOW = {"tests/test_publish_template.py": 45, "tests/test_my_tools_use.py": 20, "tests/test_my_tools_stdio.py": 17,
         "tests/test_groups.py": 30, "tests/test_my_tools_port.py": 12, "tests/test_my_tools_stop.py": 10,
         "tests/test_db.py": 7, "tests/test_update_vcstage.py": 230, "tests/test_update_packages.py": 100,
-        "tests/test_update_restore.py": 180}
+        "tests/test_update_restore.py": 180,
+        "tests/test_peas_real.py": 140}   # it installs the packages of PEAS, and each test starts the program
 
 
 def collect(folder: Path) -> dict[str, int]:

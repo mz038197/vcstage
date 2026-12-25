@@ -2,6 +2,8 @@
 
 這一份只給 Coding Agent。不可以做的事在 `SKILL.md` 第 6 節。
 
+先看專案根目錄的 `agent-source.json`。它寫著 `peas` 時，步驟和規則改照 `references/peas-agent.md`，這一份只用「Agent 設定怎麼寫」和下面兩個表。
+
 在專案資料夾執行。VCStage 要開著，學生也要先登入。
 
 | 指令 | 做什麼 |

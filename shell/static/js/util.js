@@ -8,6 +8,18 @@ let PLATFORM_AT = 0;
 let PLATFORM_BUSY = false;
 const PLATFORM_EVERY_MS = 60000;   // each check runs the App health check on the platform: keep it rare
 
+// The agent 來源 (docs/adr/0014). The backend says what each source has, so the screen asks for a part and not for a name:
+// login, space, agent_list, tool_links, router_link (FEATURES in shell/agent_source.py).
+const sourceId = () => STATUS && STATUS.source ? STATUS.source.id : "agent_builder";
+const sourceHas = part => !STATUS || !STATUS.source || STATUS.source.features.includes(part);
+// The student can use the agents of this source: logged in, when it has a login.
+const isLoggedIn = () => !!STATUS && (!!STATUS.logged_in || !sourceHas("login"));
+const hasSpace = () => !!STATUS && (!!STATUS.space_id || !sourceHas("space"));
+// PEAS needs the key of 連結 (docs/adr/0014). STATUS.link: ok | none | expired, or nothing when no key is necessary.
+const isLinked = () => !STATUS || !STATUS.link || STATUS.link === "ok";
+// Who the student sees at the top of the chat, for /api/chat: the App, or a text for a source without a Space.
+const chatAppId = () => !STATUS || !STATUS.app_id ? null : sourceHas("space") ? Number(STATUS.app_id) : STATUS.app_id;
+
 function esc(s){
   return String(s ?? "").replace(/[&<>"']/g, c =>
     ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -55,7 +67,7 @@ async function loadStatus(){
 // It runs again when the login or the App changes, and when the last check is old.
 async function checkPlatform(force){
   if (!isConfigured()){ PLATFORM = null; PLATFORM_KEY = ""; return; }
-  const key = [STATUS.base_url, STATUS.email, STATUS.space_id, STATUS.app_id].join("|");
+  const key = [sourceId(), STATUS.base_url, STATUS.email, STATUS.space_id, STATUS.app_id, STATUS.link].join("|");
   if (key !== PLATFORM_KEY){ PLATFORM = null; PLATFORM_KEY = key; syncConn(); }
   else if (!force && Date.now() - PLATFORM_AT < PLATFORM_EVERY_MS) return;
   if (PLATFORM_BUSY) return;
@@ -66,8 +78,9 @@ async function checkPlatform(force){
   if (key !== PLATFORM_KEY) return checkPlatform(true);   // the login or the App changed during the check
   PLATFORM = r.ok ? r.data.state : "unknown";
   // "relogin": the server forgot the login. "setup": the local program restarted and has no login. "no_agent": agents.json changed.
+  // "unlinked": the router does not accept the key any more.
   // Read /api/status again, so the chip and the re-login card show the new state.
-  if (["relogin", "setup", "no_agent"].includes(PLATFORM)){ PLATFORM = null; return loadStatus(); }
+  if (["relogin", "setup", "no_agent", "unlinked"].includes(PLATFORM)){ PLATFORM = null; return loadStatus(); }
   syncConn();
 }
 

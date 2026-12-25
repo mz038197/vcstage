@@ -9,7 +9,7 @@
 
 學生只說「壞了」，沒有說要恢復時，先找原因。找不到或修不好時，再問學生要不要恢復原本的。
 
-範本檔案是老師會更新的檔案，例如 `shell/`、`.agents/skills/` 裡我們發布的檔案、`stage/db.js`、`stage/agent.js` 和 `stage/ai.js`。學生的網頁、工具、agent、`.env`、`agents.json`、`README.md` 和資料庫，更新和恢復都不會改。
+範本檔案是老師會更新的檔案，例如 `shell/`、`.agents/skills/` 裡我們發布的檔案、`stage/db.js`、`stage/agent.js` 和 `stage/ai.js`。學生的網頁、工具、agent、`.env`、`agents.json`、`agent-source.json`、`README.md` 和資料庫，更新和恢復都不會改。
 
 小程式負責比較、換檔案、commit 和退回。你負責合併、問學生，和用白話說明。只用小程式換範本檔案，不要自己複製檔案，也不要讀 `.env`。
 
@@ -121,6 +121,7 @@ PowerShell 印出亂碼時，在同一個指令的最前面加上 `[Console]::Ou
    - 合了什麼，請他試用那些地方。
    - 留著什麼：只有他改過的檔案、他選「留著我的」的檔案，和他加的 Python 套件。
    - 他改過的 vcstage skill 換成新版了，舊的內容在更新前的 commit 裡。
+   - 用 PEAS 而且第 1 步出現「安裝 PEAS」時，請他按一次。
    - 他加過但是更新後沒有的套件。問他還要不要，要的話用 `uv add` 加回去。
 
    最後提醒他：這次更新只 commit 在這台電腦，要自己 push，組員和其他電腦才拿得到。你不要自己 push。

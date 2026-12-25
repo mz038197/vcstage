@@ -1,4 +1,4 @@
-// agent.js：舞台問 Remote Agent 的唯一入口。
+// agent.js：舞台問 agent 的唯一入口。兩種 agent 來源（Agent Builder 和 PEAS）都用它，網頁不用改。
 // 它只是一個 fetch：把問題送到殼層的 POST /api/agent/ask。登入由殼層處理，網頁裡沒有密碼和 key。
 // 提問的規則都在殼層（shell/page_question.py）。要改這個檔案，也要一起看那裡。
 //
@@ -14,8 +14,10 @@
 //   - 最多等 3 分鐘，超過時 code 是 "time_limit"。使用者離開或重新整理網頁時，提問就停止。
 //   - 失敗時不可以自動再問：agent 可能已經做了一部分。
 //   - 問不到這個 agent 時，message 只有一句話，原因和下一步在 VCStage 的右邊。code 是其中一個：
-//     "agent_not_created"（Agent 設定寫好了，還沒有建立）、"agent_not_found"、"agent_no_access"、"agent_no_app"、
-//     "no_name"（沒有寫要問誰）、"no_list"（專案還沒有 agent 名單）。
+//     "agent_not_created"（Agent Builder：Agent 設定寫好了，還沒有建立。PEAS：Agent 設定寫錯了）、"agent_not_found"、
+//     "agent_no_access"、"agent_no_app"、"no_name"（沒有寫要問誰）、"no_list"（專案還沒有 agent 名單）。
+//   - 這幾個 code 的 message 自己寫出下一步："not_logged_in"（Agent Builder 還沒登入）、
+//     "not_linked"（PEAS 沒有可以用的課堂金鑰）、"source_closed"（PEAS 現在不能用，例如還沒有安裝）。
 //   - 回答用 textContent 顯示。不可以用 innerHTML，也不可以當成程式執行。
 //   - agent 不記得上一次的問題，也看不到網頁。需要的資料要寫在問題裡。
 //

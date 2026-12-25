@@ -17,33 +17,41 @@ The window asks for a plan, and the button of the student answers it with the pl
 The same port has the entries for the commands of the Coding Agent, /command/... (agent_command.py). They need the code
 of .vcstage/agent.key and refuse each Origin, so no web page can use them. The code opens nothing under /window/, and it
 must not get into a log, an error or an answer.
+
+The browser also comes back here from the page of the router after 連結 (router_link.RETURN_PATH). Another site sends it, so
+this one GET needs no Origin of ours: router_link.py accepts only the return of the newest 連結, one time.
 """
 
 from __future__ import annotations
 
 import hmac
 import json
-import os
 import secrets
 from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
+from html import escape
 from pathlib import Path
 from typing import IO, Callable
 
 import anyio.to_thread
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 
 from .agent_command import Commands
 from .agent_files import file_name_problem
+from .agent_work import Stop
+from .file_lock import AlreadyOpen, take_lock  # noqa: F401 (start() can raise AlreadyOpen)
 from .local_port import LocalPort
 from .my_tools_page import Guard, read_object
+from .router_link import RETURN_PATH
 from .this_computer import from_this_computer
 
 STATIC = Path(__file__).resolve().parent / "static"
+ELSEWHERE = "同一個資料夾已經開著另一個 VCStage。請在先開的那一個操作。"
+Returned = Callable[[list[tuple[str, str]]], None]   # router_link.RouterLink.finish with the names and values of the address
 
 
 @dataclass(frozen=True)
@@ -55,16 +63,13 @@ class AgentWork:
     work: Callable[[], dict]      # {"running": ..., "last": ...}: the window shows it after F5
 
 
-class AlreadyOpen(Exception):
-    """Another VCStage has this project folder open, and only that one changes agents."""
-
-
 class WindowPort(LocalPort):
     """The running window. It holds the lock of the project folder until stop()."""
 
-    def __init__(self, stage_port: int, agents: AgentWork, lock: IO, key: Path, commands: Commands | None):
+    def __init__(self, stage_port: int, agents: AgentWork, lock: IO, key: Path, commands: Commands | None,
+                 returned: Returned | None):
         self._lock, self._key, self._code = lock, key, secrets.token_urlsafe(32)
-        super().__init__(Guard(make_app(agents, commands), stage_port, partial(is_allowed, code=self._code), refusal))
+        super().__init__(Guard(make_app(agents, commands, returned), stage_port, partial(is_allowed, code=self._code), refusal))
         self.url = f"http://127.0.0.1:{self.number}/"
 
     def run(self) -> None:
@@ -78,15 +83,16 @@ class WindowPort(LocalPort):
         self._lock.close()
 
 
-def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | None = None) -> WindowPort:
+def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | None = None,
+          returned: Returned | None = None) -> WindowPort:
     """Open the window of this project, and write agent.key for its commands. Only the VCStage on stage_port can show it.
     Raises AlreadyOpen when another VCStage has the same folder open."""
     folder = root / ".vcstage"
     folder.mkdir(exist_ok=True)
-    lock = take_lock(folder / "agent.lock")
+    lock = take_lock(folder / "agent.lock", ELSEWHERE)
     port = None
     try:
-        port = WindowPort(stage_port, agents, lock, folder / "agent.key", commands)
+        port = WindowPort(stage_port, agents, lock, folder / "agent.key", commands, returned)
         port.run()
         return port
     except BaseException:
@@ -96,28 +102,7 @@ def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | N
         raise
 
 
-def take_lock(path: Path) -> IO:
-    """The open lock file. The system frees the lock when this process ends, also after a crash.
-    tool_port.py has the same function, but it imports mcp."""
-    lock = path.open("a+b")
-    try:
-        if os.name == "nt":
-            import msvcrt
-            lock.seek(0)   # each process must lock the same byte
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except (PermissionError, BlockingIOError) as error:
-        lock.close()
-        raise AlreadyOpen("同一個資料夾已經開著另一個 VCStage。請在先開的那一個操作。") from error
-    except BaseException:
-        lock.close()
-        raise
-    return lock
-
-
-def make_app(agents: AgentWork, commands: Commands | None = None) -> FastAPI:
+def make_app(agents: AgentWork, commands: Commands | None = None, returned: Returned | None = None) -> FastAPI:
     answers: dict[str, dict | None] = {}   # the request of the window: its answer, or None while the work runs
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=STATIC))
@@ -201,7 +186,30 @@ def make_app(agents: AgentWork, commands: Commands | None = None) -> FastAPI:
 
     if commands:
         add_commands(app, commands)
+    if returned:
+        add_return(app, returned)
     return app
+
+
+def add_return(app: FastAPI, returned: Returned) -> None:
+    @app.get(RETURN_PATH)
+    def back_from_the_router(request: Request):
+        """The end of a 連結, in the tab of the router. The page says only if it worked."""
+        try:
+            returned(request.query_params.multi_items())
+        except Stop as stop:
+            return return_page("沒有連結成功", str(stop), 400)
+        return return_page("連結好了", "可以關掉這個分頁，回到 VCStage。第 3 步的 vans-mcp 會變成綠燈。", 200)
+
+
+def return_page(title: str, message: str, status: int) -> HTMLResponse:
+    # no-referrer: the code of the router is in the address
+    return HTMLResponse(f"""<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{escape(title)}</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/css/style.css"><link rel="stylesheet" href="/static/agent-window/window.css"></head>
+<body><div class="win" role="main"><h1>{escape(title)}</h1><p>{escape(message)}</p></div></body></html>
+""", status_code=status, headers={"Referrer-Policy": "no-referrer"})
 
 
 def add_commands(app: FastAPI, commands: Commands) -> None:
@@ -251,6 +259,8 @@ def is_allowed(scope, code: str = "") -> bool:
         return False
     if is_command(scope):
         return "origin" not in headers and from_this_computer(scope) and has_code(headers, code)
+    if scope["path"] == RETURN_PATH:   # the browser comes from the router, so this is another site
+        return scope["method"] == "GET" and (scope.get("client") or ("",))[0] == "127.0.0.1"
     reads = scope["method"] in ("GET", "HEAD")
     if reads and scope["path"] == "/":   # the frame in VCStage opens it from another origin
         return True

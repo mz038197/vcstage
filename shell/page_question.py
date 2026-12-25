@@ -1,6 +1,6 @@
-"""網頁提問：學生的網頁用 agent.ask 問一個 Remote Agent（docs/adr/0008、docs/design/page-question.md）。
+"""網頁提問：學生的網頁用 agent.ask 問一個 agent（docs/adr/0008、docs/design/page-question.md）。
 
-這裡只有提問的流程。HTTP 入口在 server.py，和平台的連線在 mitac.py。
+這裡只有提問的流程，兩種 agent 來源都用它。HTTP 入口在 server.py，和平台的連線在 mitac.py，和 PEAS 的在 peas_client.py。
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ ERRORS = {
     "empty_question": (400, "問題是空白的。"),
     "busy": (409, "上一個問題還在想，請等一下。"),
     "not_logged_in": (401, "尚未登入，請打開右邊的「連線設定」登入。"),
+    "not_linked": (401, None),   # 只有 PEAS：沒有可以用的課堂金鑰
+    "source_closed": (409, None),   # 只有 PEAS：現在不能用，例如還沒有安裝
     "no_list": (400, "現在問不到 agent。請看右邊的說明。"),
     "no_name": (400, "這個網頁沒有寫要問誰。請看右邊的說明。"),
     "list_broken": (400, None),
@@ -84,7 +86,7 @@ class WaitingPage:
             task.cancel()
 
 
-async def ask(client, space: int, app_id: int, question: str, page: WaitingPage,
+async def ask(client, space: int | str, app_id: int | str, question: str, page: WaitingPage,
               on_start: Callable[[], None], on_item: Callable[[dict], None] = lambda item: None) -> str:
     """問一次，回傳回答的文字。已經有一個提問時，馬上丟 busy。不會自動重試，因為工具可能會重做。
     佔到「進行中」的位置時呼叫 on_start，所以 busy 時不會呼叫。
@@ -109,7 +111,7 @@ class PageQuestion:
 
     stop() 以後不用等它結束。正在建立 Session 時沒辦法中斷，所以建好後才刪掉，而且不送出問題。"""
 
-    def __init__(self, client, space: int, app_id: int, question: str, on_item: Callable[[dict], None]):
+    def __init__(self, client, space: int | str, app_id: int | str, question: str, on_item: Callable[[dict], None]):
         self._on_item = on_item
         self._client, self._space, self._app_id, self._question = client, space, app_id, question
         self._session_id: str | None = None
@@ -172,7 +174,7 @@ class PageQuestion:
                 self._on_item(item)
                 if item.get("tool") == CONFIRMATION_TOOL:
                     raise PageQuestionError("needs_confirmation")
-                texts.append(item.get("delta", ""))
+                texts.append(item.get("delta", ""))   # 動態和 PEAS 的 notice 只給右邊的聊天，網頁沒有地方顯示
         finally:
             stream.close()
         answer = "".join(texts)
@@ -181,7 +183,7 @@ class PageQuestion:
         return answer
 
     def _explain(self, error: MitacError) -> str:
-        return f"{str(error).removesuffix('。')}。它可能已經做了一部分。" if self._sent else str(error)
+        return f"{str(error).removesuffix('。')}。它可能已經做了一部分。" if self._sent and not error.not_begun else str(error)
 
     def _delete_session(self) -> None:
         try:

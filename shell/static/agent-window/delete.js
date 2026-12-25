@@ -21,14 +21,17 @@ WINDOWS.delete = {
     setTimeout(() => { go.disabled = working; }, READ_FIRST);
     show(this.heading(), [
       ...(why ? [el("p", {class: "note", role: "alert"}, why)] : []),
-      el("dl", {class: "review"},
-        el("div", {}, el("dt", {}, "平台名字"), el("dd", {}, `${PLAN.platform_name}（編號 ${PLAN.agent_id}）`)),
-        el("div", {}, el("dt", {}, "Space"), el("dd", {}, PLAN.space.name ? `${PLAN.space.name}（${PLAN.space.id}）` : `編號 ${PLAN.space.id}`))),
-      ...(PLAN.gone ? [main("平台上已經沒有它了。")] : []),
+      ...this.onPlatform(),
       el("ul", {}, ...this.lines().map(line => el("li", {}, ...[line].flat())))],
       [cancel, go], {focus: cancel, top: !BY_AGENT ? [] :
         [el("p", {class: "note-top"}, el("b", {}, "Coding Agent 想刪掉這個 agent。"), el("br", {}), "它不能自己刪。要不要刪，由你決定。")]});
   },
+
+  onPlatform: () => [
+    el("dl", {class: "review"},
+      el("div", {}, el("dt", {}, "平台名字"), el("dd", {}, `${PLAN.platform_name}（編號 ${PLAN.agent_id}）`)),
+      el("div", {}, el("dt", {}, "Space"), el("dd", {}, PLAN.space.name ? `${PLAN.space.name}（${PLAN.space.id}）` : `編號 ${PLAN.space.id}`))),
+    ...(PLAN.gone ? [main("平台上已經沒有它了。")] : [])],
 
   lines(){
     const {pages, unclear, unnamed} = PLAN, shown = pages.slice(0, MOST_PAGES).join("、");

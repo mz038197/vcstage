@@ -81,6 +81,23 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
         color:var(--ink);font-size:13.5px;outline:none;font-family:inherit}
 .fld input:focus,.fld select:focus{border-color:var(--accent)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+/* step 1: the agent 來源 (agent-source.js) */
+.sources{border:none;padding:0;margin:0 0 12px;min-width:0}
+.sources legend{padding:0;margin-bottom:6px;font-size:12.5px;color:var(--ink2)}
+.source{display:flex;gap:8px;padding:8px 10px;border:1px solid var(--line);cursor:pointer}
+.source:first-of-type{border-radius:8px 8px 0 0}
+.source:last-of-type{border-radius:0 0 8px 8px;border-top:none}
+.source input{margin-top:3px;accent-color:var(--accent);flex-shrink:0}
+.source b{display:block;font-size:13px;font-weight:600}
+.source small{display:block;font-size:12px;color:var(--ink2)}
+.source.closed{cursor:default}
+.source.closed :is(b,small:not(.why)){opacity:.55}
+.card .people{list-style:none;padding:0;margin:0;border:1px solid var(--line);border-radius:8px}
+.people li{display:flex;align-items:center;gap:8px;padding:7px 10px}
+.people li + li{border-top:1px solid var(--line)}
+.people .who{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink)}
+.people :is(.no,small){font-size:12px;color:var(--ink2)}
+.people small{display:block}
 .save{background:var(--accent-fill);color:#fff;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
 .save:disabled{opacity:.4;cursor:default}
 .save.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line2)}
@@ -214,7 +231,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--bg);border:1px soli
 .dot{display:inline-block;width:8px;height:8px;border-radius:99px;background:var(--ink3);flex-shrink:0}
 .dot.ok{background:var(--good)}
 .dot.relogin{background:var(--bad)}
-.dot.setup,.dot.no_agent{background:var(--warn)}
+.dot.setup,.dot.no_agent,.dot.unlinked{background:var(--warn)}
 .dot.offline{background:var(--bad)}
 .dot.checking{background:var(--ink3)}
 .dot.unreachable{background:var(--bad)}

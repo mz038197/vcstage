@@ -24,7 +24,7 @@ function agentList(){
     <div class="foldbody" id="agents-body" ${isUnfolded() ? "" : "hidden"}><div id="agents-search">${agentsSearch()}</div>
       <div id="agent-rows">${agentRows()}</div>${otherPages(canChange())}</div>`;
 }
-const canChange = () => !!STATUS.logged_in && !STATUS.list_error;   // without a login the list is only to look at
+const canChange = () => isLoggedIn() && !STATUS.list_error;   // without a login the list is only to look at
 
 function agentsHead(){
   return `<div class="sethead"><h3 class="fold"><button type="button" class="nologin" id="fold-agents" aria-expanded="${isUnfolded()}"

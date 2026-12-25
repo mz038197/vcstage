@@ -91,7 +91,9 @@ class MitacError(Exception):
     """平台回了錯誤。message 是給學生看的中文說明，沒有平台的文字。
 
     status 是 HTTP 狀態碼，沒有收到回答時是 None。判斷時用 status 和 error_type，不看英文的 detail。
-    details 是「詳細內容」（platform_errors.details），已經拿掉密碼和 token。不可以給舞台。"""
+    details 是「詳細內容」（platform_errors.details），已經拿掉密碼和 token。不可以給舞台。
+    not_begun 是 True 時，agent 一定還沒有開始做。"""
+    not_begun = False
 
     def __init__(self, message: str, status: int | None = None, error_type: str | None = None,
                  details: dict | None = None):

@@ -1,20 +1,77 @@
-"""Run a command in a new process, and stop it with every process that it started when the time is up."""
+"""Run a command in a new process, and stop it with every process that it started: run() and capture() when the time is up,
+and Running.stop() when the caller wants it.
+
+The PEAS program also uses this file, with its own Python (shell/peas/peas_exec.py): only the standard library is here."""
 
 from __future__ import annotations
 
 import os
 import signal
 import subprocess
+import threading
 from pathlib import Path
+from typing import IO
+
+REST_SECONDS = 5   # for the rest of the output of a command that was stopped
 
 
-def run(command: list[str], *, seconds: float, cwd: Path, env: dict[str, str]) -> int:
+def run(command: list[str], *, seconds: float, cwd: Path, env: dict[str, str], output: IO | None = None) -> int:
     """The exit code. Raises subprocess.TimeoutExpired after it stopped the process and its child processes.
 
-    The process gets no input, and its output goes nowhere: the stdio command of 我的工具 needs both for MCP.
+    The process gets no input: the stdio command of 我的工具 needs it for MCP, and the output too.
+    output: a file for all that the process says. Without it, the output goes nowhere.
     """
-    options = dict(cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    place = subprocess.DEVNULL if output is None else output
+    options = dict(cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=place, stderr=place)
     return (_run_windows if os.name == "nt" else _run_posix)(command, seconds, options)
+
+
+def capture(command: str, *, seconds: float, **options) -> subprocess.CompletedProcess:
+    """subprocess.run(command, capture_output=True, timeout=seconds, **options), but a TimeoutExpired comes only after all that
+    the command started is stopped. What it left behind in time stays open, and ends at the latest with this process."""
+    options |= dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return (_capture_windows if os.name == "nt" else _capture_posix)(command, seconds, options)
+
+
+class Running:
+    """A process that stays, with its stdin and stdout. Its other output goes nowhere. An OSError when it cannot start.
+
+    On Windows, it also ends when this process ends in any way (_Job). On other systems it must end by itself when its
+    stdin ends."""
+
+    def __init__(self, command: list[str], *, cwd: Path, env: dict[str, str]):
+        self._lock = threading.Lock()
+        self._code: int | None = None
+        options = dict(cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if os.name != "nt":
+            self._process = subprocess.Popen(command, start_new_session=True, **options)
+        else:
+            self._job = _Job()
+            try:
+                self._process = _start_in_job(self._job, command, options)
+            except BaseException:
+                self._job.close()
+                raise
+        self.stdin, self.stdout = self._process.stdin, self._process.stdout
+
+    def stop(self, wait: float = 0) -> int:
+        """Stop it and all that it started, and give its exit code. Any thread can call it, also a second time.
+        wait: seconds for a process that ends by itself now, so that the code is its own one."""
+        with self._lock:
+            if self._code is None:
+                if os.name != "nt":   # an exit that began keeps its code. Before wait(): then the number still belongs to it
+                    try:
+                        os.killpg(self._process.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):   # macOS: it ended, and nobody asked for its code yet
+                        pass
+                else:
+                    try:
+                        self._process.wait(wait)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    self._job.close()
+                self._code = self._process.wait()
+            return self._code
 
 
 def _run_posix(command: list[str], seconds: float, options: dict) -> int:
@@ -27,25 +84,90 @@ def _run_posix(command: list[str], seconds: float, options: dict) -> int:
         raise
 
 
-def _run_windows(command: list[str], seconds: float, options: dict) -> int:
-    """A job object holds the process and all that it starts, also after the process between them ended.
+def _capture_posix(command: str, seconds: float, options: dict) -> subprocess.CompletedProcess:
+    """The command gets a process group of its own, in the session of this process. A guard is in the group first: the group
+    of this process ends with it, but this one would not."""
+    guard = _guard()
+    group = guard.pid
+    try:
+        process = subprocess.Popen(command, process_group=group, **options)
+        try:
+            output, error = process.communicate(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            guard.kill()
+            guard.wait()
+            try:
+                os.killpg(group, 0)   # is somebody left?
+                _guards.append(_guard(group))
+            except OSError:
+                pass
+            return subprocess.CompletedProcess(command, process.returncode, output, error)
+    except BaseException:
+        os.killpg(group, signal.SIGKILL)
+        guard.wait()
+        raise
+    os.killpg(group, signal.SIGKILL)
+    guard.wait()
+    raise _too_long(process, seconds)
 
-    The process starts suspended, so it cannot start another one before it is in the job.
-    (The python.exe of a .venv is a launcher: it starts the real Python at once.)
-    """
+
+_guards: list[subprocess.Popen] = []   # of what the commands left behind. Without the object, its stdin would close
+
+
+def _guard(group: int = 0) -> subprocess.Popen:
+    """A process that stops its group when this process ends in any way: then its stdin ends. 0: a new group."""
+    return subprocess.Popen(["/bin/sh", "-c", "read -r _; kill -9 0"], process_group=group, stdin=subprocess.PIPE,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _too_long(process: subprocess.Popen, seconds: float) -> subprocess.TimeoutExpired:
+    """After the stop: the error with the output until then."""
+    try:
+        output, error = process.communicate(timeout=REST_SECONDS)
+    except subprocess.TimeoutExpired:   # a process that left the group holds it
+        output = error = None
+    return subprocess.TimeoutExpired(process.args, seconds, output, error)
+
+
+def _run_windows(command: list[str], seconds: float, options: dict) -> int:
+    """A job object holds the process and all that it starts, also after the process between them ended."""
     job = _Job()
     try:
-        process = subprocess.Popen(command, creationflags=_CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW, **options)
-        try:
-            job.add(process)
-            code = process.wait(seconds)
-        except BaseException:
-            process.kill()   # for the case that it is not in the job
-            raise
+        process = _start_in_job(job, command, options)
+        code = process.wait(seconds)
         job.keep_processes()   # a program that the tool opened for the student stays open
         return code
     finally:
         job.close()
+
+
+def _capture_windows(command: str, seconds: float, options: dict) -> subprocess.CompletedProcess:
+    """As _run_windows. The job is in the job of this process, if it has one, so what stays open still ends with that one."""
+    job = _Job()
+    try:
+        process = _start_in_job(job, command, options)
+        output, error = process.communicate(timeout=seconds)
+        job.keep_processes()
+        return subprocess.CompletedProcess(command, process.returncode, output, error)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        job.close()
+    raise _too_long(process, seconds)
+
+
+def _start_in_job(job: _Job, command: list[str] | str, options: dict) -> subprocess.Popen:
+    """The process starts suspended, so it cannot start another one before it is in the job.
+    (The python.exe of a .venv is a launcher: it starts the real Python at once.)"""
+    process = subprocess.Popen(command, creationflags=_CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW, **options)
+    try:
+        job.add(process)
+    except BaseException:
+        process.kill()   # it is not in the job
+        raise
+    return process
 
 
 if os.name == "nt":

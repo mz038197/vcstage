@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 
 from starlette.requests import ClientDisconnect
 
 from . import ai
 from .ai import AiError
+from .ai_access import Access
 from .page_question import PageLeft
 
 # 網頁的錄音格式: 檔名的副檔名。AI 服務看副檔名和格式。
@@ -19,7 +19,7 @@ LIMIT_MB = 10
 IN_PROGRESS = threading.Lock()
 
 
-async def listen(request, env_file: Path, mock: bool) -> str:
+async def listen(request, access: Access, mock: bool) -> str:
     """body 是錄音，Content-Type 是它的格式。回傳文字。mock：模擬模式，不讀金鑰，也不連線。"""
     kind = request.headers.get("content-type", "").partition(";")[0].strip().lower()   # 不看後面的 codecs
     kind = OTHER_NAMES.get(kind, kind)
@@ -30,8 +30,8 @@ async def listen(request, env_file: Path, mock: bool) -> str:
         raise AiError("empty_recording", "錄音是空的，請再錄一次。")
     if mock:
         return "這是模擬模式的文字。"
-    return await ai.ask_router(request, IN_PROGRESS, env_file, "/audio/transcriptions", read_text,
-                               data={"model": ai.MODEL},
+    return await ai.ask_router(request, IN_PROGRESS, access, "/audio/transcriptions", read_text,
+                               data={},
                                files={"file": (f"recording.{FORMATS[kind]}", recording, kind)})
 
 

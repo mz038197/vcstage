@@ -1,6 +1,6 @@
 # The platform keeps the chat history, not the student's computer
 
-Status: accepted.
+Status: accepted. ADR 0014 amends it: this ADR is only for Agent Builder. VCStage keeps the chats of PEAS on the student's computer.
 
 VCStage saves no chat messages on the student's computer. The Agent Builder platform already keeps every Session with all its events (Ch.15), and the agent runs there, so the platform is the only record. To show a chat, VCStage reads it from the platform: the 對話清單 comes from `GET …/apps/{app}/users/{user}/sessions`, and the 對話記錄 of one Session from `GET …/sessions/{id}/events`. On start, on F5 and on an App change, VCStage opens the Session with the newest `lastUpdateTime`, so it does not even save the current Session id.
 
