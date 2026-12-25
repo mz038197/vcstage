@@ -1,7 +1,7 @@
 // 即時口譯 in stage/ai.js, for tests/test_ai_interpret_page.py: node interpret_page.js <ai.js> <test>
 // The page and its fakes are in captions_page.js. Here it also has a fake speaker: the test says when a sound ended.
 const assert = require("node:assert/strict");
-const { ai, asked, everythingIsOff, page, plain, run, settle, sockets, until } = require("./captions_page.js");
+const { ai, asked, everythingIsOff, page, plain, run, settle, sockets, speak, until } = require("./captions_page.js");
 
 const speakers = [];   // each AudioContext that played something
 let now = 10;          // the clock of the speaker, in seconds
@@ -191,13 +191,40 @@ const tests = {
     }
   },
 
-  async one_stop_is_enough_when_it_already_ended_by_itself() {
-    const { interpreting, socket } = await start();
+  async the_first_stop_of_the_user_never_ends_the_sound() {   // also when the microphone was off before the click
+    const unplugged = async () => {
+      asked.at(-1).track.onended();
+      await stopWasSent(sockets.at(-1));
+    };
+    const ended = (socket) => socket.says({ type: "ended", code: "failed", message: "壞了。" });
+    for (const [end, code] of [[unplugged, "microphone_lost"], [ended, "failed"]]) {
+      const { interpreting, socket } = await start();
+      translates(socket, second());
+      await end(socket);
+      interpreting.stop();
+      await settle();
+      assert.equal(playing().length, 1);
+      assert.ok(await isOpen(interpreting.finished));
+      assert.equal(socket.messages.filter(({ type }) => type === "stop").length, end === unplugged ? 1 : 0);
+      interpreting.stop();
+      assert.equal(playing().length, 0);
+      assert.equal((await interpreting.finished).code, code);
+      everythingIsOff();
+    }
+  },
+
+  async the_first_sound_also_waits_a_moment() {   // the clock of a new speaker starts at 0
+    now = 0;
+    const { socket } = await start();
     translates(socket, second());
-    socket.says({ type: "ended", code: "failed", message: "壞了。" });
-    interpreting.stop();   // the microphone is off already, so the user means the sound
-    assert.equal(playing().length, 0);
-    assert.equal((await interpreting.finished).code, "failed");
+    assert.ok(speakers[0].sounds[0].at > 0);   // so a small delay of the next part makes no gap
+  },
+
+  async a_quiet_microphone_also_sends_its_sound() {
+    const { socket } = await start();
+    speak(4800, 0);
+    await until(() => socket.sound.length === 2);
+    assert.ok(socket.sound.every((part) => part.length === 2400 && part.every((point) => point === 0)));
   },
 
   async a_failure_before_the_start_is_an_error() {

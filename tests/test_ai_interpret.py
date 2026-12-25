@@ -84,6 +84,16 @@ def test_the_page_gets_all_the_translated_text_so_far(router, page):  # noqa: F8
     there.wait_for(lambda: there.sound == sound(1))
 
 
+def test_the_router_gets_the_silence_too(router, page):  # noqa: F811
+    """Without it, the AI service puts the sound before and after the silence together."""
+    one = page().starts()
+    silence = bytes(4800)
+    for _ in range(5):
+        one._socket.send(silence)
+    there = router.realtime.connection()
+    there.wait_for(lambda: there.sound == silence * 5)
+
+
 def test_the_router_gets_the_language_and_nothing_that_turns_on_the_original_words(router, page):  # noqa: F811
     page().starts()
     there = router.realtime.connection()

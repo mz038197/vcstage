@@ -485,7 +485,7 @@ const ai = (() => {
           if (!playing.size) allPlayed();
         };
         playing.add(source);
-        if (next < context.currentTime) next = context.currentTime + PLAY_AHEAD;
+        if (next <= context.currentTime) next = context.currentTime + PLAY_AHEAD;
         source.start(next);
         next += buffer.duration;
       },
@@ -508,14 +508,14 @@ const ai = (() => {
   //   use: its Chinese name. path: its address after /api/ai/. running: its own set, with { stop() } until its end.
   //   settings: what goes with the start. The shell checks them. onMessage(message) gets the messages of the function.
   //   onBreak(): VCStage is gone without an end. noBrowser: the code when this browser cannot do it.
-  //   player: a livePlayer() for the sound from VCStage, or nothing. With it, the end comes after the last sound, and one
-  //   more stop() is silent at once.
+  //   player: a livePlayer() for the sound from VCStage, or nothing. With it, the end comes after the last sound, and the
+  //   second stop() of the user is silent at once. The first one never is, also when the microphone was off before it.
   async function live({ use, path, running, settings, onMessage, onBreak, noBrowser, player }) {
     refuseWhenMicrophoneIsUsed();
     let socket, end;
     let lost = null;   // the end when the microphone is gone. What VCStage still has comes first
     let result = null;   // the end from VCStage, while the last sound still plays
-    let started = false, stopping = false, over = false;
+    let started = false, stopping = false, pressed = false, over = false;
     const finished = new Promise((resolve) => { end = resolve; });
     const microphone = liveMicrophone(use, {
       send: (part) => {
@@ -523,7 +523,7 @@ const ai = (() => {
       },
       onLost: (why) => {
         lost = why;
-        if (started) stop();
+        if (started) endMicrophone();
         else failStart(fail(why.message, why.code));
       },
     });
@@ -542,20 +542,20 @@ const ai = (() => {
       microphone.end();
       player.ended().then(() => finish(code, message));
     };
-    const stop = () => {
-      if (over) return finished;
-      if (player && (stopping || result)) {
+    const endMicrophone = () => {
+      if (stopping || result) return;
+      stopping = true;
+      microphone.end().then(() => {
+        if (!over && !result) socket.send(JSON.stringify({ type: "stop" }));   // the shell gives the last part, and then the end
+      });
+    };
+    const stop = () => {   // only for the user: the second one is silent at once
+      if (!over && (!started || (player && pressed))) {
         const { code, message } = result ?? lost ?? { code: "stopped", message: `${use}停止了。` };
         finish(code, message);
-      } else if (!stopping) {
-        stopping = true;
-        if (started) {
-          microphone.end().then(() => {
-            if (!over && !result) socket.send(JSON.stringify({ type: "stop" }));   // the shell gives the last part, and then the end
-          });
-        } else {
-          finish("stopped", `${use}停止了。`);
-        }
+      } else if (!over) {
+        pressed = true;
+        endMicrophone();
       }
       return finished;
     };

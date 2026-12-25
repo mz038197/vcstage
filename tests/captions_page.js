@@ -277,4 +277,4 @@ function run(list) {
   list[process.argv[3]]().then(() => { done = true; process.exit(); }, (e) => { console.error(e); process.exit(1); });
 }
 if (require.main === module) run(tests);
-else module.exports = { ai, asked, clickListeners, everythingIsOff, page, plain, run, settle, sockets, start, until, STOPPED };
+else module.exports = { ai, asked, clickListeners, everythingIsOff, page, plain, run, settle, sockets, speak, start, until, STOPPED };
