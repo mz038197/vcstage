@@ -26,7 +26,8 @@ COMMENT, PROGRAM = AI_JS.read_text(encoding="utf-8").split("\nconst ai =")
 TOLD = COMMENT.partition("\n// 即時通話：")[2]
 RULES, _, REST = TOLD.partition("結束的 code")
 ENDS, _, REST = REST.partition("不能開始的 code")
-STARTS, _, EXAMPLE = REST.partition("// 例子（即時通話）")
+STARTS, _, REST = REST.partition("// 例子（即時通話）")
+EXAMPLE = REST.partition("\n// 即時口譯：")[0]
 
 
 def in_node(name):

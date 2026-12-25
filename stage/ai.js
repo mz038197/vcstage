@@ -5,13 +5,13 @@
 // 要改這個檔案，也要一起看那裡。
 //
 // 失敗時都丟出 Error：message 是可以直接給使用者看的中文說明，code 給程式判斷（例如 "busy"）。
-// 即時字幕和即時通話開始以後才失敗時，不丟出 Error，原因在 finished。
+// 即時字幕、即時通話和即時口譯開始以後才失敗時，不丟出 Error，原因在 finished。
 //
 // 每一種功能的規則：
 //   - 只在使用者按了以後才呼叫。不可以在打開網頁時或用計時器自動呼叫，因為會用掉額度。
 //   - 同一種一次一個。上一個還沒做完時，code 是 "busy"。
 //   - 等待時讓開始的按鈕不能按，按鈕上顯示「處理中…」。最多等 60 秒，超過時 code 是 "time_limit"。
-//     即時字幕和即時通話的等待不一樣，寫在它們自己的部分。
+//     即時字幕、即時通話和即時口譯的等待不一樣，寫在它們自己的部分。
 //   - 失敗時不可以自動再試。顯示 message，讓使用者自己決定。
 //   - 只有開這個專案的電腦可以用。別台電腦的 code 是 "not_this_computer"，網頁的其他部分要照常能用。
 //
@@ -35,7 +35,7 @@
 //   - 可以用的聲音寫在 shell/ai_speak.py。名字不對時，message 會列出可以用的名字。
 //   - 網頁要寫明這是 AI 的聲音。
 //   - 播新的以前，先用 ai.stopSpeaking() 停止舊的，不然兩個聲音會一起播。
-//   - 即時通話進行中不能用，code 是 "busy"。
+//   - 即時通話或即時口譯進行中不能用，code 是 "busy"。
 //   - 準備聲音時被停止，不算失敗：ai.speak 不丟出 Error，聲音不會播，finished 已經完成。
 //   - 「停止」按鈕在等待時也要能按。
 //   - 一段接一段念時，網頁要自己記住使用者按了停止，不要再念下一段。
@@ -64,7 +64,7 @@
 //   - 到 60 秒自動停，並且馬上轉成文字。之後呼叫 stop() 仍然拿得到文字。
 //   - stop() 可以呼叫很多次，都是同一個結果。錄音停止後，麥克風就關掉。
 //   - 網頁要寫明「錄音會送到 AI 服務」。錄音時顯示「正在錄音」，finished 以後就不要再顯示。
-//   - 即時字幕或即時通話進行中不能用，code 是 "busy"。
+//   - 即時字幕、即時通話或即時口譯進行中不能用，code 是 "busy"。
 //   - 沒有權限時 code 是 "microphone_blocked"，沒有麥克風時是 "no_microphone"，沒有聽到聲音時是 "no_sound"。
 //
 // 例子（同一個按鈕開始和停止）：
@@ -110,7 +110,7 @@
 //   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務轉成字幕」，按以前就看得到。進行中顯示「正在聽」，finished 以後就不要再顯示。
 //   - 按了開始，到「正在聽」出現以前說的話，不會變成字。所以網頁也要在按鈕旁邊請使用者等「正在聽」出現再說話。
 //   - 「停止」按鈕永遠可以按，等待時也一樣。等待時被停止，不算失敗：ai.captions 不丟出 Error，finished 的 code 是 "stopped"。
-//   - 一次一個，也不能和語音輸入或即時通話同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
+//   - 一次一個，也不能和語音輸入、即時通話或即時口譯同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
 //   - 網頁本來就有朗讀時，它的停止按鈕要用 ai.stopSpeaking()。舊的網頁只有 sound?.stop()，加了即時字幕以後，
 //     它在準備聲音時就停不下來，所以要一起改。
 //   - VCStage 不存聲音和文字。
@@ -123,7 +123,7 @@
 //     其他                   斷線或出錯，例如 "network" 和 "failed"
 //   不能開始的 code（丟出 Error）：
 //     "microphone_blocked"、"no_microphone"、"microphone_failed"   沒有權限、沒有麥克風、麥克風打不開
-//     "busy"                上一個還沒做完，或正在用語音輸入或即時通話
+//     "busy"                上一個還沒做完，或正在用語音輸入、即時通話或即時口譯
 //     "not_open"            老師還沒開放即時字幕，要問老師
 //     "class_not_started"   課堂還沒開始
 //     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
@@ -186,7 +186,7 @@
 //   - 會自己結束：一次最多 15 分鐘、連續 3 分鐘沒有人說話，或下課。斷線或出錯時也會結束。
 //     網頁不可以自己重撥，要由使用者再按一次。新的一通不記得上一通。
 //   - 關掉或重新整理網頁時，馬上掛斷。stage/ 裡的檔案改變時，VCStage 會重新整理網頁，所以也會掛斷。改資料庫不會。
-//   - 一次一通，也不能和語音輸入或即時字幕同時用：第二個的 code 是 "busy"。
+//   - 一次一通，也不能和語音輸入、即時字幕或即時口譯同時用：第二個的 code 是 "busy"。
 //   - 通話開始時，這個網頁的朗讀會停止。別的分頁已經在播的朗讀不會停。通話中呼叫 ai.speak，code 是 "busy"。決策照常能用。
 //   - VCStage 不存聲音和文字。
 //
@@ -216,7 +216,7 @@
 //     "not_open"、"key_rejected"        老師關掉了模型，或課堂金鑰不能用了
 //   不能開始的 code（丟出 Error）：
 //     "microphone_blocked"、"no_microphone"、"microphone_failed"   沒有權限、沒有麥克風、麥克風打不開
-//     "busy"                上一個還沒做完，或正在用語音輸入或即時字幕
+//     "busy"                上一個還沒做完，或正在用語音輸入、即時字幕或即時口譯
 //     "not_open"            老師還沒開放即時通話，要問老師
 //     "class_not_started"   課堂還沒開始
 //     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
@@ -280,6 +280,94 @@
 //         callButton.disabled = false;
 //         if (toolStatus.textContent.startsWith("正在使用")) toolStatus.textContent = "";
 //       }
+//     };
+//   </script>
+//
+// 即時口譯：說一種語言，馬上聽到另一種語言，也看到譯文。規則在 shell/ai_interpret.py。
+//   const interpreting = await ai.interpret({ to: "en", onText });   // 開始聽就回來。全部的選項都可以不寫
+//   ai.stopInterpreting();                  // 停止。開始以前的等待和進行中都可以用。沒有即時口譯時也可以呼叫
+//   interpreting.stop();                    // 一樣是停止
+//   const { code, message } = await interpreting.finished;   // 等它結束，聲音也播完。message 是結束的原因，可以直接顯示
+//   await ai.interpret({ to: "zh", onText, sound: false, original: true });   // 全部的選項
+//   - to：要翻成的語言，不寫時是 "en"。只能用這些代碼："en"（英文）、"ja"（日文）、"ko"（韓文）、"zh"（中文）、
+//     "es"（西班牙文）、"fr"（法文）、"de"（德文）、"pt"（葡萄牙文）、"it"（義大利文）、"ru"（俄文）、"hi"（印地文）、
+//     "id"（印尼文）、"vi"（越南文）。"zh-tw" 和 "zh" 一樣。不用寫說話的人用什麼語言，AI 會自己聽出來。
+//   - 翻成中文時，譯文會轉成台灣繁體，少數字可能轉錯。不能轉換的電腦（例如 Windows ARM）可能顯示簡體。原文不會轉。
+//   - 譯文每次有變化，就呼叫 onText({ text, original })。text 是到現在為止的全部譯文，所以直接換掉畫面上的字，不要接在後面。
+//   - sound：不寫時是 true，會播出翻譯的聲音。false 是只有譯文，用掉的額度一樣。不能選聲音，它會模仿說話的人的語氣。
+//   - original：不寫時是 false，onText 的 original 是空的。true 時，original 是到現在為止的全部原文，也會多用額度。
+//   - 一次只翻一個方向。兩個人說不同的語言時，放兩個按鈕，一個方向一個。要換方向或換語言，先停止，再開始。
+//   - 第一次停止：麥克風關掉，最後一句還會翻譯，聲音播完才結束。等最後一句最多等 8 秒。
+//   - 再停止一次：馬上安靜，也馬上結束，還沒來的譯文就沒有了。用 stop() 或 ai.stopInterpreting() 都一樣。
+//   - 會自己停：一次最多 15 分鐘、連續 3 分鐘沒有新的譯文，或下課。斷線或出錯時也會停，不會自動重連。
+//     已經收到的聲音會播完，已經出現的譯文會留著。網頁不可以自己再開始，要由使用者再按一次。
+//   - 說的就是要翻成的語言時，可能沒有聲音，也沒有譯文。
+//   - 關掉或重新整理網頁時，馬上停。stage/ 裡的檔案改變時，VCStage 會重新整理網頁，所以也會停。改資料庫不會。
+//   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務翻譯。翻譯是 AI 語音，會模仿說話的人的語氣。」，按以前就看得到。
+//     進行中顯示「正在口譯」，finished 以後就不要再顯示。
+//   - 按了開始，到「正在口譯」出現以前說的話，不會翻譯。所以網頁也要請使用者等「正在口譯」出現再說話。
+//   - 建議聽的人戴耳機。用喇叭時，麥克風可能聽到翻譯的聲音，又翻譯一次。
+//   - 「停止」按鈕永遠可以按，等待時也一樣。等待時被停止，不算失敗：ai.interpret 不丟出 Error，finished 的 code 是 "stopped"。
+//   - 一次一個，也不能和語音輸入、即時字幕或即時通話同時用：第二個的 code 是 "busy"。最後一句播完以前，也算還在用。
+//   - 口譯開始時，這個網頁的朗讀會停止。別的分頁已經在播的朗讀不會停。進行中呼叫 ai.speak，code 是 "busy"。決策照常能用。
+//   - VCStage 不存聲音和文字。
+//
+//   結束的 code（在 finished）：
+//     "stopped"             使用者停止了
+//     "time_limit_reached"  到 15 分鐘
+//     "no_words"            3 分鐘沒有新的譯文
+//     "class_ended"         下課了
+//     "replaced"            在別的地方開始了新的口譯
+//     "microphone_lost"     麥克風中途斷了。開始以前就斷時，是丟出 Error
+//     "network"、"failed"、"too_many"   斷線、AI 服務出錯，或太多人在用
+//     "not_open"、"key_rejected"        老師關掉了模型，或課堂金鑰不能用了
+//   不能開始的 code（丟出 Error）：
+//     "microphone_blocked"、"no_microphone"、"microphone_failed"   沒有權限、沒有麥克風、麥克風打不開
+//     "busy"                上一個還沒做完，或正在用語音輸入、即時字幕或即時通話
+//     "not_open"            老師還沒開放即時口譯，要問老師
+//     "class_not_started"   課堂還沒開始
+//     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
+//     "unknown_language"    不能翻成 to 寫的語言，message 會列出可以用的
+//     "bad_request"         sound 或 original 不是 true 或 false
+//     "time_limit"          15 秒還不能開始
+//     "failed"              AI 服務不能用
+//     "interpret_failed"    這個瀏覽器不能用
+//     另外有 "network"、"too_many" 和 "not_this_computer"
+//
+// 例子（即時口譯）：
+//   <button id="toEnglishButton">我說中文，翻成英文</button>
+//   <button id="toChineseButton">對方說話，翻成中文</button>
+//   <button id="stopInterpretButton">停止口譯</button>
+//   <small>聲音會送到 AI 服務翻譯。翻譯是 AI 語音，會模仿說話的人的語氣。請等「正在口譯」出現再說話。建議聽的人戴耳機。</small>
+//   <p id="interpretStatus" role="status"></p>
+//   <p id="interpretText" style="white-space: pre-wrap"></p>
+//   <script src="ai.js"></script>
+//   <script>
+//     async function startInterpreting(to) {
+//       toEnglishButton.disabled = toChineseButton.disabled = true;
+//       interpretStatus.textContent = "準備中…";
+//       const before = interpretText.textContent && interpretText.textContent + "\n";   // 上一次的譯文留著
+//       try {
+//         const interpreting = await ai.interpret({
+//           to,
+//           onText: ({ text }) => { interpretText.textContent = before + text; },
+//         });
+//         interpretStatus.textContent = "正在口譯";
+//         const end = await interpreting.finished;
+//         interpretStatus.textContent = end.message;   // 結束的原因
+//       } catch (e) {
+//         interpretStatus.textContent = e.message;
+//       } finally {
+//         toEnglishButton.disabled = toChineseButton.disabled = false;
+//       }
+//     }
+//     toEnglishButton.onclick = () => startInterpreting("en");
+//     toChineseButton.onclick = () => startInterpreting("zh");
+//     stopInterpretButton.onclick = () => {
+//       if (interpretStatus.textContent === "正在口譯") {
+//         interpretStatus.textContent = "正在停止，最後一句會播完。再按一次就馬上安靜。";
+//       }
+//       ai.stopInterpreting();
 //     };
 //   </script>
 
