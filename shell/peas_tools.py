@@ -14,9 +14,10 @@ from typing import Callable, Protocol
 from . import peas_choices, peas_vans_mcp
 from .agent_tools import VANS_MCP_HOST
 from .agent_work import Stop
+from .peas import peas_protocol as protocol
 from .peas_choices import BadChoices
 
-MY_TOOLS, VANS_MCP = "my-tools", "vans-mcp"   # the name of a server is only for VCStage and the PEAS program
+MY_TOOLS, VANS_MCP = "my-tools", protocol.VANS_MCP   # the name of a server is only for VCStage and the PEAS program
 MY_TOOLS_NAMES = ["list_my_tools", "use_my_tool"]   # my_tools_mcp.py has them. It imports mcp, so it is not imported here
 FROM_PEAS = "X-VCStage-From-PEAS"   # so that the tool port does not take it for VansPod (tool_connection.py)
 VANS_MCP_URL = f"https://{VANS_MCP_HOST}/mcp/"   # a test puts another address here

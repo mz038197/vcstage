@@ -42,6 +42,7 @@ FIELDS = {
     "end": {"id": str, "reason": str},
     "error": {"id": str, "category": str, "status": (int, NONE), "code": (str, NONE), "error_type": str},
 }
+VANS_MCP = "vans-mcp"   # its name in mcp_servers. The program looks at the answers of its tools (peas_results.py)
 MODEL = {"url": str, "name": str, "key": str}
 MCP_SERVER = {"url": str, "headers": dict, "tools": list}
 DONE, STOPPED, ROUND_LIMIT = "done", "stopped", "round_limit"   # reason

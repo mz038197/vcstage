@@ -52,6 +52,17 @@ class ToolEvent:
         self.args = {"tool_name": "order_snack", "values": {}}
 
 
+class Tool:
+    """A tool of an MCP server, as peas-agent-core has it. Its answer is in answer.txt, and used.jsonl gets its arguments."""
+    def __init__(self, name):
+        self.name = name
+
+    def invoke(self, args):
+        with (CONTROL / "used.jsonl").open("a", encoding="utf-8") as file:
+            file.write(json.dumps(args) + "\n")
+        return (CONTROL / "answer.txt").read_text(encoding="utf-8")
+
+
 class Agent:
     end_reason = None
 
@@ -61,6 +72,9 @@ class Agent:
             file.write(json.dumps(given) + "\n")
         made, failed = cls(), CONTROL / "mcp_failed.json"
         made.mcp_failed = json.loads(failed.read_text(encoding="utf-8")) if failed.exists() else {}
+        listed = [name for server in given["mcp_servers"].values() for name in server["tools"]]
+        made.mcp_missing = {"vans-mcp": ["web_fetch"]} if "web_fetch" in listed else {}
+        made.runtime = types.SimpleNamespace(tools={name: Tool(name) for name in listed if name != "web_fetch"})
         return made
 
     def chat(self, text, *, on_token, on_reasoning, on_tool_event, stop):
@@ -72,12 +86,18 @@ class Agent:
             on_token("開頭")
             self.end_reason = "stopped" if stop.wait(60) else "done"
             return
+        if text in self.runtime.tools:   # as _run_tool of peas-agent-core
+            return self._use(text, on_token)
         rounds = int(text) if text.isdigit() else 0
         for number in range(min(rounds, 10)):
             on_tool_event(ToolEvent(str(number), "start"))
             on_tool_event(ToolEvent(str(number), "end", "ok"))
         on_token("答案")
         self.end_reason = "round_limit" if rounds > 10 else "done"
+
+    def _use(self, name, on_token):
+        on_token(str(self.runtime.tools[name].invoke({"prompt": "鯨魚", "save_to_device": True})))
+        self.end_reason = "done"
 
 
 module("httpx", TimeoutException=TimeoutException, TransportError=TransportError)

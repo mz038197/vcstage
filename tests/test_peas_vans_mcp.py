@@ -3,11 +3,14 @@ tests go through the HTTP entries of VCStage and the 確認視窗. vans-mcp is a
 fake_peas.py calls it."""
 
 import json
+import os
+import time
+from datetime import datetime, timedelta
 
 import pytest
 from fake_router import KEY, router  # noqa: F401 (a fixture)
 from fake_router_oauth import LINKED_KEY
-from fake_vans_mcp import FakeVansMcp
+from fake_vans_mcp import PNG, FakeVansMcp
 from peas_project import peas  # noqa: F401 (a fixture)
 from test_agent_list import project  # noqa: F401 (a fixture)
 from test_agent_source import CAPTAIN, classroom, real, words  # noqa: F401 (fixtures)
@@ -209,3 +212,119 @@ def test_the_practice_agent_of_the_mock_mode_shows_the_ticks_without_a_link(clas
     classroom.choose("peas")
     shown = server.make_peas_agents().plan("agent", "captain")["agent"]["tools"]["groups"][1]
     assert shown["name"] == SERVER and "第 3 步" not in shown["note"]
+
+
+# --- the images
+
+
+@pytest.fixture
+def draws(peas, vans, window):  # noqa: F811
+    assert tick(window, generate_image=True)["ok"]
+    draw = ["use", SERVER, "generate_image", {"prompt": "鯨魚", "save_to_device": True, "device": "PC"}]
+    peas.script(畫=[draw], 兩張=[draw, ["text", "\n"], draw])
+    return vans
+
+
+def images(peas):  # noqa: F811
+    return sorted((peas.root / "stage").rglob("*.*"))
+
+
+def test_an_image_goes_into_the_stage_and_the_agent_gets_its_address(peas, draws):  # noqa: F811
+    draws.answers["generate_image"] = draws.image()
+    said = words(peas.say("畫"))
+    [image] = images(peas)
+    assert image.parent == peas.root / "stage" / "images" and image.read_bytes() == PNG and image.suffix == ".png"
+    assert f"stage/images/{image.name}" in said and "generated-images" not in said
+    assert draws.calls == [("generate_image", {"prompt": "鯨魚"})]   # not through VansPod
+    [(_path, headers)] = draws.asked
+    assert LINKED_KEY not in str(headers) and "Authorization" not in headers
+
+
+def test_two_images_of_one_answer_are_two_files(peas, draws):  # noqa: F811
+    draws.answers["generate_image"] = [draws.image(PNG + b"1", "one"), draws.image(b"\xff\xd8\xff 2", "two")]
+    said = words(peas.say("兩張"))
+    assert {one.read_bytes() for one in images(peas)} == {PNG + b"1", b"\xff\xd8\xff 2"}
+    assert {one.suffix for one in images(peas)} == {".png", ".jpg"} and all(one.name in said for one in images(peas))
+
+
+def test_an_image_never_takes_the_place_of_a_file(peas, draws):  # noqa: F811
+    folder = peas.root / "stage" / "images"
+    folder.mkdir(parents=True)
+    now = datetime.now()
+    for seconds in range(120):   # each name that VCStage can think of first
+        (folder / f"image-{now + timedelta(seconds=seconds):%Y%m%d-%H%M%S}.png").write_text("mine", encoding="utf-8")
+    draws.answers["generate_image"] = [draws.image(PNG + b"1", "one"), draws.image(PNG + b"2", "two")]
+    peas.say("兩張")
+    found = [one.read_bytes() for one in images(peas)]
+    assert (found.count(b"mine"), len(found)) == (120, 122) and {PNG + b"1", PNG + b"2"} < set(found)
+
+
+LARGE = {"most_bytes": 1000}
+BAD_IMAGES = {   # name: (what vans-mcp sends, the limits, a word of the reason)
+    "a page": (dict(data=b"<html>no</html>", Content_Type="image/png"), {}, "不是圖片"),
+    "an svg": (dict(data=b"<svg xmlns='http://www.w3.org/2000/svg'/>", Content_Type="image/svg+xml"), {}, "不是圖片"),
+    "nothing": (dict(data=b""), {}, "不是圖片"),
+    "it is gone": (dict(status=404), {}, "404"),
+    "too large": (dict(data=PNG + b"x" * 2000), LARGE, "太大"),
+    "it says too large": (dict(data=PNG, Content_Length="2000"), LARGE, "太大"),
+    "cut": (dict(data=PNG, Content_Length="500"), {}, "斷"),
+    "slow": (dict(data=[PNG, *[lambda: time.sleep(0.1), b"x"] * 100]), {"seconds": 1}, "太久"),
+    "silent": (dict(data=[PNG, lambda: time.sleep(5), b"x"]), {"silent_seconds": 0.5}, "太久"),
+}
+
+
+@pytest.mark.parametrize("name", BAD_IMAGES)
+def test_what_is_not_a_good_image_is_not_kept(peas, draws, name):  # noqa: F811
+    sent, limits, why = BAD_IMAGES[name]
+    peas.put("limits.json", json.dumps(limits))
+    draws.answers["generate_image"] = draws.image(**sent)
+    started = time.monotonic()
+    said = words(peas.say("畫"))
+    assert "沒有存" in said and why in said and "generated-images" not in said
+    assert images(peas) == [] and (not limits or time.monotonic() - started < 10)
+
+
+def test_an_image_below_the_limit_is_kept(peas, draws):  # noqa: F811
+    peas.put("limits.json", json.dumps(LARGE))
+    draws.answers["generate_image"] = draws.image(PNG + b"x" * 900, Content_Length=str(len(PNG) + 900))
+    peas.say("畫")
+    assert len(images(peas)) == 1
+
+
+@pytest.fixture
+def other():
+    fake = FakeVansMcp()
+    fake.image()
+    yield fake
+    fake.close()
+
+
+def test_only_vans_mcp_can_give_the_image(peas, draws, other):  # noqa: F811
+    draws.answers["generate_image"] = [
+        draws.image(origin=other.origin), draws.image(status=302, Location=f"{other.origin}/generated-images/one")]
+    said = words(peas.say("兩張"))
+    assert said.count("沒有存") == 2 and images(peas) == [] and other.asked == []
+
+
+def test_a_folder_that_leads_out_of_the_project_gets_no_image(peas, draws, tmp_path):  # noqa: F811
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (peas.root / "stage").mkdir()
+    if os.name == "nt":
+        import _winapi   # a junction needs no rights
+        _winapi.CreateJunction(str(outside), str(peas.root / "stage" / "images"))
+    else:
+        (peas.root / "stage" / "images").symlink_to(outside)
+    draws.answers["generate_image"] = draws.image()
+    assert "沒有存" in words(peas.say("畫")) and list(outside.iterdir()) == []
+
+
+def test_a_refusal_of_generate_image_gets_to_the_agent(peas, draws):  # noqa: F811
+    why = "這個課堂還沒有勾選任何生圖模型，請向老師詢問是否可以開放生圖。"
+    draws.answers["generate_image"] = draws.refusal("image_generation_disabled", why)
+    assert why in words(peas.say("畫")) and images(peas) == []
+
+
+def test_an_image_without_an_address_is_not_called_saved(peas, draws):  # noqa: F811
+    draws.answers["generate_image"] = "已產生圖片（模型：fake）。\n[image: image/png]"   # vans-mcp: above 200 MB
+    assert "沒有存" in words(peas.say("畫")) and images(peas) == []

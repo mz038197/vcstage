@@ -1,16 +1,18 @@
 """shell/peas/program.py: what it gives to peas-agent-core, and what it makes of the end of an answer (docs/adr/0014).
 VCStage starts the real file, through its HTTP entries. Small modules take the place of the packages (peas_stubs/run_program.py)."""
 
+import json
 from pathlib import Path
 
 import pytest
 from fake_router import KEY, router  # noqa: F401 (a fixture)
 from fake_router_oauth import LINKED_KEY
+from fake_vans_mcp import PNG, FakeVansMcp
 from peas_project import peas  # noqa: F401 (a fixture)
 from test_agent_source import CAPTAIN, words
 from test_peas_my_tools import SNACK
 
-from shell import peas_client, server
+from shell import peas_client, peas_tools, server
 
 
 @pytest.fixture
@@ -73,3 +75,25 @@ def test_the_agent_gets_the_mcp_servers_and_says_which_one_is_missing(program, m
     assert given["tools"] == ["list_my_tools", "use_my_tool"]
     assert "連不上（ConnectError）" in events[0]["notice"] and words(events) == "答案"
     assert {"activity": "tool", "tool": "use_my_tool", "text": "正在使用：登記點心"} in events
+
+
+def test_the_answers_of_vans_mcp_go_through_vcstage(program, monkeypatch):
+    vans = FakeVansMcp()
+    monkeypatch.setattr(peas_tools, "VANS_MCP_URL", vans.url)
+    ticks = ["generate_image", "calendar_list_events", "web_fetch"]
+    (program.root / "agents" / "captain.peas.json").write_text(f'{{"vans_mcp": {json.dumps(ticks)}}}', encoding="utf-8")
+    try:
+        program.put("answer.txt", vans.image())
+        gone, *events = program.say("generate_image")
+        [image] = (program.root / "stage" / "images").iterdir()
+        assert "讀網頁" in gone["notice"]   # the server does not have it
+        assert f"stage/images/{image.name}" in words(events) and image.read_bytes() == PNG
+        url = f"{vans.origin}/connect/google/start?state=a"
+        program.put("answer.txt", vans.refusal("not_connected", "Open connect_url", connect_url=url))
+        assert url in [one.get("link") for one in program.say("calendar_list_events")]
+        assert program._notes("used.jsonl") == [{"prompt": "鯨魚"}, {"prompt": "鯨魚", "save_to_device": True}]   # only generate_image loses it
+    finally:
+        vans.close()
+    given = program._notes("made.jsonl")[-1]["mcp_servers"]["vans-mcp"]
+    assert given == {"url": vans.url, "headers": {"Authorization": f"Bearer {LINKED_KEY}"},
+                     "tools": ["web_fetch", "generate_image", "calendar_list_events"]}

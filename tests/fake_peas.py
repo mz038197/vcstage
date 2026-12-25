@@ -2,6 +2,7 @@
 
 The environment variable FAKE_PEAS names its control folder:
     script.json       {message: [step, ...]}. A message that is not there is said back
+    limits.json       {name in small letters: value} for peas_results.py
     load              "fail" or "old": the program cannot start. While the file "slow" exists, it still loads
     programs.jsonl    each program that started: its pid, its words of the command line and its environment
     starts.jsonl      each start that it got
@@ -55,6 +56,10 @@ def use_tool(reply, server, tool, args):
     given = reply.start["mcp_servers"].get(server)
     if given is None or tool not in given["tools"]:
         return reply.text(f"沒有 {tool}")
+    if (CONTROL / "limits.json").exists():
+        for name, value in json.loads((CONTROL / "limits.json").read_text(encoding="utf-8")).items():
+            setattr(peas_results, name.upper(), value)
+    args = peas_results.arguments(tool, args)
     call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
     request = urllib.request.Request(given["url"], json.dumps(call).encode(), {
         **given["headers"], "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
@@ -65,7 +70,7 @@ def use_tool(reply, server, tool, args):
     except OSError as error:
         said = f"error {getattr(error, 'code', '')}"
     reply.tool("1", "end", tool, "ok", tool_name=args.get("tool_name"))
-    reply.text(peas_results.after(given, said, reply))
+    reply.text(peas_results.after(reply.start, server, tool, said, reply))
 
 
 STEPS = {   # a true value: the reply was stopped
