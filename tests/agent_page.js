@@ -651,7 +651,7 @@ const tests = {
     assert.deepEqual([asked, options("model").slice(1), field("model").value], [[6], ["qwen3:8b", "gemma3:4b"], ""]);
     assert.deepEqual([hint(), button("儲存").disabled], ["還沒有選模型", true]);
     page.press("Escape");
-    assert.match(text(), /模型還沒有選，所以現在不能儲存。/);
+    assert.match(text(), /還沒有選模型，所以現在不能儲存。/);
     assert.deepEqual(buttons(), ["回去繼續改", "不要儲存"]);
     await press("回去繼續改");
     await choose("model", "qwen3:8b");

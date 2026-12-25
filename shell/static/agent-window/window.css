@@ -104,6 +104,8 @@ body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays
 .win .grouphead h3{font-size:13.5px;font-weight:650;margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
 .grouphead .no{white-space:nowrap;font-size:12.5px;color:var(--ink2)}
 .win .group p{font-size:12.5px;margin:4px 0 0}
+.win .group .careful{margin-top:8px}
+.win .group .careful p{margin:0 0 4px;color:inherit}
 .win .group p.small{font-size:12px;margin-top:2px}
 .win .group .row{margin-top:5px}
 .win .group .row p{margin:0}

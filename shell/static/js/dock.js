@@ -308,7 +308,8 @@ function renderChatLog(){
     return `<div class="card"><div class="r">${esc(m.text)}${m.pending && !m.activity ? '<span class="caret"></span>' : ""}</div>${line}</div>`;
   };
   return CHAT.map((m, i) => m.role === "user" ? `<div class="bubble">${esc(m.text)}</div>`
-    : (m.notices || []).map(text => `<div class="note">${esc(text)}</div>`).join("") + card(m, i)).join("");
+    : (m.notices || []).map((one, n) => `<div class="note">${esc(one.text)}${one.agent   // the file of an agent that needs an answer of the student
+      ? ` <button type="button" class="sessbtn" onclick="openAgentWindow('agent', CHAT[${i}].notices[${n}].agent)">看警告</button>` : ""}</div>`).join("") + card(m, i)).join("");
 }
 
 function syncChatLog(){
@@ -348,7 +349,7 @@ async function sendChat(){
   const app = chatAppId();   // who the student sees at the top
   await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app}, ev => {
     if (reply.stopped) return;
-    if (ev.notice) (reply.notices ||= []).push(ev.notice);
+    if (ev.notice) (reply.notices ||= []).push({text: ev.notice, agent: ev.agent_window});
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
     if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool, text: ev.text};
     if (ev.error){ reply.error = ev.error; reply.code = ev.code; reply.details = ev.details; }

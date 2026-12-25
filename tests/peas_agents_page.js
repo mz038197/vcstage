@@ -82,6 +82,11 @@ const noProvider = () => { assert.doesNotMatch(text(), /provider|openai|openrout
 const tools = (on, ...more) => base("agent", { do: "agent", kind: "look", agent: { ...AGENT, tools: { peas: true, note: null,
   groups: [{ name: "我的工具", note: null, ticks: [{ id: "my_tools", name: "可以用我的工具", about: "全部一起打開或關掉。", on }, ...more] }] } } });
 const tick = () => page.win.all.find(one => one.tag === "input");
+const computer = (agreed, files, commands) => { const made = tools(true); made.agent.tools.groups.push({ name: "這台電腦", note: null, warning: { text: "指令可能會刪掉專案外的檔案。", agreed },
+  ticks: [{ id: "files", name: "讀寫檔案", about: "", on: files }, { id: "commands", name: "執行指令", about: "", on: commands }] }); return made; };
+const boxNamed = name => page.win.all.find(one => one.tag === "label" && one.textContent.startsWith(name)).all.find(one => one.tag === "input");
+const mark = (name, on = true) => { const box = boxNamed(name); box.checked = on; box.onchange(); };
+const warning = () => page.win.all.find(one => one.attributes.class === "careful");
 const flip = on => { tick().checked = on; tick().onchange?.(); tick().events.change?.(); };
 
 const tests = {
@@ -201,6 +206,56 @@ const tests = {
     assert.deepEqual([sent[0].choice, sent[0].changes], ["save", { tools: { my_tools: false } }]);
     assert.match(text(), /存好了/);
     assert.ok(tick().checked === false && button("儲存").disabled);
+  },
+
+  async a_tick_of_this_computer_shows_its_warning_and_needs_the_agreement(){
+    plan = computer(false, false, false);
+    await open("#do=agent&file=captain");
+    assert.equal(warning().hidden, true);
+    mark("執行指令");
+    assert.equal(warning().hidden, false);
+    assert.match(warning().textContent, /刪掉專案外的檔案.*我看過了，我同意/);
+    assert.match(text(), /還沒有同意「這台電腦」的警告/);
+    assert.equal(button("儲存").disabled, true);
+    page.document.activeElement = null;
+    mark("我看過了，我同意");
+    results.push({ ...DONE, kind: "look" });
+    plan = computer(true, false, true);
+    await press("儲存");
+    assert.deepEqual(sent[0].changes, { tools: { commands: true, agree: true } });
+    assert.equal(warning().hidden, false);   // the warning stays, and nobody asks again
+    assert.doesNotMatch(text(), /我看過了/);
+    mark("讀寫檔案");
+    results.push({ ...DONE, kind: "look" });
+    plan = computer(true, true, true);
+    await press("儲存");
+    assert.deepEqual(sent[1].changes, { tools: { files: true } });
+  },
+
+  async an_agreement_without_a_tick_is_not_sent(){
+    plan = computer(false, false, false);
+    await open("#do=agent&file=captain");
+    mark("執行指令"); mark("我看過了，我同意"); mark("執行指令", false);
+    assert.equal(warning().hidden, true);
+    assert.equal(button("儲存").disabled, true);   // nothing changed
+    mark("可以用我的工具", false);
+    results.push({ ...DONE, kind: "look" });
+    await press("儲存");
+    assert.deepEqual(sent[0].changes, { tools: { my_tools: false } });
+  },
+
+  async ticks_from_git_show_the_warning_and_the_agreement_alone_can_be_saved(){
+    plan = computer(false, true, true);
+    await open("#do=agent&file=captain");
+    assert.equal(warning().hidden, false);
+    mark("可以用我的工具", false);
+    assert.equal(button("儲存").disabled, false);   // the other groups do not wait for it
+    mark("可以用我的工具");
+    mark("我看過了，我同意");
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false }, { ...DONE, kind: "look" });
+    plan = { ...computer(false, true, true), plan_id: "p2" };
+    await press("儲存");
+    assert.deepEqual(sent.map(one => [one.plan_id, one.changes]), [["p1", { tools: { agree: true } }], ["p2", { tools: { agree: true } }]]);
   },
 
   async a_save_that_did_not_work_keeps_the_switch(){

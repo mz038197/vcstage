@@ -1,6 +1,7 @@
 """The real shell/peas/program.py with small modules in place of the packages of PEAS, for tests/test_peas_program.py.
 
-FAKE_PEAS names the control folder: made.jsonl gets what Agent.create got. The message says what the agent does."""
+FAKE_PEAS names the control folder: made.jsonl gets what Agent.create got. The message says what the agent does. A JSON object
+{tool, args} asks the tool check, and the answer is its reason, or "可以"."""
 
 import json
 import os
@@ -58,8 +59,9 @@ class Agent:
     @classmethod
     def create(cls, **given):
         with (CONTROL / "made.jsonl").open("a", encoding="utf-8") as file:
-            file.write(json.dumps(given) + "\n")
+            file.write(json.dumps({key: value for key, value in given.items() if key != "tool_check"}) + "\n")
         made, failed = cls(), CONTROL / "mcp_failed.json"
+        made.tool_check = given.get("tool_check")
         made.mcp_failed = json.loads(failed.read_text(encoding="utf-8")) if failed.exists() else {}
         return made
 
@@ -71,6 +73,11 @@ class Agent:
         if text == "stop":
             on_token("開頭")
             self.end_reason = "stopped" if stop.wait(60) else "done"
+            return
+        if text.startswith("{"):
+            asked = json.loads(text)
+            on_token(self.tool_check(asked["tool"], asked["args"]) or "可以")
+            self.end_reason = "done"
             return
         rounds = int(text) if text.isdigit() else 0
         for number in range(min(rounds, 10)):

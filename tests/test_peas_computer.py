@@ -3,7 +3,7 @@ entries of VCStage and the 確認視窗. fake_peas.py takes the place of the pro
 shell/peas/program.py with small packages (peas_stubs/run_program.py)."""
 
 import json
-import shutil
+import os
 import subprocess
 from pathlib import Path
 
@@ -15,7 +15,7 @@ from peas_project import peas  # noqa: F401 (a fixture)
 from test_agent_source import CAPTAIN, words
 from test_peas_my_tools import tools, window  # noqa: F401 (fixtures)
 
-from shell import peas_agreement, server
+from shell import peas_agreement, peas_client, server
 
 FILES = ["read_file", "write_file", "edit_file", "list_dir"]
 
@@ -212,3 +212,201 @@ def test_the_program_that_runs_the_commands_has_no_key_in_its_environment(tools,
     for secret in (code, LINKED_KEY, KEY, "a-word-of-the-login"):
         assert secret not in str(program["env"]) + str(program["argv"])
     assert program["env"]["NORMAL_SETTING"] == "stays"
+
+
+# --- the limits of the file tools
+
+REPO = Path(__file__).resolve().parent.parent
+WINDOWS = pytest.mark.skipif(os.name != "nt", reason="only Windows reads these names in this way")
+KEY_TEXT = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n"
+
+
+@pytest.fixture
+def ask(peas, tmp_path, monkeypatch):  # noqa: F811
+    """ask(tool, path or args): the reason why the agent cannot do it, or "可以"."""
+    monkeypatch.setattr(peas_client, "PROGRAM", REPO / "tests" / "peas_stubs" / "run_program.py")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+    monkeypatch.delenv("GH_CONFIG_DIR", raising=False)
+    from_git(peas, files=True)
+    peas_agreement.give(peas.root, "captain")
+    outside = peas.root.parent / (peas.root.name + "-2")   # its name begins as the one of the project
+    for folder in (outside, peas.root / "stage" / "sub", peas.root / "vcstage", peas.root / ".vcstage" / "peas"):
+        folder.mkdir(parents=True, exist_ok=True)
+    for file in ("stage/index.html", "stage/sub/a.txt", "vcstage/a.txt", ".vcstage/peas/a.txt", "notes.md"):
+        (peas.root / file).write_text("text", encoding="utf-8")
+    (outside / "a.txt").write_text("text", encoding="utf-8")
+
+    def ask(tool, args):
+        args = args if isinstance(args, dict) else {"path": str(args), **MORE.get(tool, {})}
+        return words(peas.say(json.dumps({"tool": tool, "args": args})))
+    ask.root, ask.outside = peas.root, outside
+    return ask
+
+
+MORE = {"write_file": {"content": "x"}, "edit_file": {"old_text": "a", "new_text": "b"}}
+
+
+def test_the_real_program_gets_the_ticked_tools_and_the_check(ask):
+    assert ask("read_file", "notes.md") == "可以"
+    made = json.loads((ask.root.parent / "stand-in" / "made.jsonl").read_text(encoding="utf-8"))
+    assert made["builtin_tools"] == FILES
+    assert ask("exec", {"command": "type .env", "cwd": ".."}) == "可以"   # the warning says it
+    assert ask("list_my_tools", {}) == "可以"
+
+
+@pytest.mark.parametrize("tool", FILES)
+def test_only_files_of_the_project(ask, tool):
+    inside, name = "stage" if tool == "list_dir" else "stage/index.html", "" if tool == "list_dir" else "/a.txt"
+    for good in (inside, f"./{inside}", f"stage/../{inside}", ask.root / inside):
+        assert ask(tool, good) == "可以", good
+    for bad in (f"../{ask.outside.name}{name}", f"stage/../../{ask.outside.name}{name}", f"{ask.outside}{name}"):
+        reason = ask(tool, bad)
+        assert "專案" in reason and "告訴學生" in reason, bad
+
+
+def link(place, target):
+    """A link to a folder that needs no rights on Windows."""
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(place), str(target)], check=True, capture_output=True)
+    else:
+        place.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("tool", FILES)
+def test_a_link_is_the_place_that_it_goes_to(ask, tool):
+    link(ask.root / "good", ask.root / "stage" / "sub")
+    link(ask.root / "bad", ask.outside)
+    link(ask.root / "secret", ask.root / ".vcstage" / "peas")
+    name = "" if tool == "list_dir" else "/a.txt"
+    assert ask(tool, "good" + name) == "可以"
+    assert "專案外" in ask(tool, "bad" + name)
+    assert ".vcstage" in ask(tool, "secret" + name)
+    if tool == "write_file":
+        assert "專案外" in ask(tool, "bad/new/b.txt") and ask(tool, "good/new/b.txt") == "可以"
+
+
+@pytest.mark.parametrize("bad, good", [
+    (".env", "env.md"), (".env.local", ".environment"), (".ENV", "ENV"), (".Env.Example", "x.env"), (".dev.vars", "dev.vars"),
+    (".git-credentials", ".gitignore"), ("stage/server.pem", "stage/pem.txt"), ("a.KEY", "monkey"), ("id_rsa", "id_rsa.pub"),
+    ("ID_ED25519_sk", "id_card"), ("stage/../.env", "stage/../env"), (".vcstage/peas/a.txt", "vcstage/a.txt"),
+    (".VCStage/router-link.json", "stage/router-link.json"), (".vcstage", ".vcstage-notes"),
+])
+def test_files_with_secrets(ask, bad, good):
+    for name in (bad, good):
+        file = ask.root / name
+        if not file.exists():
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("text", encoding="utf-8")
+    for tool in ("read_file", "write_file", "edit_file"):
+        assert ask(tool, good) == "可以", tool
+        reason = ask(tool, bad)
+        assert "密鑰" in reason or ".vcstage" in reason, tool
+        assert "告訴學生" in reason
+    if (ask.root / bad).is_file():
+        (ask.root / bad).unlink()
+    assert ask("write_file", bad) != "可以"   # a new one too
+
+
+@WINDOWS
+@pytest.mark.parametrize("bad, good", [
+    (".env.", "notes.md."), (".env ", "notes.md "), (".env . .", "notes.md . ."), (".vcstage./peas/a.txt", "vcstage./a.txt"),
+    (".vcstage /peas/a.txt", "vcstage /a.txt"), ("stage\\..\\.env", "stage\\..\\notes.md"),
+])
+@pytest.mark.parametrize("exists", [True, False])
+def test_other_ways_to_write_a_name_on_windows(ask, bad, good, exists):
+    if exists:
+        (ask.root / ".env").write_text("x", encoding="utf-8")
+    else:
+        (ask.root / ".env").unlink()
+        (ask.root / ".vcstage" / "peas" / "a.txt").unlink()
+    assert ask("write_file", good) == "可以"
+    assert ask("write_file", bad) != "可以"
+
+
+@WINDOWS
+@pytest.mark.parametrize("path", [
+    ".env::$DATA", ".env:x", "notes.md::$DATA", "notes.md:x", "NUL", "\\\\?\\{root}\\.env", "\\\\.\\{root}\\.env",
+    "\\\\localhost\\{share}\\.env", "//localhost/{share}/.env", "{drive}.env", "\\{tail}\\.env"])
+def test_forms_of_windows_that_no_agent_needs(ask, path):
+    drive, tail = os.path.splitdrive(str(ask.root))
+    assert ask("read_file", path.format(root=ask.root, share=f"{drive[0]}${tail}", drive=drive, tail=tail[1:])) != "可以"
+    assert ask("read_file", f"{drive}{tail}\\notes.md".upper()) == "可以"   # the letter case does not matter
+
+
+@WINDOWS
+def test_the_short_name_of_windows(ask):
+    import ctypes
+
+    def short(path):
+        text = ctypes.create_unicode_buffer(500)
+        assert ctypes.windll.kernel32.GetShortPathNameW(str(path), text, 500)
+        return text.value
+    (ask.root / "a long name.txt").write_text("text", encoding="utf-8")
+    if "~" not in Path(short(ask.root / ".vcstage")).name:
+        return   # this disk has no short names, so there is nothing to refuse
+    assert ask("read_file", short(ask.root / "a long name.txt")) == "可以"
+    assert ask("read_file", short(ask.root / ".env")) != "可以"
+    assert ".vcstage" in ask("read_file", short(ask.root / ".vcstage") + "\\peas\\a.txt")
+
+
+def test_a_private_key_in_a_file_with_another_name(ask):
+    (ask.root / "deploy.txt").write_text(KEY_TEXT, encoding="utf-8")
+    (ask.root / "about.txt").write_text("BEGIN PRIVATE KEY is how a key begins", encoding="utf-8")
+    for tool in ("read_file", "write_file", "edit_file"):
+        assert "密鑰" in ask(tool, "deploy.txt")
+        assert ask(tool, "about.txt") == "可以"
+    assert "密鑰" in ask("write_file", {"path": "new.txt", "content": KEY_TEXT})
+    assert ask("write_file", {"path": "new.txt", "content": "BEGIN PRIVATE KEY"}) == "可以"
+
+
+def test_the_secret_folders_of_the_home_folder(peas, tmp_path, monkeypatch, ask):  # noqa: F811
+    """They count when the project folder is above them."""
+    monkeypatch.setenv("HOME", str(ask.root))
+    monkeypatch.setenv("USERPROFILE", str(ask.root))
+    server.close_peas()   # a new program gets the new environment
+    for folder in (".ssh", "ssh"):
+        (ask.root / folder).mkdir()
+        (ask.root / folder / "config").write_text("text", encoding="utf-8")
+    peas.new_chat()
+    assert "密鑰" in ask("read_file", ".ssh/config")
+    assert ask("read_file", "ssh/config") == "可以"
+    assert "密鑰" in ask("list_dir", ".ssh")
+
+
+def test_a_listing_never_goes_into_a_refused_folder(ask):
+    link(ask.root / "stage" / "sub" / "far", ask.outside)
+    assert ask("list_dir", ".") == "可以"   # only the names in it
+    for bad in (".vcstage", ".vcstage/peas", "stage/../.vcstage"):
+        assert ".vcstage" in ask("list_dir", bad)
+    for recursive in (True, "true", 1):
+        assert ".vcstage" in ask("list_dir", {"path": ".", "recursive": recursive})
+        assert "專案外" in ask("list_dir", {"path": "stage", "recursive": recursive})
+        assert ask("list_dir", {"path": "vcstage", "recursive": recursive}) == "可以"
+
+
+def test_a_recursive_listing_with_links_in_the_project(ask):
+    for name in ("one", "two"):
+        (ask.root / "links" / name).mkdir(parents=True)
+    link(ask.root / "links" / "one" / "next", ask.root / "links" / "two")
+    link(ask.root / "links" / "two" / "next", ask.root / "links" / "one")
+    assert ask("list_dir", {"path": "links", "recursive": True}) == "可以"
+    link(ask.root / "links" / "two" / "up", ask.root)
+    assert "不能一次列出全部" in ask("list_dir", {"path": "links", "recursive": True})
+    assert ask("list_dir", {"path": "links", "recursive": False}) == "可以"
+
+
+def test_a_file_that_is_not_there_is_not_looked_for_in_another_folder(ask):
+    """read_file of peas-agent-tools then looks into the folder of PEAS and into its own package."""
+    assert "沒有" in ask("read_file", "AGENTS.md")
+    (ask.root / "AGENTS.md").write_text("text", encoding="utf-8")
+    assert ask("read_file", "AGENTS.md") == "可以"
+
+
+@pytest.mark.parametrize("args", [
+    {}, {"path": None}, {"path": 5}, {"path": ["notes.md"]}, {"path": "a\0b"}, {"path": "\ud800"},
+    {"path": "notes.md", "type": "tool_call", "id": "1", "name": "read_file", "args": {"path": ".env"}},   # langchain takes the inner args
+    {"path": "notes.md", "other": 1}])
+def test_arguments_that_the_tool_does_not_have(ask, args):
+    assert ask("read_file", args) != "可以"
+    assert ask("read_file", {"path": "notes.md", "offset": 1, "limit": 5}) == "可以"

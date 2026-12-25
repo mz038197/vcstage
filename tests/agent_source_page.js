@@ -343,6 +343,19 @@ const tests = {
     assert.match(boxes.messages.innerHTML, /class="note"[^>]*>接不上「&lt;b&gt;.*我還在/s);
   },
 
+  async a_notice_about_the_agreement_opens_the_window_of_the_agent(){
+    Object.assign(server, { source: "peas", link: "ok" });
+    await open();
+    run(`openAgentWindow = (...given) => { opened = given; }; opened = null;
+      streamChat = async (_body, hear) => { hear({notice: "別的。"}); hear({notice: "還沒有同意。", agent_window: "captain"}); hear({delta: "好"}); hear({done: true}); };`);
+    boxes.dmsg.value = "你好";
+    await run("sendChat()");
+    const html = boxes.messages.innerHTML, [press, ...more] = [...html.matchAll(/<button[^>]*onclick="(openAgentWindow[^"]*)"[^>]*>看警告</g)];
+    assert.ok(press && !more.length && html.indexOf("別的。") < html.indexOf("還沒有同意。"));
+    run(press[1]);
+    assert.deepEqual([...run("opened")], ["agent", "captain"]);
+  },
+
   async a_broken_choice_has_a_note_and_no_mark(){
     server.problem = "看不懂 agent-source.json。";
     await open();

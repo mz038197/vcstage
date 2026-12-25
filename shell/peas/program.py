@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent))   # python -I leaves this folder out
 
+import peas_files  # noqa: E402
 import peas_protocol as protocol  # noqa: E402
 from peas_serve import Failed, Reply, serve  # noqa: E402
 
@@ -34,7 +35,8 @@ def load():
                 config={"llm": {"api_key": model["key"], "base_url": model["url"], "model": model["name"]},
                         "dream": {"enabled": False}},
                 workspace=start["workspace"], project_root=start["project"], host_context=start["instructions"],
-                builtin_tools=[], max_tool_rounds=start["max_tool_rounds"],
+                builtin_tools=start["builtin_tools"],
+                tool_check=lambda tool, args: peas_files.refusal(start["project"], tool, args), max_tool_rounds=start["max_tool_rounds"],
                 long_term_memory=False, session_file=start["chat_file"], mcp_servers=start["mcp_servers"])
             for server, why in agent.mcp_failed.items():
                 reply.no_server(server, why)

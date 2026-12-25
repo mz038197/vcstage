@@ -104,7 +104,7 @@ WINDOWS.agent = {
   leaving(then){
     asking = true;
     const back = button("回去繼續改", goBack), choose = (label, run, kind) => button(label, () => { asking = false; run(); }, kind);
-    show("還沒有儲存", [el("p", {}, `你改了「${PLAN.agent.name}」的設定，還沒有儲存。${form.lacks() ? "模型還沒有選，所以現在不能儲存。" : ""}`)],
+    show("還沒有儲存", [el("p", {}, `你改了「${PLAN.agent.name}」的設定，還沒有儲存。${form.lacks() ? `${form.lacks()}，所以現在不能儲存。` : ""}`)],
          [back, choose("不要儲存", then), ...(form.lacks() ? [] : [choose("儲存", () => this.save(then), "main")])], {focus: back, role: "alertdialog"});
   },
 
