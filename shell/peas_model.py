@@ -15,6 +15,7 @@ from . import ai, peas_choices, router_link
 from .agent_work import Stop
 from .ai import AiError
 from .mitac import AuthError, MitacError, NetworkError
+from .peas_choices import BadChoices
 from .router_models import AUTO, open_models
 
 LIST_SECONDS = 15   # how long the list can take
@@ -35,8 +36,8 @@ def for_message(root: Path, file: str, key: str, send=ai.send) -> tuple[str, boo
     key: the linked one. send: ai.send, or the one of an ai.RouterCall."""
     try:
         chosen = choice(root, file)
-    except Stop as stop:
-        raise MitacError(str(stop)) from None
+    except BadChoices as bad:
+        raise MitacError(str(bad)) from None
     names = open_now(root, key, send)
     if not names:
         raise MitacError(NO_MODEL)
@@ -46,10 +47,10 @@ def for_message(root: Path, file: str, key: str, send=ai.send) -> tuple[str, boo
 
 
 def choice(root: Path, file: str) -> str | None:
-    """The model that the student chose, or None. Raises a Stop when nobody can read it."""
+    """The model that the student chose, or None. Raises BadChoices when nobody can read it."""
     name = peas_choices.read(root, file).get("model")
     if name is not None and (not isinstance(name, str) or not name):
-        raise peas_choices.broken(file)
+        raise BadChoices(file, "的 model 不是模型的名字")
     return None if name == AUTO else name
 
 
@@ -58,8 +59,8 @@ def for_window(root: Path, file: str, open_models_now: Callable[[], list[str]]) 
     None, as in the file. chosen can be a model that is not in open. note: why the student cannot choose, or None."""
     try:
         chosen = choice(root, file)
-    except Stop as stop:
-        return {"chosen": None, "open": [], "note": str(stop)}
+    except BadChoices as bad:
+        return {"chosen": None, "open": [], "note": str(bad)}
     try:
         names = open_models_now()
     except MitacError as error:

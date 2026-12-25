@@ -28,7 +28,7 @@ from .agent_work import Desk, Plan, Stop, check_file_name, no_such_file, not_wri
 from .mitac import MitacError
 from .page_agents import Found, to_change
 from .peas_chat import PLACE
-from .peas_choices import extra_path
+from .peas_choices import path as extra_path
 from .project_agents_list import Row, row_of, with_pages
 
 PLAN_SECONDS = 600   # as for the plans of ProjectAgents
@@ -104,7 +104,8 @@ class PeasAgents:
 
     def __init__(self, root: Path, pages: Callable[[], Found], partner: Callable[[], str | None],
                  delete_chats: Callable[[str], None], no_reply: Callable[[str], ContextManager],
-                 open_models: Callable[[], list[str]], closed: Callable[[], str | None] = lambda: None, is_busy: Callable[[], bool] = lambda: False,
+                 open_models: Callable[[], list[str]], closed: Callable[[], str | None] = lambda: None,
+                 is_busy: Callable[[], bool] = lambda: False,
                  clock: Callable[[], float] = time.monotonic):
         self._root, self._pages, self._partner, self._delete_chats = root, pages, partner, delete_chats
         self._open_models = open_models
@@ -225,7 +226,11 @@ class PeasAgents:
         seen = plan.seen["model"]
         model = peas_model.check(changes["model"], seen)
         self._file(plan.file)   # it is still there
-        if peas_model.choice(self._root, plan.file) not in (seen["chosen"], model):   # the student sees what is there now
+        try:
+            now = peas_model.choice(self._root, plan.file)
+        except peas_choices.BadChoices as bad:   # nobody writes over it
+            raise Stop("not_written", f"沒有儲存。{bad}")
+        if now not in (seen["chosen"], model):   # the student sees what is there now
             raise Stop("choices_changed", "剛剛有人改過這個 agent 的模型，所以沒有儲存。請再看一次。", plan=self.plan_agent(plan.file))
         peas_choices.change(self._root, plan.file, {"model": model})
         return self._result(plan.file, plan.name)
