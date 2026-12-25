@@ -345,5 +345,5 @@ const tests = {
   },
 };
 
-
-run(tests);
+if (require.main === module) run(tests);
+else module.exports = { BUSY, calls, click, clickWhilePreparing, end, GOES_ON, sounds, STOPS, useCode, useLocks };
