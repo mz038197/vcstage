@@ -15,7 +15,7 @@ const server = { source: "peas", mock: false, closed: {}, link: { state: "none",
 function answerTo(url){
   const isPeas = server.source === "peas";
   if (url === "/api/status") return {
-    mock: server.mock, source: { id: server.source, features: isPeas ? ["router_link"] : ["login", "space", "agent_list", "tool_links"], problem: null, closed: server.closed },
+    mock: server.mock, source: { id: server.source, features: isPeas ? ["agent_list", "router_link"] : ["login", "space", "agent_list", "tool_links"], problem: null, closed: server.closed },
     logged_in: !isPeas, base_url: "", email: "", space_id: isPeas ? "" : "2", app_id: isPeas ? "captain" : "76", agent: "船長", partner: "ok", no_agent: false, list_error: null };
   if (url === "/api/router-link") return { ...server.link };
   if (url === "/api/chat/partner") return { partner: { name: "船長", agent_id: null, app_id: "captain", state: "ok" }, agents: [] };

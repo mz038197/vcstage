@@ -855,10 +855,10 @@ def window_state(agents: ProjectAgents | peas_agents.PeasAgents | None) -> dict:
     """The part "window" of the list. agents: who does the work in it, for this source."""
     last = agents and agents.work()["last"] or {}
     return {"url": STATE.agent_window.url if STATE.agent_window else None,
-              "problem": None if STATE.agent_window else STATE.agent_window_problem,
-              "made": {"name": last["name"], "app_id": last["app_id"],
-                       **({"in_space": True, "agent_id": last["agent_id"]} if last.get("in_space") else {})}
-              if last.get("ok") else None}
+            "problem": None if STATE.agent_window else STATE.agent_window_problem,
+            "made": {"name": last["name"], "app_id": last["app_id"],
+                     **({"in_space": True, "agent_id": last["agent_id"]} if last.get("in_space") else {})}
+            if last.get("ok") else None}
 
 
 def list_of_agents(read) -> dict:
