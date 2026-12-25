@@ -658,8 +658,56 @@ const ai = (() => {
     };
   }
 
+  // The functions of the page that the AI of a 即時通話 can use. The page runs them: the shell gets only the definition and,
+  // later, the result. The rules are in shell/ai_call_tools.py: it also makes a result short enough for the AI.
+  const RESULT_LIMIT = 100000;   // characters. A larger message could end the connection
+
+  // tools: what the page gave to ai.call(). It returns { definitions, functions }: the list for the shell, and run of each name.
+  function readTools(tools) {
+    const functions = new Map();
+    for (const tool of Array.isArray(tools) ? tools : []) {
+      if (!tool || typeof tool !== "object" || Array.isArray(tool)) continue;   // the shell checks the rest
+      if (typeof tool.run !== "function") {
+        throw fail(`網頁的功能「${tool.name ?? ""}」沒有要執行的函式。請在 run 寫一個函式，例如 run: ({ kind }) => showMenu(kind)。`, "wrong_tools");
+      }
+      functions.set(tool.name, (values) => tool.run(values));
+    }
+    try {   // JSON leaves the functions out
+      return { definitions: tools && JSON.parse(JSON.stringify(tools)), functions };
+    } catch {
+      throw fail("tools 裡只能寫文字、清單和物件，再加上每一個功能的 run。", "wrong_tools");
+    }
+  }
+
+  // Run a function of the page. It returns the result for the shell: { ok: true, result } or { ok: false, message }, both as text.
+  async function runForCall(run, values) {
+    let result;
+    try {
+      result = await run(values);
+    } catch (e) {
+      let reason = "網頁的程式丟出了讀不懂的錯誤。";
+      try {
+        reason = String(e);
+      } catch {}   // anything can be thrown
+      return { ok: false, message: reason.slice(0, RESULT_LIMIT) };
+    }
+    if (result === undefined || result === null) return { ok: true };
+    let text = result;
+    if (typeof result !== "string") {
+      try {
+        text = JSON.stringify(result);
+      } catch {}   // for example an object that holds itself
+      if (typeof text !== "string") {
+        return { ok: false, message: "函式做完了，但是它回傳的東西不能送給 AI。請回傳文字、數字、清單或簡單的物件，或什麼都不回傳。" };
+      }
+    }
+    return { ok: true, result: text.slice(0, RESULT_LIMIT) };
+  }
+
   // 即時通話. The rules are in shell/ai_call.py: it also has the form of the messages.
   async function call({ instructions, tools, onWords, onTool, greeting, words, voice } = {}) {
+    const { definitions, functions } = readTools(tools);
+    let hungUp = false;
     let turns = [];   // all words of both sides: { who, text, done } for each turn
     const show = (now) => {
       turns = now;
@@ -671,7 +719,7 @@ const ai = (() => {
       use: "即時通話",
       path: "/api/ai/call",
       running: calling,
-      settings: { instructions, tools, greeting, words, voice },
+      settings: { instructions, tools: definitions, greeting, words, voice },
       stoppedText: "即時通話結束了。",
       unusable: "call_failed",
       audio: { echoCancellation: true },   // without it, the AI hears its own voice and interrupts itself
@@ -682,11 +730,15 @@ const ai = (() => {
       take: (message, tell) => {
         if (message.type === "words") show(message.turns);
         else if (message.type === "tool") onTool?.({ name: message.name, title: message.title, state: message.state, message: message.message });
-        else if (message.type === "speaking") item = message.item;
+        else if (message.type === "run_tool") {
+          if (hungUp) return;
+          runForCall(functions.get(message.name), message.values).then((answer) => tell({ type: "tool_result", id: message.id, ...answer }));
+        } else if (message.type === "speaking") item = message.item;
         else if (message.type === "interrupted") player.drop().forEach((heard) => tell({ type: "heard", ...heard }));
       },
       hear: (sound) => player.play(item, sound),
       beforeStop: async (microphone) => {
+        hungUp = true;
         player.close();
         microphone.off();
       },
