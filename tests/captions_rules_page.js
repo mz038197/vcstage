@@ -52,6 +52,8 @@ async function click(id, textContent, onclick) {
   await settle();
 }
 
+/** The code that the student wrote in the page: ai.js looks if it has 即時字幕. */
+const useCode = (code) => { page.document.scripts = [{ textContent: "" }, { textContent: code }]; };
 const STOPS = true, GOES_ON = false;
 /** A click on a stop button while a 朗讀 is in preparation: does the 朗讀 stop? */
 async function clickWhilePreparing({ id = "stopButton", label = "停止", onclick }, stops) {
@@ -182,9 +184,10 @@ const tests = {
     await starting;
   },
 
-  // The table of the stop buttons in VC-604: a click while a 朗讀 is in preparation. Rows 1 to 4 and 「停止計時」 of row 15 are
-  // in speech_page.js: they need no 即時字幕.
+  // The table of the stop buttons in VC-604: a click while a 朗讀 is in preparation. Rows 1 to 4, 「停止計時」 of row 15
+  // and row 17 are in speech_page.js: they need no 即時字幕.
   async row_5_stop_captions_before_the_first_captions() {
+    useCode("stop.onclick = () => ai.stopCaptions();");
     await clickWhilePreparing({ onclick: () => ai.stopCaptions() }, GOES_ON);
   },
 
@@ -236,9 +239,20 @@ const tests = {
     assert.ok(await Promise.race([captions.finished.then(() => false), settle().then(() => true)]));
   },
 
-  async row_14_an_empty_captions_object_in_a_page_that_never_used_captions() {
+  async row_14_an_empty_captions_object_before_the_first_captions() {
+    useCode("start.onclick = async () => { captions = await ai.captions({ onText }); };");
     const captions = null;
-    await clickWhilePreparing({ onclick: () => captions?.stop() }, STOPS);
+    await clickWhilePreparing({ onclick: () => captions?.stop() }, GOES_ON);
+  },
+
+  async row_16_stop_captions_after_the_page_did_something_else() {
+    useCode("stop.onclick = async () => { await save(); ai.stopCaptions(); };");
+    await clickWhilePreparing({ onclick: async () => { await settle(5); ai.stopCaptions(); } }, GOES_ON);
+  },
+
+  async row_18_code_in_a_file_of_its_own_before_the_first_captions() {   // ai.js cannot see that the page has them
+    page.document.scripts = [{ src: "/stage/page.js", textContent: "" }];
+    await clickWhilePreparing({ onclick: () => ai.stopCaptions() }, STOPS);
   },
 
   async row_15_a_label_for_something_else() {

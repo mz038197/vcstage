@@ -85,7 +85,7 @@ const page = vm.createContext({
   AbortController, setTimeout, clearTimeout, Error, console, WebSocket, AudioContext, AudioWorkletNode,
   Blob: class { constructor([text]) { this.text = text; } },
   URL: { createObjectURL: (blob) => { blobs.set("blob:1", blob.text); return "blob:1"; }, revokeObjectURL() {} },
-  document: { addEventListener: (_type, listener) => clickListeners.push(listener) },
+  document: { scripts: [], addEventListener: (_type, listener) => clickListeners.push(listener) },
   location: { protocol: "http:", host: "127.0.0.1:8790" },
   window: { isSecureContext: true },
   navigator: { mediaDevices: { getUserMedia } },

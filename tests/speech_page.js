@@ -60,7 +60,7 @@ const source = fs.readFileSync(process.argv[2], "utf8").replaceAll("\r\n", "\n")
 const page = vm.createContext({
   fetch, Audio, AbortController, setTimeout, clearTimeout, Error, console,
   URL: { createObjectURL: () => "blob:1", revokeObjectURL() {} },
-  document: { addEventListener: (type, listener) => { if (type === "click") clickListeners.push(listener); } },
+  document: { scripts: [{ textContent: "" }], addEventListener: (type, listener) => { if (type === "click") clickListeners.push(listener); } },
   window: { isSecureContext: true },
   navigator: { mediaDevices: { getUserMedia: () => new Promise(() => {}) } },   // the user does not answer
   speakButton, stopButton, message, intro,
@@ -207,6 +207,20 @@ const tests = {
     calls[2].answer();
     await Promise.all(all);
     assert.deepEqual(sounds.map(({ playing }) => playing), [true]);
+  },
+
+  async an_old_page_goes_on_before_its_own_onclick() {   // so the text of its onclick is the last one
+    speakButton.onclick = async () => {
+      await ai.speak("歡迎");
+      message.textContent = "正在念";
+    };
+    stopButton.onclick = () => { message.textContent = "已停止"; };
+    await speakButton.click();
+    await until(() => calls.length === 1);
+    await stopButton.click();
+    await settle();
+    assert.equal(calls[0].signal.aborted, true);
+    assert.equal(message.textContent, "已停止");
   },
 
   async stop_the_second_part_also() {   // a page that reads parts, and goes on after a stop
