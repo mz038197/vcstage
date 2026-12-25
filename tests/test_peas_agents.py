@@ -535,6 +535,7 @@ def test_the_windows_of_agent_builder_say_that_they_are_not_for_peas(ship):
 def test_a_closed_peas_changes_nothing(ship, monkeypatch):
     plan, before = ship.plan("delete", "captain"), ship.files()
     monkeypatch.setattr(server, "MOCK", False)
+    monkeypatch.setattr(server, "PEAS_CLOSED", "這個版本還不能用 PEAS。")
     assert ship.answer(plan, "delete")["code"] == "source_closed" == ship.plan("create")["code"]
 
     assert ship.files() == before

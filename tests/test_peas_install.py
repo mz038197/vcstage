@@ -218,7 +218,7 @@ def test_a_peas_project_from_git_asks_for_the_installation(computer):
     assert computer.calls() == []   # only after the student asks for it
     assert computer.choose("peas").json()["installing"]
     assert computer.finish()["state"] == "ready" and computer.source() == "peas"
-    assert "安裝" not in computer.status()["list_error"]
+    assert computer.status()["list_error"] is None
 
 
 def test_the_student_can_go_back_to_agent_builder_during_the_installation(computer):
