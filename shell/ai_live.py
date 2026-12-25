@@ -1,14 +1,15 @@
-"""一直開著連線的聲音功能（例如即時字幕）共用的部分：和 router 的 WebSocket、麥克風的鎖（docs/adr/0015）。
-金鑰和模型的選法在 ai_access.py，錯誤的說明在 ai.py。
+"""一直開著連線的聲音功能（例如即時字幕）共用的部分：和 router 的 WebSocket、麥克風的鎖，和網頁那一邊從連上到結束的順序
+（docs/adr/0015）。金鑰和模型的選法在 ai_access.py，錯誤的說明在 ai.py。
 
 每一種功能用 Entry 寫出它在 router 的入口：網址、模型清單、什麼時候算開始，和 router 的 code。
-開始的設定，和結束時的說明文字，也由每一種功能自己給。
+開始的設定，和結束時的說明文字，也由每一種功能自己給。中間的工作是 Live 的子類別。
 聲音、文字、課堂金鑰和 router 的原文都不可以出現在記錄。
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import ssl
@@ -18,6 +19,7 @@ from typing import AsyncIterator, Callable, Mapping
 from urllib.parse import urlencode
 
 import requests
+from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidMessage, WebSocketException
 
@@ -95,6 +97,62 @@ class Microphone:
         if self._taken:
             self._taken = False
             ai.MICROPHONE.release()
+
+
+class Live:
+    """一次即時的功能：網頁和 router 中間的工作。每一種功能繼承它，寫 run()。line：RouterLine，或模擬模式的。"""
+
+    def __init__(self, page: WebSocket, line, clock: Callable[[], float]):
+        self._page, self._line, self._microphone = page, line, Microphone(clock)
+
+    async def run(self) -> tuple[str, str]:
+        """回傳結束的 code 和說明。失敗時丟 AiError，網頁離開時丟 PageLeft。"""
+        raise NotImplementedError
+
+    async def tell_the_rest(self) -> None:
+        """已經關掉了，但是網頁還沒收到 ended。在這裡送最後的內容。"""
+
+    async def hold(self) -> None:
+        """從網頁連上到結束。"""
+        await self._page.accept()
+        try:
+            try:
+                code, message = await self.run()
+            except AiError as error:
+                code, message = error.code, error.message
+            finally:   # 先關掉，網頁知道結束時就可以再開始
+                try:
+                    await self._line.close()
+                finally:
+                    self._microphone.free()
+            await self.tell_the_rest()
+            await self.tell(type="ended", code=code, message=message)
+            await self._page.close()
+        except (PageLeft, WebSocketDisconnect, RuntimeError):   # RuntimeError：已經斷了還要關
+            pass   # 沒有人會收到
+
+    async def tell(self, **message) -> None:
+        await self._to_page(self._page.send_json(message))
+
+    async def tell_sound(self, sound: bytes) -> None:
+        await self._to_page(self._page.send_bytes(sound))
+
+    async def _to_page(self, sending) -> None:
+        try:
+            await sending
+        except (WebSocketDisconnect, RuntimeError):
+            raise PageLeft from None
+
+    async def from_page(self) -> AsyncIterator[bytes | dict]:
+        """網頁送來的聲音和訊息。讀的人不可以等 router，這樣網頁離開或按停止時馬上知道。"""
+        while True:
+            message = await self._page.receive()
+            if message["type"] == "websocket.disconnect":
+                raise PageLeft
+            sound = message.get("bytes")
+            if sound is not None and len(sound) % 2:
+                raise AiError("bad_request")
+            yield json_object(message.get("text")) if sound is None else sound
 
 
 class DirectConnect(connect):
@@ -211,6 +269,30 @@ async def shut(connection: ClientConnection) -> None:
         pass
     finally:
         connection.transport.abort()
+
+
+def sound_event(sound: bytes) -> dict:
+    """把麥克風的聲音送給 router 的事件。"""
+    return {"type": "input_audio_buffer.append", "audio": base64.b64encode(sound).decode()}
+
+
+def answers_to(read: Callable[[object], object]) -> Callable[[dict], Callable[[dict], bool]]:
+    """給 Entry.begins：看 router 的事件，直到它回答了我們的設定。read(設定)：設定裡只有我們會寫的部分。
+    router 會先送自己的設定，也會轉來它的回答，所以第一個 session.updated 通常不是我們的。
+    不只比內容，因為 AI 服務可能用別的寫法回答。"""
+    def begins(sent: dict) -> Callable[[dict], bool]:
+        accepted = 0
+
+        def begun(event: dict) -> bool:
+            nonlocal accepted
+            if event.get("type") != "session.updated":
+                return False
+            accepted += 1
+            return accepted == 2 or read(event.get("session")) == read(sent)
+
+        return begun
+
+    return begins
 
 
 def certificates() -> ssl.SSLContext:

@@ -14,18 +14,16 @@ from __future__ import annotations
 
 import array
 import asyncio
-import base64
 import re
 import time
 
-from starlette.websockets import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocket
 from websockets.exceptions import ConnectionClosed
 
 from . import taiwan
 from .ai import AiError
 from .ai_access import Access, FirstOf
-from .ai_live import CHECK_SECONDS, RATE, Entry, Microphone, RouterLine, first, json_object
-from .page_question import PageLeft
+from .ai_live import CHECK_SECONDS, RATE, Entry, Live, RouterLine, answers_to, first, sound_event
 
 LANGUAGES = ("zh-tw", "en")   # 網頁沒有寫時
 
@@ -76,36 +74,17 @@ TRANSCRIPT = "conversation.item.input_audio_transcription."
 
 async def captions(page: WebSocket, access: Access, mock: bool) -> None:
     """一次即時字幕，從網頁連上到結束。mock：模擬模式，不讀金鑰，也不連線。"""
-    await page.accept()
     if mock:
         from .mock_captions import MockLine
         line = MockLine()
     else:
         line = RouterLine(access, ENTRY, START_SECONDS, clock)
-    microphone = Microphone(clock)
-    one = Captions(page, line, microphone)
-    try:
-        try:
-            code, message = await one.run()
-        except AiError as error:
-            code, message = error.code, error.message
-        finally:   # 先關掉，網頁知道結束時就可以再開始
-            try:
-                await line.close()
-            finally:
-                microphone.free()
-        await one.tell_last_words()
-        await one.tell(type="ended", code=code, message=message)
-        await page.close()
-    except (PageLeft, WebSocketDisconnect, RuntimeError):   # RuntimeError：已經斷了還要關
-        pass   # 沒有人會收到
+    await Captions(page, line, clock).hold()
 
 
-class Captions:
-    """網頁和 router 中間的工作。讀網頁的人只收進來，不等 router，所以網頁離開或按停止時馬上知道。"""
-
-    def __init__(self, page: WebSocket, line, microphone: Microphone):
-        self._page, self._line, self._microphone = page, line, microphone
+class Captions(Live):
+    def __init__(self, page: WebSocket, line, clock):
+        super().__init__(page, line, clock)
         self._words = Words()
         self._to_taiwan = False
         self._told = ("", "")
@@ -123,16 +102,9 @@ class Captions:
         self._all_said = asyncio.Event()     # 最後一段的文字也來了
 
     async def run(self) -> tuple[str, str]:
-        """回傳結束的 code 和說明。失敗時丟 AiError，網頁離開時丟 PageLeft。"""
         return await first(self._read_page(), self._work(), self._watch_time())
 
-    async def tell(self, **message) -> None:
-        try:
-            await self._page.send_json(message)
-        except (WebSocketDisconnect, RuntimeError):
-            raise PageLeft from None
-
-    async def tell_last_words(self) -> None:
+    async def tell_the_rest(self) -> None:
         """結束以後，草稿不會再改，所以全部都是定下來的文字。"""
         self._words.end()
         await self._tell_words()
@@ -149,18 +121,13 @@ class Captions:
             await self.tell(type="words", text=now[0], draft=now[1])
 
     async def _read_page(self):
-        while True:
-            message = await self._page.receive()
-            if message["type"] == "websocket.disconnect":
-                raise PageLeft
-            sound = message.get("bytes")
-            if sound is not None:
-                if not self._begun.is_set() or len(sound) % 2:
+        async for told in self.from_page():
+            if isinstance(told, bytes):
+                if not self._begun.is_set():
                     raise AiError("bad_request")
                 if self._stop_at is None:
-                    self._sound.put_nowait(sound)
+                    self._sound.put_nowait(told)
                 continue
-            told = json_object(message.get("text"))
             kind = told.get("type")
             if kind == "start" and not self._begun.is_set():
                 languages, self._keywords = read_languages(told.get("languages")), read_keywords(told.get("keywords"))
@@ -234,7 +201,7 @@ class Captions:
         self._sent += len(sound) // 2
         if self._sent > RATE * MOST_SOUND_SECONDS:
             raise AiError(*TIME_LIMIT)
-        await self._line.send({"type": "input_audio_buffer.append", "audio": base64.b64encode(sound).decode()})
+        await self._line.send(sound_event(sound))
 
     async def _commit(self) -> None:
         self._commits += 1
@@ -403,29 +370,12 @@ class Words:
 
 # --- router
 
-
-def begins(sent: dict):
-    """看 router 的事件，直到它回答了我們的設定 sent。
-    router 會先送自己的設定（只有模型的名稱），也會轉來它的回答，所以第一個 session.updated 通常不是我們的。
-    不只看語言，因為 AI 服務可能用別的寫法回答。"""
-    accepted = 0
-
-    def begun(event: dict) -> bool:
-        nonlocal accepted
-        if event.get("type") != "session.updated":
-            return False
-        accepted += 1
-        return accepted == 2 or languages_of(event.get("session")) == languages_of(sent)
-
-    return begun
-
-
 ENTRY = Entry(
     path="/realtime",
     query={"intent": "transcription"},
     models="/realtime/transcription/models",
     only=FirstOf("openai"),   # router 只能用 OpenAI 的模型做即時字幕
-    begins=begins,
+    begins=answers_to(languages_of),
     # router 拒絕即時字幕時的 code。來源是 vans_coding_router 的 api_router.py（_REALTIME_CLOSES）。
     # 其他的都是 failed，例如 invalid_model_id、upstream_unavailable、upstream_error 和 realtime_proxy_error。
     router_codes={

@@ -306,12 +306,12 @@ const ai = (() => {
     });
   }
 
-  async function openMicrophone(use) {
+  async function openMicrophone(use, audio = true) {
     if (!window.isSecureContext) {   // http from another computer: the browser gives no microphone
       throw fail(`只有開這個專案的電腦可以用${use}。如果這就是那台電腦，請改用 127.0.0.1 的網址打開。`, "not_this_computer");
     }
     try {
-      return await navigator.mediaDevices.getUserMedia({ audio: true });
+      return await navigator.mediaDevices.getUserMedia({ audio });
     } catch (e) {
       if (e.name === "NotAllowedError") {
         throw fail("沒有麥克風的權限。請按網址列左邊的圖示，允許使用麥克風，再試一次。", "microphone_blocked");
@@ -424,7 +424,8 @@ const ai = (() => {
 
   // The microphone of one live function, from its lock to its end. use: the Chinese name of the function. send(part) gets
   // the sound. onLost({ code, message }) comes when the microphone is unplugged, not after our own end() or release().
-  function liveMicrophone(use, { send, onLost }) {
+  // audio: what the function asks of the browser for this microphone.
+  function liveMicrophone(use, { audio, send, onLost }) {
     let microphone, context, sound;
     let free = () => {};
     let ending = false, released = false;
@@ -440,7 +441,7 @@ const ai = (() => {
       async open() {   // no sound goes out before start()
         if (navigator.locks) free = await takeMicrophone();
         if (released) return free();   // stopped while it waited
-        microphone = await openMicrophone(use);
+        microphone = await openMicrophone(use, audio);
         if (released) return close();   // stopped while the browser asked the user
         microphone.getTracks().forEach((track) => { track.onended = lose; });
         context = new AudioContext({ sampleRate: SOUND_RATE });
@@ -460,19 +461,32 @@ const ai = (() => {
     };
   }
 
-  // 即時字幕. The rules are in shell/ai_captions.py: it also has the form of the messages.
-  async function captions({ onText, languages, keywords } = {}) {
-    captionsUsed = true;
+  // One live function, from its start to its end: the microphone, the connection to the shell, and the object for the page.
+  // Each function gives:
+  //   use, path          its Chinese name, and its entry in the shell
+  //   running            the Set that has it until its end: { stop() }
+  //   settings           what the shell gets first. The shell checks them
+  //   stoppedText        the message after a stop before the start. After the start, the shell gives it
+  //   unusable           the code when this browser cannot do it
+  //   audio              what it asks of the browser for the microphone. Not needed
+  //   take(message, tell)   a message of the shell that is not the start or the end. tell(message) answers it
+  //   hear(sound)        sound of the shell, as an ArrayBuffer
+  //   beforeStop(microphone)   what a stop does before the shell gets it. The stop waits for its promise
+  //   cutOff()           the connection ended, and the shell gave no reason
+  //   open(), close()    at its start and at its end, for what the function has of its own
+  async function live({ use, path, running, settings, stoppedText, unusable, audio, take, hear, beforeStop, cutOff, open, close }) {
     refuseWhenMicrophoneIsUsed();
     let socket, end;
-    let lost = null;   // the end when the microphone is gone. The words that VCStage still has come first
+    let lost = null;   // the end when the microphone is gone. What VCStage still has comes first
     let started = false, stopping = false, over = false;
-    let words = { text: "", draft: "" };
     const finished = new Promise((resolve) => { end = resolve; });
-    const microphone = liveMicrophone("即時字幕", {
-      send: (part) => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(part);
-      },
+    const send = (data) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(data);
+    };
+    const tell = (message) => send(JSON.stringify(message));
+    const microphone = liveMicrophone(use, {
+      audio,
+      send,
       onLost: (why) => {
         lost = why;
         if (started) stop();
@@ -482,8 +496,9 @@ const ai = (() => {
     const finish = (code, message) => {
       if (over) return;
       over = true;
-      captioning.delete(current);
+      running.delete(current);
       microphone.release();
+      close?.();
       socket?.close();   // the shell then closes its connection to the router at once
       end({ code, message });
     };
@@ -491,68 +506,95 @@ const ai = (() => {
       if (!stopping && !over) {
         stopping = true;
         if (started) {
-          microphone.end().then(() => {
-            if (!over) socket.send(JSON.stringify({ type: "stop" }));   // the shell gives the last words, and then the end
+          beforeStop(microphone).then(() => {
+            if (!over) tell({ type: "stop" });   // the shell gives the end, and what comes before it
           });
         } else {
-          finish("stopped", "即時字幕停止了。");
+          finish("stopped", stoppedText);
         }
       }
       return finished;
     };
     const current = { stop };
-    captioning.add(current);
+    running.add(current);
 
-    const show = (text, draft) => {
-      words = { text, draft };
-      onText?.({ text, draft });
-    };
     let failStart;
     const startFailed = new Promise((_, reject) => { failStart = reject; });
     startFailed.catch(() => {});   // after the start, nobody waits for it
     const connect = () => new Promise((resolve, reject) => {
-      socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ai/captions`);
+      socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`);
+      socket.binaryType = "arraybuffer";
       const lose = (code, message) => {
         if (started) finish(code, message);
         else reject(fail(message, code));
       };
-      socket.onopen = () => socket.send(JSON.stringify({ type: "start", languages, keywords }));   // the shell checks them
+      socket.onopen = () => tell({ type: "start", ...settings });
       socket.onmessage = ({ data }) => {
         if (over) return;
+        if (typeof data !== "string") {
+          hear?.(data);
+          return;
+        }
         const message = JSON.parse(data);
         if (message.type === "started") {
           started = true;
           resolve();
-        } else if (message.type === "words") {
-          show(message.text, message.draft);
         } else if (message.type === "ended") {
           if (lost) finish(lost.code, lost.message);
           else lose(message.code, message.message);
+        } else {
+          take(message, tell);
         }
       };
       socket.onclose = () => {   // without "ended": VCStage stopped
         if (over) return;
         try {
-          if (words.draft) show(words.text + words.draft, "");   // it does not change any more
+          cutOff?.();
         } finally {
           lose(lost?.code ?? "network", lost?.message ?? NO_SHELL);
         }
       };
     });
-    const open = async () => {
+    const begin = async () => {
+      open?.();
       await microphone.open();
       if (over) return;
       await connect();
       if (!stopping) microphone.start();
     };
     try {
-      await Promise.race([open(), finished, startFailed]);   // a stop does not wait, and it is not a failure
+      await Promise.race([begin(), finished, startFailed]);   // a stop does not wait, and it is not a failure
       return { finished, stop };
     } catch (e) {
       finish("failed", "");   // nobody gets this one: the page gets the error
       throw typeof e.code === "string" ? e   // the code of a browser error is a number
-        : fail("這個瀏覽器不能用即時字幕，請改用 Chrome。", "captions_failed");
+        : fail(`這個瀏覽器不能用${use}，請改用 Chrome。`, unusable);
     }
+  }
+
+  // 即時字幕. The rules are in shell/ai_captions.py: it also has the form of the messages.
+  async function captions({ onText, languages, keywords } = {}) {
+    captionsUsed = true;
+    let words = { text: "", draft: "" };
+    const show = (text, draft) => {
+      words = { text, draft };
+      onText?.({ text, draft });
+    };
+    return live({
+      use: "即時字幕",
+      path: "/api/ai/captions",
+      running: captioning,
+      settings: { languages, keywords },
+      stoppedText: "即時字幕停止了。",
+      unusable: "captions_failed",
+      take: ({ type, text, draft }) => {
+        if (type === "words") show(text, draft);
+      },
+      beforeStop: (microphone) => microphone.end(),   // the last sound also becomes words
+      cutOff: () => {
+        if (words.draft) show(words.text + words.draft, "");   // it does not change any more
+      },
+    });
   }
 
   const stopCaptions = () => {
