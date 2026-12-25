@@ -4,7 +4,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const { asked, everythingIsOff, page, plain, run, settle, sockets, until } = require("./captions_page.js");
+const { ai, asked, everythingIsOff, page, plain, run, settle, sockets, until } = require("./captions_page.js");
 const { STOPPED } = require("./call_page.js");
 
 const comment = fs.readFileSync(process.argv[2], "utf8").split("\nconst ai =")[0].replace(/\r/g, "");
@@ -57,7 +57,6 @@ const tests = {
     assert.equal(elements.callWords.textContent, "店長：歡迎光臨！\n你：我要一份布丁");
     assert.match(html, /id="callWords" style="white-space: pre-wrap"/);   // one line for each turn
     elements.hangUpButton.onclick();
-    assert.ok(!elements.callStatus.textContent.includes("通話中"));
     everythingIsOff();
     await until(() => socket.messages.length === 2);
     socket.says({ type: "ended", ...STOPPED });
@@ -66,6 +65,27 @@ const tests = {
     assert.ok(!elements.callButton.disabled);
     elements.hangUpButton.onclick();   // it always works, also with nothing to end
     assert.equal(elements.callStatus.textContent, STOPPED.message);
+  },
+
+  async the_example_says_that_the_microphone_is_off_until_the_call_ended() {
+    const byTheButton = ({ hangUpButton }) => hangUpButton.onclick();
+    const byTwoClicks = async ({ hangUpButton }) => { hangUpButton.onclick(); await settle(); hangUpButton.onclick(); };
+    const byOtherCode = () => ai.stopCall();
+    const unplugged = () => asked.at(-1).track.onended();
+    const elements = open();
+    for (const end of [byTheButton, byTwoClicks, byOtherCode, unplugged]) {
+      const socket = await begin(elements);
+      await end(elements);
+      await settle();
+      assert.equal(elements.callStatus.textContent, "正在結束，麥克風已經關了。");
+      assert.ok(canHangUp(elements));
+      everythingIsOff();
+      socket.says({ type: "ended", ...STOPPED });
+      await settle();
+      if (end === unplugged) assert.match(elements.callStatus.textContent, /麥克風中斷了/);
+      else assert.equal(elements.callStatus.textContent, STOPPED.message);
+      assert.ok(!elements.callButton.disabled);
+    }
   },
 
   async the_example_shows_the_tool_that_the_ai_uses() {

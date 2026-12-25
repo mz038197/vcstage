@@ -172,7 +172,7 @@
 //   ai.stopCall();                          // 掛斷。接通以前的等待和通話中都可以用。沒有通話時也可以呼叫
 //   call.stop();                            // 一樣是掛斷，可以呼叫很多次
 //   const { code, message } = await call.finished;   // 等它結束。message 是結束的原因，可以直接顯示
-//   await ai.call({ instructions, tools, onWords, onTool, greeting: false, words: false, voice: "cedar" });   // 全部的選項
+//   await ai.call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting: false, words: false, voice: "cedar" });   // 全部的選項
 //   - instructions：AI 是誰、要做什麼。VCStage 會在前面加上固定的規則，所以不用再寫：AI 說台灣中文、說話簡短，
 //     改資料以前先複誦並等對方同意，工具失敗時照實說，缺少值時問使用者。
 //   - greeting：不寫時 AI 先打招呼。false 是等使用者先說話。
@@ -180,6 +180,8 @@
 //   - 雙方的文字每次有變化，就呼叫 onWords(turns)。turns 是全部的話，照順序，每一句是 { who, text, done }。
 //     who 是 "user" 或 "ai"。done 是 true 時，這一句不會再有新的字。每次都是全部，所以直接換掉畫面上的字，不要接在後面。
 //     words 是 false 時只有聲音，不會呼叫 onWords。
+//   - onMicrophoneOff：接通以後，麥克風關掉而通話還沒結束時呼叫一次，不管是使用者掛斷，或麥克風斷了。
+//     從這時起，網頁不可以再顯示「通話中」。自己結束、斷線或出錯時，通話直接結束，只有 finished。
 //   - 使用者可以插話，AI 的聲音馬上停。被打斷的那一句，文字是照播放的時間估計的，可能差幾個字。
 //   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務」、「這是 AI 的聲音」和「建議戴耳機」，按以前就看得到。
 //   - 「掛斷」按鈕永遠可以按，等待時也一樣。等待時掛斷，不算失敗：ai.call 不丟出 Error，finished 的 code 是 "stopped"。
@@ -251,10 +253,7 @@
 //         return `畫面上的菜單：${menu.textContent}`;   // AI 會看到這一句
 //       },
 //     };
-//     hangUpButton.onclick = () => {
-//       if (callButton.disabled) callStatus.textContent = "正在掛斷…";
-//       ai.stopCall();
-//     };
+//     hangUpButton.onclick = () => ai.stopCall();
 //     callButton.onclick = async () => {
 //       callButton.disabled = true;
 //       callStatus.textContent = "接通中…";
@@ -270,6 +269,7 @@
 //           onTool: ({ title, state, message }) => {
 //             toolStatus.textContent = { started: `正在使用：${title}`, done: "", failed: message }[state];
 //           },
+//           onMicrophoneOff: () => { callStatus.textContent = "正在結束，麥克風已經關了。"; },
 //         });
 //         callStatus.textContent = "通話中";
 //         const end = await call.finished;
@@ -599,13 +599,14 @@ const ai = (() => {
   //   take(message, tell)   a message of the shell that is not the start or the end. tell(message) answers it
   //   hear(sound)        sound of the shell, as an ArrayBuffer
   //   beforeStop(microphone)   what a stop does before the shell gets it. The stop waits for its promise
+  //   microphoneOff()    after the start, once, when the microphone is off and the function did not end yet
   //   cutOff()           the connection ended, and the shell gave no reason
   //   open(), close()    at its start and at its end, for what the function has of its own
-  async function live({ use, path, running, settings, stoppedText, unusable, audio, take, hear, beforeStop, cutOff, open, close }) {
+  async function live({ use, path, running, settings, stoppedText, unusable, audio, take, hear, beforeStop, microphoneOff, cutOff, open, close }) {
     refuseWhenMicrophoneIsUsed();
     let socket, end;
     let lost = null;   // the end when the microphone is gone. What VCStage still has comes first
-    let started = false, stopping = false, over = false;
+    let started = false, stopping = false, toldOff = false, over = false;
     const finished = new Promise((resolve) => { end = resolve; });
     const send = (data) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(data);
@@ -620,6 +621,11 @@ const ai = (() => {
         else failStart(fail(why.message, why.code));
       },
     });
+    const tellMicrophoneOff = () => {   // last in each place: an error of the page then stops nothing else
+      if (over || toldOff) return;
+      toldOff = true;
+      microphoneOff?.();
+    };
     const finish = (code, message) => {
       if (over) return;
       over = true;
@@ -635,6 +641,7 @@ const ai = (() => {
         if (started) {
           beforeStop(microphone).then(() => {
             if (!over) tell({ type: "stop" });   // the shell gives the end, and what comes before it
+            tellMicrophoneOff();
           });
         } else {
           finish("stopped", stoppedText);
@@ -822,7 +829,7 @@ const ai = (() => {
   }
 
   // 即時通話. The rules are in shell/ai_call.py: it also has the form of the messages.
-  async function call({ instructions, tools, onWords, onTool, greeting, words, voice } = {}) {
+  async function call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting, words, voice } = {}) {
     const { definitions, functions } = readTools(tools);
     let hungUp = false;
     let turns = [];   // all words of both sides: { who, text, done } for each turn
@@ -859,6 +866,7 @@ const ai = (() => {
         player.close();
         microphone.off();
       },
+      microphoneOff: () => onMicrophoneOff?.(),
       cutOff: () => {
         if (turns.some(({ done }) => !done)) show(turns.map((turn) => ({ ...turn, done: true })));   // no more words come
       },

@@ -213,6 +213,64 @@ const tests = {
     everythingIsOff();
   },
 
+  async the_page_knows_at_once_that_the_microphone_is_off() {
+    const byTheCall = (call) => { call.stop(); call.stop(); };
+    const byOtherCode = () => ai.stopCall();
+    const unplugged = () => { const { track } = asked.at(-1); track.readyState = "ended"; track.onended(); };
+    for (const end of [byTheCall, byOtherCode, unplugged]) {
+      const told = [];
+      const onMicrophoneOff = (...given) => told.push([asked.at(-1).track.readyState, ...given]);
+      const { call, socket } = await start({ instructions: SHOPKEEPER, onMicrophoneOff });
+      await settle();
+      assert.deepEqual(told, []);   // it is on
+      end(call);
+      await settle();
+      assert.deepEqual(told, [["ended"]]);
+      assert.ok(await isOpen(call.finished));   // VCStage did not answer yet
+      socket.says({ type: "ended", ...STOPPED });
+      await call.finished;
+      call.stop();
+      await settle();
+      assert.equal(told.length, 1);
+    }
+  },
+
+  async the_page_does_not_hear_of_the_microphone_before_the_start_or_after_the_end() {
+    let told = 0;
+    const options = { instructions: SHOPKEEPER, onMicrophoneOff: () => { told += 1; } };
+    const starting = ai.call(options);
+    ai.stopCall();
+    await (await starting).finished;
+    for (const end of [(socket) => socket.says({ type: "ended", code: "class_ended", message: "下課了。" }),
+                       (socket) => socket.closes()]) {
+      const { call, socket } = await start(options);
+      end(socket);
+      await call.finished;
+      call.stop();
+      await settle();
+    }
+    const { call, socket } = await start(options);
+    call.stop();
+    socket.says({ type: "ended", ...STOPPED });   // the end is already there
+    await call.finished;
+    await settle();
+    assert.equal(told, 0);
+  },
+
+  async an_error_in_onMicrophoneOff_does_not_keep_the_stop_from_vcstage() {
+    const { call, socket } = await start({ instructions: SHOPKEEPER, onMicrophoneOff: () => { throw new Error("the page is wrong"); } });
+    const errors = [];
+    process.once("unhandledRejection", (e) => errors.push(e.message));
+    call.stop();
+    await until(() => socket.messages.length === 2);
+    assert.deepEqual(socket.messages.at(-1), { type: "stop" });
+    socket.says({ type: "ended", ...STOPPED });
+    assert.deepEqual(plain(await call.finished), STOPPED);
+    await settle();
+    assert.deepEqual(errors, ["the page is wrong"]);   // the console shows it
+    everythingIsOff();
+  },
+
   async a_browser_that_cannot_play_sound_has_a_text() {
     page.AudioContext = undefined;
     const error = await ai.call({ instructions: SHOPKEEPER }).then(() => assert.fail("it started"), (e) => e);
