@@ -5,15 +5,18 @@
 聲音只在記憶體，不存檔，也不寫進記錄。兩個方向的聲音都是 PCM16、24 kHz、單聲道，用二進位的訊息送。
 
 網頁送來：
-  {"type": "start", "instructions"}，可以加上 greeting 和 voice，然後是麥克風的聲音
+  {"type": "start", "instructions"}，可以加上 greeting、words 和 voice，然後是麥克風的聲音
   {"type": "heard", "item", "ms"}：回答 interrupted。AI 的這一句只播到 ms 毫秒。沒有在播時不送
   {"type": "stop"}：掛斷
 網頁收到：
   {"type": "started"}：接通了
   {"type": "speaking", "item"}：後面的聲音是 AI 的這一句
   {"type": "interrupted"}：使用者開始說話，馬上丟掉還沒播的聲音
+  {"type": "words", "turns"}：雙方到現在的全部文字，照對話的順序。每一句是 {"who": "user" 或 "ai", "text", "done"}。
+    done 是 true 時，這一句不會再有新的字。words 是 false 時不送
   {"type": "ended", "code", "message"}：最後一定是這個
-結束的 code：stopped，或失敗的 code。沒有 started 就 ended，是還沒接通就失敗。
+結束的 code：stopped、time_limit_reached、no_activity、class_ended、replaced，或失敗的 code。15 分鐘、3 分鐘沒動靜和下課
+都由 router 判斷，這裡不計時。沒有 started 就 ended，是還沒接通就失敗。
 """
 
 from __future__ import annotations
@@ -21,13 +24,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import time
+from collections import defaultdict
 
 from starlette.websockets import WebSocket
 from websockets.exceptions import ConnectionClosed
 
+from . import ai
 from .ai import AiError
 from .ai_access import Access, FirstOf
-from .ai_live import RATE, Entry, Live, RouterLine, answers_to, first, sound_event
+from .ai_live import RATE, TRANSCRIPT, Entry, InOrder, Live, RouterLine, answers_to, first, sound_event
 
 # 每一通電話都有的規則，放在學生寫的 instructions 前面。這是給 AI 的指示，不是鎖（docs/adr/0016）
 RULES = """\
@@ -46,9 +51,24 @@ RULES = """\
 # 文件建議 marin 和 cedar。
 VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse")
 
+# 使用者會說的語言，讓 AI 服務比較容易寫對字
+LANGUAGES = ("zh-tw", "en")
+
 START_SECONDS = 15.0     # 從按開始到接通，也包括換金鑰和換模型。估計值
+AGAIN = "再按一次就可以重打。"
 STOPPED = "stopped", "即時通話結束了。"
+# 接通以後才失敗時的說明。沒有寫的 code 用 ai.ERRORS 的
+BROKEN = {
+    "network": f"和 AI 服務的連線斷了，所以即時通話結束了。請檢查網路，{AGAIN}",
+    "failed": f"AI 服務出了問題，所以即時通話結束了。{AGAIN}還是不行就問老師。",
+    "too_many": "現在很多人在用，所以即時通話結束了。請過一下再打。",
+    "not_open": "現在沒有開放可以通話的模型，所以即時通話結束了。請問老師。",
+    # 用哪一把金鑰和怎麼換，要看 agent 來源。再按一次時，Access 會換一把，或說明怎麼換
+    "key_rejected": "課堂金鑰不能用了，所以即時通話結束了。請再按一次，畫面會告訴你怎麼換金鑰；有另一把可以用時，會直接接通。",
+}
 clock = time.monotonic   # 測試可以換掉它，所以不用真的等
+
+AI_TRANSCRIPT = "response.output_audio_transcript."   # AI 的文字：後面是 delta 或 done
 
 
 async def call(page: WebSocket, access: Access, mock: bool) -> None:
@@ -63,10 +83,14 @@ async def call(page: WebSocket, access: Access, mock: bool) -> None:
 
 class Call(Live):
     def __init__(self, page: WebSocket, line, clock):
-        super().__init__(page, line, clock)
+        super().__init__(page, line, clock, ai.CALLING)
         self._begun = asyncio.Event()
         self._session: dict = {}         # 網頁說開始以後才有
         self._greets = True              # AI 先說話
+        self._turns = Turns()
+        self._shows_words = True
+        self._told: list[dict] = []      # 網頁有的文字
+        self._new_words = asyncio.Event()
         self._to_router: asyncio.Queue[dict] = asyncio.Queue()
         self._answer = None              # AI 最新的回答的 id
         self._cut = None                 # 被打斷的回答的 id。它晚到的聲音不給網頁
@@ -76,6 +100,23 @@ class Call(Live):
     async def run(self) -> tuple[str, str]:
         return await first(self._read_page(), self._work())
 
+    async def tell_the_rest(self) -> None:
+        self._turns.end()
+        await self._tell_words()
+
+    async def _tell_words(self) -> None:
+        turns = self._turns.shown()
+        if self._shows_words and turns != self._told:
+            await self.tell(type="words", turns=turns)
+            self._told = turns
+
+    async def _keep_telling_words(self) -> None:
+        """和其他的工作分開，所以網頁收得慢時，只少送中間的，不會擋住聲音和掛斷。"""
+        while True:
+            await self._new_words.wait()
+            self._new_words.clear()
+            await self._tell_words()
+
     async def _read_page(self) -> tuple[str, str]:
         async for told in self.from_page():
             kind = "sound" if isinstance(told, bytes) else told.get("type")
@@ -84,7 +125,9 @@ class Call(Live):
             if kind == "sound":
                 self._to_router.put_nowait(sound_event(told))
             elif kind == "start":
-                self._session = session(read_instructions(told.get("instructions")), read_voice(told.get("voice")))
+                self._shows_words = read_words(told.get("words"))
+                self._session = session(read_instructions(told.get("instructions")), read_voice(told.get("voice")),
+                                        self._shows_words)
                 self._greets = read_greeting(told.get("greeting"))
                 self._begun.set()
             elif kind == "heard":
@@ -98,7 +141,10 @@ class Call(Live):
         """告訴 AI 服務，使用者只聽到這裡，AI 才不會以為整句都說了。"""
         if not isinstance(item, str) or item not in self._said or type(ms) is not int or ms < 0:
             raise AiError("bad_request")
-        if ms < self._said.pop(item) * 1000 // (2 * RATE):   # 超過聲音的長度時，AI 服務會拒絕
+        whole = self._said.pop(item) * 1000 // (2 * RATE)
+        if ms < whole:   # 超過聲音的長度時，AI 服務會拒絕
+            self._turns.cut(item, ms / whole)
+            self._new_words.set()
             self._to_router.put_nowait({"type": "conversation.item.truncate", "item_id": item, "content_index": 0,
                                         "audio_end_ms": ms})
 
@@ -107,7 +153,7 @@ class Call(Live):
         await self._microphone.take()
         await self._line.start(self._session)
         await self.tell(type="started")
-        return await first(self._read_router(), self._write_router())
+        return await first(self._read_router(), self._write_router(), self._keep_telling_words())
 
     async def _write_router(self) -> None:
         try:
@@ -119,17 +165,30 @@ class Call(Live):
             await asyncio.Event().wait()   # _read_router 知道原因，由它結束
 
     async def _read_router(self) -> None:
-        """一直收，不等網頁播完。連線結束時丟 AiError。"""
+        """連線結束時丟 AiError。"""
+        try:
+            await self._take_events()
+        except AiError as error:
+            raise AiError(error.code, BROKEN.get(error.code, error.message)) from None
+
+    async def _take_events(self) -> None:
+        """一直收，不等網頁播完。"""
         async for event in self._line.events():
             kind = event.get("type")
+            too_late = self._cut is not None and event.get("response_id") == self._cut   # 被打斷的回答
             if kind == "response.created":
                 response = event.get("response")
                 self._answer = response.get("id") if isinstance(response, dict) else None
-            elif kind == "response.output_audio.delta" and (self._cut is None or event.get("response_id") != self._cut):
-                await self._give_sound(event)
+            elif kind == "response.output_audio.delta":
+                if not too_late:
+                    await self._give_sound(event)
             elif kind == "input_audio_buffer.speech_started":
                 self._cut = self._answer
+                self._turns.interrupted(self._said)
+                self._new_words.set()
                 await self.tell(type="interrupted")
+            elif not too_late and self._turns.take(event):
+                self._new_words.set()
 
     async def _give_sound(self, event: dict) -> None:
         item, sound = str(event.get("item_id")), base64.b64decode(event.get("delta") or "")
@@ -138,6 +197,60 @@ class Call(Live):
             await self.tell(type="speaking", item=item)
         self._said[item] = self._said.get(item, 0) + len(sound)
         await self.tell_sound(sound)
+
+
+class Turns:
+    """雙方說的話，照對話的順序。使用者的文字可以比 AI 的回答晚到。"""
+
+    def __init__(self):
+        self._order = InOrder()
+        self._who: dict[str, str] = {}
+        self._text: defaultdict[str, str] = defaultdict(str)
+        self._done: set[str] = set()
+
+    def take(self, event: dict) -> bool:
+        """router 的一個事件。True：文字或順序可能變了。"""
+        kind, item, previous = str(event.get("type")), event.get("item_id"), event.get("previous_item_id")
+        if kind in ("conversation.item.added", "conversation.item.created", "conversation.item.done"):
+            placed = event.get("item")
+            item = placed.get("id") if isinstance(placed, dict) else None
+        elif kind.startswith(TRANSCRIPT):
+            who, end, text = "user", kind.removeprefix(TRANSCRIPT), event.get("transcript")
+        elif kind.startswith(AI_TRANSCRIPT):
+            who, end, text = "ai", kind.removeprefix(AI_TRANSCRIPT), event.get("transcript")
+        elif kind != "input_audio_buffer.committed":
+            return False
+        if not isinstance(item, str):
+            return False
+        self._order.place(item, previous)
+        if kind.startswith((TRANSCRIPT, AI_TRANSCRIPT)) and item not in self._done:
+            self._who[item] = who
+            if end == "delta":
+                self._text[item] += str(event.get("delta") or "")
+            elif end in ("completed", "done"):
+                self._text[item] = str(text or "")
+            if end in ("completed", "done", "failed"):   # failed：不會再有文字，所以留下已經有的
+                self._done.add(item)
+        return True
+
+    def interrupted(self, sounded) -> None:
+        """使用者插話了，所以 AI 還沒說完的停在這裡。sounded：有聲音的句子。沒有聲音的，沒有人聽到。"""
+        for item in [item for item, who in self._who.items() if who == "ai" and item not in self._done]:
+            self._done.add(item)
+            if item not in sounded:
+                self._text[item] = ""
+
+    def cut(self, item: str, part: float) -> None:
+        """這一句只播了 part（0 到 1）。AI 服務不說哪個字在什麼時候，所以照比例留下文字，可能差幾個字。"""
+        self._text[item] = self._text[item][:int(len(self._text[item]) * part)]
+
+    def end(self) -> None:
+        self._done.update(self._who)
+
+    def shown(self) -> list[dict]:
+        """還沒有字的不給。"""
+        return [{"who": self._who[item], "text": text, "done": item in self._done}
+                for item in self._order.items if (text := self._text[item].strip())]
 
 
 def read_instructions(instructions) -> str:
@@ -155,6 +268,14 @@ def read_greeting(greeting) -> bool:
     return greeting
 
 
+def read_words(words) -> bool:
+    if words is None:
+        return True
+    if not isinstance(words, bool):
+        raise AiError("bad_request", "words 只能是 true（顯示雙方的文字）或 false（只有聲音）。")
+    return words
+
+
 def read_voice(voice) -> str:
     if voice is None:
         return VOICES[0]
@@ -163,16 +284,18 @@ def read_voice(voice) -> str:
     return voice
 
 
-def session(instructions: str, voice: str) -> dict:
+def session(instructions: str, voice: str, words: bool) -> dict:
     """router 會自己寫上模型的名稱，所以這裡沒有。"""
     sound = {"type": "audio/pcm", "rate": RATE}
+    transcription = {"transcription": {"languages": list(LANGUAGES)}} if words else {}
     return {
         "type": "realtime",
         "instructions": RULES + instructions,
         "output_modalities": ["audio"],
         "audio": {
             # OpenAI 判斷使用者說完了沒有，也會在使用者插話時取消 AI 的回答。router 不收 idle_timeout_ms
-            "input": {"format": sound, "turn_detection": {
+            # 使用者的文字要另外付費，所以不顯示時不打開。AI 的文字一定會有
+            "input": {"format": sound, **transcription, "turn_detection": {
                 "type": "server_vad", "create_response": True, "interrupt_response": True}},
             "output": {"format": sound, "voice": voice},
         },
@@ -186,4 +309,19 @@ ENTRY = Entry(
     models="/realtime/models",
     only=FirstOf("openai"),   # router 只能用 OpenAI 的模型做即時通話
     begins=answers_to(lambda session: session.get("instructions") if isinstance(session, dict) else None),
+    # 來源是 vans_coding_router 的 src/domain/voice_conversation_end.py 和 errors.py。其他的都是 failed
+    router_codes={
+        "voice_conversation_time_limit": ("time_limit_reached", f"即時通話一次最多 15 分鐘，時間到了，所以即時通話結束了。{AGAIN}"),
+        "voice_conversation_idle": ("no_activity", f"連續 3 分鐘沒有人說話，所以即時通話結束了。{AGAIN}"),
+        "voice_conversation_class_ended": ("class_ended", "下課了，所以即時通話結束了。下次上課時可以再打。"),
+        "voice_conversation_replaced": (
+            "replaced", f"你在別的地方打了新的一通，所以這裡的即時通話結束了。{AGAIN}但是另一通會結束。"),
+        "voice_conversation_disabled": "not_open",
+        "voice_conversation_not_supported": "not_open",   # 開放的都不是 OpenAI 的模型
+        "voice_conversation_model_removed": "not_open",
+        "voice_conversation_key_invalid": "key_rejected",
+        "voice_conversation_too_slow": "failed",
+        "voice_conversation_check_failed": "failed",
+        "voice_conversation_user_required": "failed",
+    },
 )

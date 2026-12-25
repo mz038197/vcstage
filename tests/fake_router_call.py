@@ -1,7 +1,7 @@
 """What only 即時通話 has on the WebSocket of the fake router (fake_router_realtime.py): no intent in the address.
 
-The test is OpenAI and says what happens: begins_answer(), speaks(), words(), calls_tool(), ends_answer(), hears_user() and
-user_words(). An interruption is hears_user() while an answer is open. The router ends a call with ends(code): ENDS has the codes.
+The test is OpenAI and says what happens: begins_answer(), places(), speaks(), words(), calls_tool(), ends_answer(),
+hears_user(), user_is_ready() and user_words(). An interruption is hears_user() while an answer is open. The router ends a call with ends(code): ENDS has the codes.
 
 The events have the fields of https://developers.openai.com/api/reference/resources/realtime/server-events (2026-12-26). The codes
 and the first settings are from vans_coding_router: voice_conversation_end.py, voice_conversation.py and errors.py in src/domain.
@@ -41,12 +41,17 @@ class CallConnection(Connection):
         """Sound of the AI, PCM16. answer: another answer than the open one, for sound that comes late."""
         self._part("response.output_audio.delta", item, answer, delta=base64.b64encode(sound).decode())
 
-    def words(self, item, text):
-        """The next words that the AI says."""
-        self._part("response.output_audio_transcript.delta", item, delta=text)
+    def places(self, item, previous, role="assistant"):
+        """The place of an item in the conversation: after the item `previous`, or at the start (None)."""
+        self.says("conversation.item.added", previous_item_id=previous,
+                  item={"id": item, "type": "message", "status": "in_progress", "role": role, "content": []})
 
-    def all_words(self, item, text):
-        self._part("response.output_audio_transcript.done", item, transcript=text)
+    def words(self, item, text, answer=None):
+        """The next words that the AI says."""
+        self._part("response.output_audio_transcript.delta", item, answer, delta=text)
+
+    def all_words(self, item, text, answer=None):
+        self._part("response.output_audio_transcript.done", item, answer, transcript=text)
 
     def calls_tool(self, name, arguments, call_id="call_1", item="tool_1"):
         """The AI asks for a tool. The call is also in the end of the answer."""
@@ -71,6 +76,11 @@ class CallConnection(Connection):
         self.says("input_audio_buffer.speech_started", audio_start_ms=0, item_id=item)
         if self.answer:
             self.ends_answer("cancelled", "turn_detected")
+
+    def user_is_ready(self, item, previous):
+        """The user stopped speaking, so the item has its place now. Its words come later."""
+        self.says("input_audio_buffer.committed", item_id=item, previous_item_id=previous)
+        self.places(item, previous, "user")
 
     def user_words(self, item, text, final=True):
         """The words of the user, only when VCStage asked for them. They can come after the answer of the AI."""

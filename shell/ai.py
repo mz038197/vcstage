@@ -29,6 +29,7 @@ KEY_NAME = "VCR_API_KEY"   # .env 的那一格
 TIME_LIMIT = 60.0          # 秒，一次呼叫最多等這麼久
 CHECK_SECONDS = 0.1        # 等待時，多久看一次網頁還在不在、有沒有超過時間
 MICROPHONE = threading.Lock()   # 語音輸入、即時字幕和即時通話共用，所以不會同時用麥克風，各自也一次一個
+CALLING = threading.Event()     # 即時通話進行中。朗讀要看它，因為兩個 AI 的聲音不可以一起播
 
 # code: (HTTP 狀態, 給使用者看的說明)。只放幾種功能都會用到的。一種功能自己的 code 寫在它的檔案。
 ERRORS = {

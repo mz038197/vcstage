@@ -27,11 +27,17 @@ STOPPED = {"type": "ended", "code": "stopped", "message": "即時通話結束了
 
 class Caller(Page):
     entry = ENTRY
+    turns = ()   # the newest words of both sides: (who, text, done) for each turn
 
     def gets(self, timeout=5):
-        """The next message, or the next sound as bytes."""
-        got = self._socket.recv(timeout)
-        return got if isinstance(got, bytes) else json.loads(got)
+        """The next message, or the next sound as bytes. The words go to turns."""
+        while True:
+            got = self._socket.recv(timeout)
+            message = got if isinstance(got, bytes) else json.loads(got)
+            if isinstance(message, bytes) or message["type"] != "words":
+                return message
+            self.turns = [(turn["who"], turn["text"], turn["done"]) for turn in message["turns"]]
+            assert all(turn.keys() == {"who", "text", "done"} for turn in message["turns"])
 
     def asks(self, **settings):
         self.send(type="start", **{"instructions": SHOPKEEPER, **settings})
@@ -99,7 +105,7 @@ def test_openai_gets_the_sound_format_and_decides_when_the_user_is_ready(router,
     pcm = {"type": "audio/pcm", "rate": 24000}
     del session["instructions"]
     assert session == {"type": "realtime", "output_modalities": ["audio"], "audio": {
-        "input": {"format": pcm, "turn_detection": {
+        "input": {"format": pcm, "transcription": {"languages": ["zh-tw", "en"]}, "turn_detection": {
             "type": "server_vad", "create_response": True, "interrupt_response": True}},
         "output": {"format": pcm, "voice": "marin"}}}
     assert router.realtime.connection().query == {"model": "vcr-auto"}   # no intent
@@ -432,12 +438,14 @@ def test_no_sound_no_words_and_no_key_are_kept(router, call, tmp_path, monkeypat
     there.speaks("item_1", sound(0.5))
     one.hears("item_1", sound(0.5))
     there.words("item_1", "只給這個網頁聽")
+    there.user_words("user_1", "我的秘密")
     there.fails("upstream_error", ROUTER_TEXT)
     end = one.ends()[1]
+    assert one.turns == [("ai", "只給這個網頁聽", True), ("user", "我的秘密", True)]
     assert {path: path.read_bytes() for path in tmp_path.rglob("*") if path.is_file()} == before
     # websockets.server and .client have the lines of the fake router and of the page of this test. Those of VCStage are not there.
     said = str(end).join([*capfd.readouterr(), *(record.getMessage() for record in caplog.records
                                                  if record.name not in ("websockets.server", "websockets.client"))])
     piece = base64.b64encode(sound(0.1)).decode()[:60]
-    assert not any(secret in said for secret in (KEY, LINKED_KEY, ROUTER_TEXT, "只給這個網頁聽", SHOPKEEPER, piece))
+    assert not any(secret in said for secret in (KEY, LINKED_KEY, ROUTER_TEXT, "只給這個網頁聽", "我的秘密", SHOPKEEPER, piece))
     assert not any(KEY in record.getMessage() for record in caplog.records if record.name == "websockets.client")
