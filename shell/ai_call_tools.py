@@ -6,6 +6,7 @@ read_tools() 在連線以前檢查網頁的清單。它只讀檔案，不執行�
 網頁的功能由網頁執行，它的程式不送到這裡。PageRuns 請網頁執行，再等結果。
 ToolCalls 執行 AI 的呼叫，不管是哪一種工具：一次一個、照順序、同一個 call_id 只執行一次。
 同一個工具、同樣的值還沒做完時又被叫一次，就不再做，AI 馬上知道正在做。
+網頁的功能超過時間以後，做完以前也不再做同樣的呼叫。使用者插話時，那次回答裡的呼叫不做。
 一種工具只要做出 CallTool，它的 use() 回答和 my_tools.use_my_tool 一樣的物件。
 
 給 AI 的文字都在 text_for_ai()，沒有檔名、行號和程式的原文。完整的原因只給網頁。兩種都不寫進記錄。
@@ -35,10 +36,13 @@ NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")   # AI 服務收的工具名字
 FAILED = "沒有做成。它可能已經做了一部分，不要自己再試。請告訴使用者沒有做成。"
 CANNOT_USE = "這個工具現在不能用，所以沒有執行。請告訴使用者沒有做成。"
 DOING = "同樣的內容正在做，還沒做完，所以沒有再做一次。不要再呼叫，做完以後你會收到結果。"
+INTERRUPTED = "使用者插話了，所以沒有執行。請照使用者剛才說的，決定要不要再呼叫。"
+STILL_RUNS = "上一次同樣的內容可能還在做，所以沒有再做一次。不要再呼叫。請告訴使用者，現在還不知道有沒有做成。"
 UNREADABLE = "要填的值讀不懂，所以沒有執行。請用 JSON 物件重新填值。"
 # 執行以前的檢查給的說明，AI 要照它問使用者或改值。這些說明沒有檔名和行號，所以原樣給 AI
 FOR_THE_AI = ("missing_values", "unknown_values", "wrong_type")
-OTHERS = {"tool_not_found": CANNOT_USE, "tool_broken": CANNOT_USE, "invalid_request": UNREADABLE}   # 其他的都是 FAILED
+OTHERS = {"tool_not_found": CANNOT_USE, "tool_broken": CANNOT_USE, "invalid_request": UNREADABLE,
+          "still_runs": STILL_RUNS}   # 其他的都是 FAILED
 
 JSON_TYPES = {"text": "string", "integer": "integer", "decimal": "number", "yes_no": "boolean"}
 
@@ -202,9 +206,15 @@ class PageRuns:
         self._tell = tell
         self._count = 0
         self._waiting: dict[str, asyncio.Future[dict]] = {}   # 還沒有結果的
+        self._late: dict[str, tuple[str, dict]] = {}   # 不再等，但是網頁還沒說做完的：名字和值
 
     async def run(self, function: my_tools.PageFunction, values: dict) -> dict:
-        """回答和 my_tools.use_my_tool 一樣。時間到了只是不再等，網頁裡的函式停不下來。"""
+        """回答和 my_tools.use_my_tool 一樣。時間到了只是不再等，網頁裡的函式停不下來。
+        所以它做完以前，同樣的呼叫不再做，不然同一份資料會登記兩次。"""
+        which = f"網頁的功能「{function.names}」"
+        if (function.tool_name, values) in self._late.values():
+            return my_tools.refuse("still_runs", f"{which}上一次超過 {PAGE_SECONDS} 秒還沒做完，可能還在執行，"
+                                                 "所以沒有再做一次。", function)
         self._count += 1
         run_id = f"run_{self._count}"
         result = self._waiting[run_id] = asyncio.get_running_loop().create_future()
@@ -213,8 +223,8 @@ class PageRuns:
             await asyncio.wait([result], timeout=PAGE_SECONDS)
         finally:
             del self._waiting[run_id]
-        which = f"網頁的功能「{function.names}」"
         if not result.done():
+            self._late[run_id] = function.tool_name, values
             return my_tools.refuse("timed_out", f"{which}超過 {PAGE_SECONDS} 秒還沒做完，所以不再等它。"
                                                 "它可能還在執行，也可能已經做了一部分。", function)
         given = result.result()
@@ -226,9 +236,12 @@ class PageRuns:
         return my_tools.refuse("tool_failed", f"{which}執行時出錯：{clean(reason)}\n它可能已經做了一部分。", function)
 
     def take(self, message: dict) -> None:
-        """網頁送來的一個結果。沒有要求過的、第二次的和太晚的都不算。"""
+        """網頁送來的一個結果。沒有要求過的、第二次的和太晚的都不算。太晚的只表示做完了。"""
         run_id = message.get("id")
-        result = self._waiting.get(run_id) if isinstance(run_id, str) else None
+        if not isinstance(run_id, str):
+            return
+        self._late.pop(run_id, None)
+        result = self._waiting.get(run_id)
         if result is not None and not result.done():
             result.set_result(message)
 
@@ -259,7 +272,7 @@ class ToolCalls:
         self._send, self._tell = send, tell
         self._answers: asyncio.Queue[list[Call]] = asyncio.Queue()   # 每一次回答裡要做的呼叫
         self._unfinished: list[Call] = []   # 在做或在等，AI 還沒有結果
-        self._seen: set[str] = set()     # 執行過，或在等的 call_id
+        self._seen: set[str] = set()     # 處理過，或在等的 call_id
         self._next = NextAnswer(send)
         self._ended = False
 
@@ -268,15 +281,15 @@ class ToolCalls:
         self._ended = True
 
     def take(self, event: dict) -> None:
-        """中途就來的呼叫不算，因為這次回答還可能被取消。"""
+        """中途就來的呼叫不算，因為這次回答還可能被取消。使用者插話時，已經完整的回答也不做，但是要告訴 AI。"""
         response = event.get("response")
         if (event.get("type") == "response.done" and isinstance(response, dict)
-                and response.get("status") == "completed" and not self._next.interrupted):
-            self._accept(response.get("output") or [])
+                and response.get("status") == "completed"):
+            self._accept(response.get("output") or [], self._next.interrupted)
         self._next.take(event)
 
-    def _accept(self, output: list) -> None:
-        calls, repeated = [], None
+    def _accept(self, output: list, interrupted: bool) -> None:
+        calls, last_not_run = [], None
         for item in output:
             if not isinstance(item, dict) or item.get("type") != "function_call":
                 continue
@@ -285,16 +298,17 @@ class ToolCalls:
                 continue
             self._seen.add(call_id)
             call = Call(call_id, str(item.get("name")), read_values(item.get("arguments")))
-            if call.name in self._tools and any(map(call.repeats, self._unfinished)):
-                self._give(call, DOING)
-                repeated = call_id
+            repeated = call.name in self._tools and any(map(call.repeats, self._unfinished))
+            if interrupted or repeated:
+                self._give(call, DOING if repeated else INTERRUPTED)
+                last_not_run = call_id
             else:
                 self._unfinished.append(call)
                 calls.append(call)
         if calls:
             self._answers.put_nowait(calls)
-        elif repeated:   # 不等正在做的工具，AI 現在就可以說
-            self._next.want(repeated)
+        elif last_not_run:   # 不等正在做的工具，AI 現在就可以說
+            self._next.want(last_not_run)
 
     def _give(self, call: Call, output: str) -> None:
         self._send({"type": "conversation.item.create", "item": {
