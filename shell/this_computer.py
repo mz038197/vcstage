@@ -40,6 +40,8 @@ def from_this_computer(scope) -> bool:
 
 
 def is_open(scope) -> bool:
+    if scope["type"] != "http":   # a WebSocket: a browser sends it from each web site, and the open list has none
+        return False
     path = scope["path"]
     return (scope.get("method"), path) in OPEN_ENTRIES or any(
         path == folder or path.startswith(folder + "/") for folder in OPEN_FOLDERS)

@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, TypeVar
 
 import requests
 
@@ -18,6 +18,7 @@ from . import agent_source, ai, router_link
 from .ai import AiError, ModelNotAllowed
 from .router_models import AUTO, open_models
 
+T = TypeVar("T")
 KEEP_SECONDS = 60   # 老師改了模型的順序時，最多晚這麼久才照新的順序
 PICKED: dict[str, tuple[str, str, float]] = {}   # 「學生自選」時，路徑: (金鑰, 模型, 什麼時候問的)。只在記憶體
 
@@ -36,10 +37,11 @@ class Access:
 
     def ask(self, send: Callable[..., requests.Response], path: str, only: OnlyModel | None, content: dict) -> requests.Response:
         """用對的金鑰和模型，把 content 送到 path。send 是 ai.send，每次呼叫最多讓一個模型開始工作。"""
-        return self._with_key(lambda key: with_model(send, key, path, only, content))
+        return self.with_key(lambda key: with_model(send, key, path, only, content))
 
-    def _with_key(self, work: Callable[[str], requests.Response]) -> requests.Response:
-        """router 說連結的金鑰不能用時（401），它還沒做任何事，所以可以再用 .env 的做一次。"""
+    def with_key(self, work: Callable[[str], T]) -> T:
+        """用對的金鑰做 work(金鑰)。即時字幕直接用這個，因為它不是一次 HTTP 呼叫。
+        router 說連結的金鑰不能用時（401），它還沒做任何事，所以可以再用 .env 的做一次。"""
         if agent_source.load(self.root).id != agent_source.PEAS:
             return work(ai.read_key(self.env_file))
         linked = router_link.linked_key(self.root)

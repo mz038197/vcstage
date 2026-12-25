@@ -1,5 +1,5 @@
 """The classroom router on a real local socket, for 朗讀, 語音輸入 and 決策 (docs/adr/0012). For 連結 it has the entries of
-fake_router_oauth.py.
+fake_router_oauth.py, and for 即時字幕 the WebSocket of fake_router_realtime.py.
 
 It only keeps what VCStage sends and gives the answer that the test chose. The bodies of refusal() have the form of
 vans_coding_router: make_openai_error_body in src/presentation/fastapi/openai_errors.py.
@@ -11,12 +11,15 @@ only vcr-auto for 自動, and an empty list for 學生自選.
 
 import json
 import re
+import socket
 import threading
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fake_router_oauth import OAuth
+from fake_router_realtime import PATH as REALTIME
+from fake_router_realtime import Realtime
 
 from shell import ai, ai_access, server
 
@@ -54,6 +57,7 @@ class FakeRouter:
         self.may_answer.set()
         self.closed = threading.Event()       # set when VCStage closed the connection of a held request
         self.chat = None                      # the model of a PEAS agent: see stream(). None: answers() counts for it too
+        self.realtime = Realtime(ROUTER_TEXT)   # 即時字幕
         self.answers()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
@@ -175,11 +179,19 @@ class FakeRouter:
 
     def stop(self):
         self.may_answer.set()
+        self.realtime.stop()
         self._server.shutdown()
         self._server.server_close()
 
     def _handler(router):
         class Handler(BaseHTTPRequestHandler):
+            def handle(self):
+                start = self.connection.recv(len(REALTIME) + 5, socket.MSG_PEEK)
+                if start in (f"GET {REALTIME}?".encode(), f"GET {REALTIME} ".encode()):
+                    router.realtime.serve(self.connection, router.dead_keys)
+                else:
+                    super().handle()
+
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 headers = {name.lower(): value for name, value in self.headers.items()}

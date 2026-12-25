@@ -88,14 +88,15 @@
 
 const ai = (() => {
   const fail = (message, code) => Object.assign(new Error(message), { code });
+  const NO_SHELL = "連不到本機程式，請確認終端機裡的程式還在執行。";   // VCStage does not run, or it stopped during the call
 
   // 送到殼層。成功時回傳 Response，失敗時丟出有 code 的 Error。
   async function send(path, type, body, signal) {
     let response;
     try {
       response = await fetch(path, { method: "POST", headers: { "Content-Type": type }, body, signal });
-    } catch {   // VCStage does not run, or it stopped during the call
-      throw fail("連不到本機程式，請確認終端機裡的程式還在執行。", "network");
+    } catch {
+      throw fail(NO_SHELL, "network");
     }
     if (!response.ok) {   // the shell's Chinese text is in error
       const result = await response.json().catch(() => ({}));
@@ -256,6 +257,148 @@ const ai = (() => {
     }
   }
 
+  // 即時字幕. The rules are in shell/ai_captions.py: it also has the form of the messages.
+  const SOUND_RATE = 24000;      // points in a second. The browser changes the sound of the microphone to this
+  const SOUND_PART = 2400;       // points: 0.1 s in each message to the shell
+  const SOUND_END_TIME = 500;    // ms. How long a stop waits for the last sound of the microphone
+  const captioning = new Set();  // each 即時字幕 from ai.captions() until its end: { stop() }
+
+  // This runs in the sound thread of the browser. It makes PCM16, and after a message it gives its rest and then null.
+  const SOUND_SENDER = `registerProcessor("vcstage-captions", class extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.part = new Int16Array(${SOUND_PART});
+      this.length = 0;
+      this.port.onmessage = () => { this.ended = true; this.send(); this.port.postMessage(null); };
+    }
+    send() {
+      if (this.length) this.port.postMessage(this.part.slice(0, this.length).buffer);
+      this.length = 0;
+    }
+    process([[points = []]]) {
+      if (this.ended) return false;
+      for (const point of points) {
+        this.part[this.length++] = Math.round(Math.max(-1, Math.min(1, point)) * 32767);
+        if (this.length === this.part.length) this.send();
+      }
+      return true;
+    }
+  });`;
+
+  // The sound of the microphone in parts. Nothing goes out before start().
+  async function openSound(context, microphone, send) {
+    const address = URL.createObjectURL(new Blob([SOUND_SENDER], { type: "text/javascript" }));
+    try {
+      await context.audioWorklet.addModule(address);
+    } finally {
+      URL.revokeObjectURL(address);
+    }
+    const sender = new AudioWorkletNode(context, "vcstage-captions", { channelCount: 1, channelCountMode: "explicit" });
+    let ended;
+    const allSent = new Promise((resolve) => { ended = resolve; });
+    sender.port.onmessage = ({ data }) => data ? send(data) : ended();
+    return {
+      start() {
+        context.createMediaStreamSource(microphone).connect(sender);
+        sender.connect(context.destination);   // it is silent, but without it a browser can leave the sender out
+      },
+      end() {
+        sender.port.postMessage("end");
+        setTimeout(ended, SOUND_END_TIME);
+        return allSent;
+      },
+    };
+  }
+
+  async function captions({ onText } = {}) {
+    let microphone, context, sound, socket, end;
+    let started = false, stopping = false, over = false;
+    let words = { text: "", draft: "" };
+    const finished = new Promise((resolve) => { end = resolve; });
+    const closeSound = () => {
+      microphone?.getTracks().forEach((track) => track.stop());
+      if (context && context.state !== "closed") context.close().catch(() => {});
+    };
+    const finish = (code, message) => {
+      if (over) return;
+      over = true;
+      captioning.delete(current);
+      closeSound();
+      socket?.close();   // the shell then closes its connection to the router at once
+      end({ code, message });
+    };
+    const stop = () => {
+      if (!stopping && !over) {
+        stopping = true;
+        if (started) {
+          sound.end().then(() => {
+            closeSound();
+            if (!over) socket.send(JSON.stringify({ type: "stop" }));   // the shell gives the last words, and then the end
+          });
+        } else {
+          finish("stopped", "即時字幕停止了。");
+        }
+      }
+      return finished;
+    };
+    const current = { stop };
+    captioning.add(current);
+
+    const show = (text, draft) => {
+      words = { text, draft };
+      onText?.({ text, draft });
+    };
+    const connect = () => new Promise((resolve, reject) => {
+      socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ai/captions`);
+      const lose = (code, message) => {
+        if (started) finish(code, message);
+        else reject(fail(message, code));
+      };
+      socket.onopen = () => socket.send(JSON.stringify({ type: "start" }));
+      socket.onmessage = ({ data }) => {
+        if (over) return;
+        const message = JSON.parse(data);
+        if (message.type === "started") {
+          started = true;
+          resolve();
+        } else if (message.type === "words") {
+          show(message.text, message.draft);
+        } else if (message.type === "ended") {
+          lose(message.code, message.message);
+        }
+      };
+      socket.onclose = () => {   // without "ended": VCStage stopped
+        if (over) return;
+        try {
+          if (words.draft) show(words.text + words.draft, "");   // it does not change any more
+        } finally {
+          lose("network", NO_SHELL);
+        }
+      };
+    });
+    const open = async () => {
+      microphone = await openMicrophone();
+      if (over) return closeSound();   // stopped while the browser asked the user
+      context = new AudioContext({ sampleRate: SOUND_RATE });
+      sound = await openSound(context, microphone, (part) => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(part);
+      });
+      if (over) return;
+      await connect();
+      if (!stopping) sound.start();
+    };
+    try {
+      await Promise.race([open(), finished]);   // a stop does not wait, and it is not a failure
+      return { finished, stop };
+    } catch (e) {
+      finish("failed", "");   // nobody gets this one: the page gets the error
+      throw typeof e.code === "string" ? e   // the code of a browser error is a number
+        : fail("這個瀏覽器不能用即時字幕，請改用 Chrome。", "captions_failed");
+    }
+  }
+
+  const stopCaptions = () => captioning.forEach(({ stop }) => stop());
+
   return {
     yesNo,
     choose,
@@ -263,5 +406,7 @@ const ai = (() => {
     speak,
     stopSpeaking,
     listen,
+    captions,
+    stopCaptions,
   };
 })();
