@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from fake_router import router, write_key  # noqa: F401 (router is a fixture)
-from test_ai_captions import page  # noqa: F401 (a fixture)
+from test_ai_captions import page, vcstage  # noqa: F401 (fixtures)
 from window_project import folder  # noqa: F401 (a fixture)
 
 from shell import server

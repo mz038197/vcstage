@@ -83,6 +83,7 @@ VC-368 只使用 `shell/this_computer.py`，不改它。
 | 網頁提問（VC-368） | `POST /api/agent/ask` |
 | 朗讀、語音輸入和決策（ADR 0012） | `POST /api/ai/speak`、`POST /api/ai/listen`、`POST /api/ai/decide` |
 | 即時字幕（ADR 0015） | `WebSocket /api/ai/captions` |
+| 即時通話（ADR 0016） | `WebSocket /api/ai/call` |
 | 專案的 agent（VC-369） | `GET /api/project-agents`、`GET /api/project-agents/check`、`POST /api/project-agents/unnamed`、`POST /api/project-agents/needed/close` |
 | 聊天對象（VC-369） | `GET /api/chat/partner`、`POST /api/chat/partner`、`GET /api/chat/partner/tools` |
 | 「我的工具」畫面的網址（ADR 0009） | `GET /api/my-tools/page` |

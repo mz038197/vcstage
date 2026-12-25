@@ -1,6 +1,6 @@
 """The classroom router on a real local socket, for 朗讀, 語音輸入 and 決策 (docs/adr/0012). For 連結 it has the entries of
-fake_router_oauth.py, and for 即時字幕 the WebSocket of fake_router_realtime.py and
-fake_router_captions.py.
+fake_router_oauth.py, and for 即時字幕 and 即時通話 the WebSocket of fake_router_realtime.py with
+fake_router_captions.py and fake_router_call.py.
 
 It only keeps what VCStage sends and gives the answer that the test chose. The bodies of refusal() have the form of
 vans_coding_router: make_openai_error_body in src/presentation/fastapi/openai_errors.py.
@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from fake_router_call import INTENT as CALL
+from fake_router_call import CallConnection
 from fake_router_captions import INTENT as CAPTIONS
 from fake_router_captions import CaptionsConnection
 from fake_router_oauth import OAuth
@@ -31,7 +33,8 @@ ROUTER_TEXT = "router-own-words"   # the message of each refusal: no page may ge
 GOOGLE_SPEECH = "openrouter@google/gemini-3.8-flash-tts"   # the model of 朗讀 (docs/adr/0012)
 CLOSED = {"/v1/audio/speech": "tts_disabled", "/v1/audio/transcriptions": "speech_transcription_disabled",
           "/v1/decisions": "decision_disabled",
-          "/v1/realtime/transcription": "realtime_transcription_disabled"}   # path: the code when its shelf is empty
+          "/v1/realtime/transcription": "realtime_transcription_disabled",
+          "/v1/realtime": "voice_conversation_disabled"}   # path: the code when its shelf is empty
 
 
 @dataclass(frozen=True)
@@ -57,13 +60,14 @@ class FakeRouter:
                         "/v1/audio/transcriptions": ["openai@fake-listen-1", "openai@fake-listen-2"],
                         "/v1/decisions": ["openrouter@fake/decide-1", "openrouter@fake/decide-2"],
                         "/v1/realtime/transcription": ["openai@fake-captions-1", "openai@fake-captions-2"],   # 即時字幕
+                        "/v1/realtime": ["openai@fake-call-1", "openai@fake-call-2"],   # 即時通話
                         "/v1": ["openai@fake-chat-1", "openrouter@fake/chat-2"]}   # the list of /v1/models: for a PEAS agent
         self.arrived = threading.Event()      # set when a request arrived
         self.may_answer = threading.Event()   # clear it to hold the answer
         self.may_answer.set()
         self.closed = threading.Event()       # set when VCStage closed the connection of a held request
         self.chat = None                      # the model of a PEAS agent: see stream(). None: answers() counts for it too
-        self.realtime = Realtime(ROUTER_TEXT, {CAPTIONS: CaptionsConnection})
+        self.realtime = Realtime(ROUTER_TEXT, {CAPTIONS: CaptionsConnection, CALL: CallConnection})
         self.answers()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
@@ -107,6 +111,8 @@ class FakeRouter:
         """The code when the router refuses a connection with this intent."""
         if intent == CAPTIONS:
             return self.refusal_of_captions(key, model)
+        if intent == CALL:
+            return self.refusal_on_shelf("/v1/realtime", "voice_conversation_not_supported", key, model)
         return "invalid_intent"   # no function of VCStage asks for this
 
     def refusal_of_captions(self, key, model):
