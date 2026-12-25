@@ -34,6 +34,9 @@ class Audio {
   pause() { this.playing = false; if (!this.started) this.interrupt(); }
 }
 
+// Between two listeners of one click, a browser runs only the code after an await, and no timer.
+async function goOn() { for (let i = 0; i < 50; i++) await null; }
+
 class Button {
   constructor(id, textContent, label = null) { Object.assign(this, { id, textContent, label, disabled: false }); }
   closest() { return this; }
@@ -42,9 +45,9 @@ class Button {
     if (this.disabled) return;
     const event = page.window.event = { target: this };
     clickListeners.forEach((listener) => listener(event));
-    await new Promise(setImmediate);
+    await goOn();
     this.onclick?.();
-    await new Promise(setImmediate);
+    await goOn();
     page.window.event = undefined;
   }
 }
@@ -187,6 +190,23 @@ const tests = {
     calls[0].answer();
     await speaking;
     assert.equal(sounds[0].playing, true);
+  },
+
+  async a_stop_button_that_also_starts_a_new_one() {   // the new one waits until VCStage saw that the old one left
+    const again = new Button("again", "停止／重念");
+    const all = [ai.speak("歡迎")];
+    again.onclick = () => { all.push(ai.speak("歡迎")); };
+    for (const count of [1, 2]) {   // the second click stops what the first click started
+      await until(() => calls.length === count);
+      const clicked = Date.now();
+      await again.click();
+      await until(() => calls.length === count + 1);
+      assert.equal(calls[count - 1].signal.aborted, true);
+      assert.ok(Date.now() - clicked >= 250);
+    }
+    calls[2].answer();
+    await Promise.all(all);
+    assert.deepEqual(sounds.map(({ playing }) => playing), [true]);
   },
 
   async stop_the_second_part_also() {   // a page that reads parts, and goes on after a stop

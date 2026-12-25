@@ -201,6 +201,7 @@ const ai = (() => {
   const LEAVE_TIME = 300;            // ms. The shell looks each 0.1 s if the page left. Until then, the next one is "busy"
   const speaking = new Set();        // each 朗讀 that prepares its sound or plays: { preparing, startedBy, stop() }
   let shellIsFree = Promise.resolve();
+  let clickIsOver = Promise.resolve();   // after a click that can stop a 朗讀: see STOP_LABEL
   let stopEvent = null;              // the event of the newest stop. A page can start the next part in the same event
 
   async function speak(text, { voice, tone } = {}) {
@@ -221,6 +222,7 @@ const ai = (() => {
     speaking.add(current);
     finished.then(() => speaking.delete(current));
     try {
+      await clickIsOver;   // the same click can still stop the one before
       await shellIsFree;
       const response = await sendJson("/api/ai/speak", { text: String(text ?? ""), voice, tone }, stopped.signal);
       const blob = await response.blob().catch(() => {
@@ -257,19 +259,30 @@ const ai = (() => {
   // not change these pages. So a click on their stop button stops here: the id of the old example, or a label such as
   // 「停止」 or 「停止朗讀」. The label 「停止計時」 is for something else. The button that started the 朗讀 does not count:
   // its onclick can start a new one. It does count when the same click stopped a 朗讀 first.
+  // 「停止」 can also be the button of a 即時字幕, so this waits until the page's own onclick ran. A click that stopped the
+  // captions, also when none ran, stops no 朗讀.
   const STOP_LABEL = /停止(朗讀|播放|聲音|語音(?!輸入)|念|唸|介紹|(?!\p{L}))/u;
   document.addEventListener("click", (event) => {
     const button = buttonOf(event);
-    if (!button || listening || captioning.size) return;   // 「停止」 can also be the button of a 語音輸入 or a 即時字幕
-    if (button.id === "stopButton" || STOP_LABEL.test(`${button.textContent} ${button.getAttribute("aria-label") ?? ""}`)) {
-      speaking.forEach(({ preparing, startedBy, stop }) => {
-        if (preparing && startedBy !== button) stop();
+    if (!button || listening) return;   // 「停止」 can also be the button of a 語音輸入
+    if (button.id !== "stopButton" && !STOP_LABEL.test(`${button.textContent} ${button.getAttribute("aria-label") ?? ""}`)) return;
+    const prepared = [...speaking].filter(({ preparing, startedBy }) => preparing && startedBy !== button);
+    if (!prepared.length) return;
+    const before = captionStops;
+    clickIsOver = new Promise((resolve) => {
+      setTimeout(() => {   // a timer runs after each onclick of this click
+        if (captionStops === before) {
+          prepared.forEach(({ stop }) => stop());
+          speaking.forEach((one) => { if (one.startedBy === button) one.startedBy = null; });   // started by this click
+        }
+        resolve();
       });
-    }
+    });
   }, true);   // before the page's own onclick, which can start a new one
 
   const RECORDING_LIMIT = 60000;   // ms
   let listening = false;           // from ai.listen() until its text or its error
+  let captionStops = 0;            // how many times the page asked to stop a 即時字幕, also when none ran
   const captioning = new Set();    // each 即時字幕 from ai.captions() until its end: { stop() }. At most one
 
   // 語音輸入 and 即時字幕 do not use the microphone together. In this page, listening and captioning say who has it. The
@@ -434,6 +447,7 @@ const ai = (() => {
       end({ code, message });
     };
     const stop = () => {
+      captionStops++;
       if (!stopping && !over) {
         stopping = true;
         if (started) {
@@ -516,7 +530,10 @@ const ai = (() => {
     }
   }
 
-  const stopCaptions = () => captioning.forEach(({ stop }) => stop());
+  const stopCaptions = () => {
+    captionStops++;
+    captioning.forEach(({ stop }) => stop());
+  };
 
   return {
     yesNo,

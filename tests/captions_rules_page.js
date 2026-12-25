@@ -44,9 +44,12 @@ function useLocks() {
   return locks;
 }
 
-function click(id, textContent) {
+/** A click, and the time that ai.js needs after it. */
+async function click(id, textContent, onclick) {
   const button = { id, textContent, closest: () => button, getAttribute: () => null };
   clickListeners.forEach((listener) => listener({ target: button }));
+  onclick?.();
+  await settle();
 }
 
 async function end(socket, captions, message = STOPPED) {
@@ -171,8 +174,7 @@ const tests = {
     const { captions, socket } = await start();
     const speaking = ai.speak("歡迎");
     await until(() => calls.length === 1);
-    click("stopButton", "停止");
-    captions.stop();
+    await click("stopButton", "停止", () => captions.stop());
     await end(socket, captions);
     assert.equal(calls[0].signal.aborted, false);
     calls[0].answer();
@@ -183,10 +185,37 @@ const tests = {
     // without captions, the rule for old pages is still there
     const second = ai.speak("歡迎");
     await until(() => calls.length === 2);
-    click("stopButton", "停止");
+    await click("stopButton", "停止");
     assert.equal(calls[1].signal.aborted, true);
     calls[1].answer();
     await second;
+  },
+
+  async the_stop_button_of_captions_does_not_stop_a_speech_when_no_captions_run() {
+    const speaking = ai.speak("歡迎");
+    await until(() => calls.length === 1);
+    await click("captionStop", "停止", () => ai.stopCaptions());   // before the first captions
+    const { captions, socket } = await start();
+    await end(socket, captions, { code: "no_words", message: "停止了。" });
+    await click("captionStop", "停止", () => ai.stopCaptions());
+    await click("captionStop", "停止", () => captions.stop());
+    assert.equal(calls[0].signal.aborted, false);
+    calls[0].answer();
+    await speaking;
+    assert.equal(sounds[0].playing, true);
+  },
+
+  async the_old_stop_button_of_a_speech_works_while_captions_run() {
+    const { captions } = await start();
+    const speaking = ai.speak("歡迎");
+    await until(() => calls.length === 1);
+    let sound = null;
+    await click("stopButton", "停止", () => sound?.stop());   // an old page: it has no sound yet
+    assert.equal(calls[0].signal.aborted, true);
+    calls[0].answer();
+    sound = await speaking;
+    assert.equal(sounds.length, 0);
+    assert.ok(await Promise.race([captions.finished.then(() => false), settle().then(() => true)]));
   },
 
   async each_problem_with_the_microphone_has_a_text() {
