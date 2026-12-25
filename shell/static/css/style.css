@@ -231,7 +231,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--bg);border:1px soli
 .dot{display:inline-block;width:8px;height:8px;border-radius:99px;background:var(--ink3);flex-shrink:0}
 .dot.ok{background:var(--good)}
 .dot.relogin{background:var(--bad)}
-.dot.setup,.dot.no_agent{background:var(--warn)}
+.dot.setup,.dot.no_agent,.dot.unlinked{background:var(--warn)}
 .dot.offline{background:var(--bad)}
 .dot.checking{background:var(--ink3)}
 .dot.unreachable{background:var(--bad)}

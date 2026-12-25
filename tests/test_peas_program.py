@@ -1,0 +1,58 @@
+"""shell/peas/program.py: what it gives to peas-agent-core, and what it makes of the end of an answer (docs/adr/0014).
+VCStage starts the real file, through its HTTP entries. Small modules take the place of the packages (peas_stubs/run_program.py)."""
+
+from pathlib import Path
+
+import pytest
+from fake_router import KEY, router  # noqa: F401 (a fixture)
+from fake_router_oauth import LINKED_KEY
+from peas_project import peas  # noqa: F401 (a fixture)
+from test_agent_source import CAPTAIN, words
+
+from shell import peas_client
+
+
+@pytest.fixture
+def program(peas, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(peas_client, "PROGRAM", Path(__file__).resolve().parent / "peas_stubs" / "run_program.py")
+    monkeypatch.setenv("PEAS_AGENT_PROJECT_ROOT", str(tmp_path / "another project"))
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    return peas
+
+
+def test_the_agent_gets_all_from_vcstage(program, router):
+    assert program.say("你好") == [{"activity": "thinking"}, {"delta": "答案"}, {"done": True}]
+    [made] = program._notes("made.jsonl")
+    assert made["project_root"] == str(program.root)   # without it, peas-agent-core asks the environment
+    assert made["config"]["llm"] == {"api_key": LINKED_KEY, "base_url": router.url, "model": "vcr-auto"}
+    assert CAPTAIN.personality in made["host_context"]
+    assert made["long_term_memory"] is False and made["config"]["dream"] == {"enabled": False}
+    assert (made["builtin_tools"], made["max_tool_rounds"]) == ([], 10)
+    vcstage = program.root / ".vcstage"
+    assert vcstage in Path(made["session_file"]).parents and KEY not in str(made)
+
+
+def test_a_stop_gets_to_the_agent(program):
+    talk = program.begins("stop")
+    program.got_made()
+    talk.stop()
+    talk.end()
+    assert program.say("你好")[-1] == {"done": True}   # it waits until the stopped one ended
+    assert program.history("stop") == [("user", "stop"), ("user", "你好"), ("agent", "答案")]
+
+
+def test_an_answer_after_the_tenth_round_is_complete(program):
+    """After round 10 the model may answer one more time. Only when it asks for a tool again, the agent stopped too early."""
+    assert words(program.say("10")) == "答案"
+    assert words(program.say("11")).startswith("答案\n\n（我已經用了 10 輪工具")
+
+
+@pytest.mark.parametrize("message, said, kind", [
+    ("401", "第 3 步", "auth"), ("code", "告訴老師", "agent"), ("connect", "連不到 router", "network"),
+    ("cut", "連不到 router", "network"), ("wait", "等太久", "agent"), ("read", "等太久", "agent"), ("budget", "太長", "agent"),
+    ("other", "沒有回答完", "agent"), ("file", "不會記得", "agent"),
+])
+def test_each_error_of_the_packages_gets_its_text(program, message, said, kind):
+    error = program.error(message)
+    assert said in error["error"] and error["code"] == kind
+    assert "nobody may see" not in str(error)

@@ -26,7 +26,8 @@ from .peas_process import CLOSED, ENDED, GONE, HANGS, NOT_STARTED, OTHER_VERSION
 PROGRAM = Path(__file__).resolve().parent / "peas" / "program.py"   # a test puts another program here
 MAX_TOOL_ROUNDS = 10   # for one reply (docs/adr/0014). An estimate, and the only place with the number
 WAIT_SECONDS = 0.1     # between two looks at the stopped reply before this one
-TRACES = ("LANGSMITH_", "LANGCHAIN_")   # settings of a developer. With them, the packages can send each chat to another service
+# Settings of a developer that the packages of PEAS read by themselves. The first two can send each chat to another service
+NOT_FOR_PEAS = ("LANGSMITH_", "LANGCHAIN_", "DDGS_PROXY")
 
 LIMIT_NOTE = f"（我已經用了 {MAX_TOOL_ROUNDS} 輪工具，所以先停在這裡。要我接著做的話，請說「繼續」。）"
 AGAIN = "再送一次訊息，就會重新啟動它。"
@@ -155,7 +156,7 @@ class RealPeas:
                 raise MitacError(WHY_GONE[CLOSED])
             if old and old.works and old.command == command:
                 return old
-            env = {name: value for name, value in my_tools.environment(root).items() if not name.upper().startswith(TRACES)}
+            env = {name: value for name, value in my_tools.environment(root).items() if not name.upper().startswith(NOT_FOR_PEAS)}
             try:
                 self._program = PeasProcess(command, root, env)
             except OSError as error:
@@ -212,8 +213,11 @@ class Run:
             if self._stopped:   # 停止 came between these lines, when the program did not know the reply yet
                 program.stop_reply(self._id)
         finally:
-            if self._program is None:
+            if self._program is None:   # nothing was sent: the next message waits for the reply before this one
                 self.ended.set()
+                with self._client._lock:
+                    if self._chat.last is self:
+                        self._chat.last = before
         while (item := self._items.get()) is not None:
             if isinstance(item, MitacError):
                 raise item

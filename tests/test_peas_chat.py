@@ -3,8 +3,10 @@ Only the HTTP entries of VCStage are used. fake_peas.py takes the place of the p
 """
 
 import subprocess
+from pathlib import Path
 
 import pytest
+import window_project
 from clients import another_computer, this_computer
 from fake_router import KEY, router  # noqa: F401 (router is a fixture)
 from fake_router_oauth import LINKED_KEY
@@ -120,7 +122,7 @@ def test_after_a_stop_the_next_message_gets_an_answer(peas):
     assert peas.say("再來", after_stop=True)[-1] == {"done": True}
     first, second = peas.starts()
     assert second["message"].startswith(AFTER_STOP_NOTE) and first["chat_file"] == second["chat_file"]
-    assert peas.history("長") == [("user", "長"), ("user", "再來"), ("agent", words(peas.say("")) and f"你說：{second['message']}")]
+    assert peas.history("長") == [("user", "長"), ("user", "再來"), ("agent", f"你說：{second['message']}")]
     assert len(peas.programs()) == 1
 
 
@@ -131,10 +133,8 @@ def test_the_next_message_waits_for_a_tool_that_still_runs(peas):
     talk.stop()
     assert talk.end() == [{"activity": "tool", "tool": "run"}]   # the screen is free at once
     after = peas.begins("再來")
-    with pytest.raises(AssertionError):   # it does not start: two replies must not write one chat file
-        after._thread.join(0.5)
-        assert not after._thread.is_alive()
-    assert len(peas.starts()) == 1
+    after._thread.join(0.5)
+    assert len(peas.starts()) == 1   # two replies must not write one chat file
     peas.put("tool-done")
     assert words(after.end()) == "你說：再來"
 
@@ -148,8 +148,11 @@ def test_a_message_that_waits_can_be_stopped_too(peas):
     until(lambda: server.STATE.reply and server.STATE.reply[0] == second.reply_id)
     second.stop()
     assert second.end() == []
+    third = peas.begins("再來")   # the first one still runs
+    third._thread.join(0.5)
+    assert len(peas.starts()) == 1
     peas.put("tool-done")
-    assert words(peas.say("再來")) == "你說：再來"
+    assert words(third.end()) == "你說：再來"
     assert [start["message"] for start in peas.starts()] == ["長", "再來"]
 
 
@@ -168,10 +171,11 @@ def test_a_chat_that_is_deleted_after_a_stop_leaves_no_file(peas):
 
 
 def test_the_model_stops_when_the_browser_leaves(peas, stage):
-    peas.script(長=[["text", "開頭"], ["wait", "never"]])
+    peas.script(長=[["text", "開頭"], ["wait", "go"], ["text", "，再來"], ["wait", "never"]])
     answer, events = stage.chat("長")
     assert next(events) == {"delta": "開頭"}
     answer.close()
+    peas.put("go")   # the server sees it at the next piece, as with Agent Builder
     assert words(peas.say("再來")) == "你說：再來"   # it waits until the first one ended
 
 
@@ -301,3 +305,25 @@ def test_the_chats_stay_after_a_change_of_the_source(peas):
     assert peas.choose("peas").status_code == 200
     assert peas.sessions() == ["你好"]
     assert this_computer().get("/api/status").json()["source"]["closed"] == {}
+
+
+def test_a_deleted_agent_takes_its_chats_with_it(peas, monkeypatch):
+    peas.say("你好")
+    peas.turns_to("cook", "廚師")
+    peas.say("做菜")
+    window = server.start_agent_window(8790)
+    try:
+        project = window_project.Project(peas.root, window)
+        with monkeypatch.context() as during:   # another program uses a file
+            during.setattr(Path, "rename", refuse)
+            refused = project.answer(project.plan("delete", "captain"), "delete")
+        assert not refused["ok"] and len(peas.chat_files()) == 2
+        assert project.answer(project.plan("delete", "captain"), "delete")["ok"]
+    finally:
+        window.stop()
+    [file] = peas.chat_files()
+    assert file.parent.name == "cook" and peas.sessions() == ["做菜"]
+
+
+def refuse(*_given):
+    raise PermissionError(13, "in use")

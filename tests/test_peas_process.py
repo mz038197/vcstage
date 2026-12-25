@@ -27,6 +27,18 @@ def test_it_starts_with_the_first_message_and_stays(peas):
     assert len(peas.programs()) == 1 and len(peas.running()) == 1
 
 
+def test_the_settings_of_a_developer_do_not_get_to_the_packages(peas, monkeypatch):
+    """peas-agent-core would send the chats to LangSmith, with a key of the environment."""
+    for name in ("LANGSMITH_TRACING", "LangSmith_Api_Key", "langchain_tracing_v2", "LANGCHAIN_API_KEY", "DDGS_PROXY", "ddgs_proxy"):
+        monkeypatch.setenv(name, "fake")
+    monkeypatch.setenv("MY_LANGCHAIN", "stays")
+    peas.say("你好")
+    [program] = peas.programs()
+    names = {name.upper() for name in program["env"]}
+    assert not [name for name in names if name.startswith(("LANGSMITH", "LANGCHAIN", "DDGS"))]
+    assert "MY_LANGCHAIN" in names and "PATH" in names
+
+
 def test_when_it_ends_by_itself_the_student_sees_why_and_the_next_message_starts_it_again(peas):
     peas.script(壞=[["text", "開頭"], ["exit", 7]])
     events = peas.say("壞")

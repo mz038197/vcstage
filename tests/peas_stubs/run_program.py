@@ -1,0 +1,83 @@
+"""The real shell/peas/program.py with small modules in place of the packages of PEAS, for tests/test_peas_program.py.
+
+FAKE_PEAS names the control folder: made.jsonl gets what Agent.create got. The message says what the agent does."""
+
+import json
+import os
+import runpy
+import sys
+import threading
+import types
+from pathlib import Path
+
+CONTROL = Path(os.environ["FAKE_PEAS"])
+PROGRAM = Path(__file__).resolve().parent.parent.parent / "shell" / "peas" / "program.py"
+
+
+def module(name, **content):
+    sys.modules[name] = made = types.ModuleType(name)
+    vars(made).update(content)
+
+
+class TimeoutException(Exception): ...
+class TransportError(Exception): ...
+class APIConnectionError(Exception): ...
+class APITimeoutError(APIConnectionError): ...
+
+
+class APIStatusError(Exception):
+    def __init__(self, status_code, code):
+        super().__init__("words that nobody may see")
+        self.status_code, self.code = status_code, code
+
+
+ERRORS = {
+    "401": APIStatusError(401, "api_key_expired"), "code": APIStatusError(403, "words that nobody may see"),
+    "connect": APIConnectionError(), "wait": APITimeoutError(), "cut": TransportError(), "read": TimeoutException(),
+    "budget": RuntimeError("超過預算。請縮短訊息或調高 token_budget。"), "other": RuntimeError("words that nobody may see"),
+    "file": PermissionError("words that nobody may see"),
+}
+
+
+class StopSignal:
+    def __init__(self):
+        self._event = threading.Event()
+        self.stop = self._event.set
+        self.wait = self._event.wait
+
+
+class ToolEvent:
+    def __init__(self, id, phase, status=None):
+        self.id, self.phase, self.name, self.status = id, phase, "list_my_tools", status
+
+
+class Agent:
+    end_reason = None
+
+    @classmethod
+    def create(cls, **given):
+        with (CONTROL / "made.jsonl").open("a", encoding="utf-8") as file:
+            file.write(json.dumps(given) + "\n")
+        return cls()
+
+    def chat(self, text, *, on_token, on_reasoning, on_tool_event, stop):
+        print("a package prints the answer")
+        on_reasoning("a thought")
+        if text in ERRORS:
+            raise ERRORS[text]
+        if text == "stop":
+            on_token("開頭")
+            self.end_reason = "stopped" if stop.wait(60) else "done"
+            return
+        rounds = int(text) if text.isdigit() else 0
+        for number in range(min(rounds, 10)):
+            on_tool_event(ToolEvent(str(number), "start"))
+            on_tool_event(ToolEvent(str(number), "end", "ok"))
+        on_token("答案")
+        self.end_reason = "round_limit" if rounds > 10 else "done"
+
+
+module("httpx", TimeoutException=TimeoutException, TransportError=TransportError)
+module("openai", APIStatusError=APIStatusError, APITimeoutError=APITimeoutError, APIConnectionError=APIConnectionError)
+module("peas_agent", Agent=Agent, StopSignal=StopSignal, ToolEvent=ToolEvent)
+runpy.run_path(str(PROGRAM), run_name="__main__")

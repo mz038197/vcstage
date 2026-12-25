@@ -1,5 +1,5 @@
 """The agent 來源 of a project: Agent Builder or PEAS (docs/adr/0014). Only the HTTP entries of VCStage are used, and the
-files that go into git. PEAS works only in 模擬模式 until VCStage can start it."""
+files that go into git. The chat outside the 模擬模式 is in test_peas_chat.py."""
 
 import json
 
@@ -277,7 +277,8 @@ def test_only_this_computer_changes_the_source_and_chats(classroom):
     assert classroom.source() == "peas" and classroom.say("你好")[-1] == {"done": True}
 
 
-def test_peas_is_not_open_outside_the_mock_mode(real):
+def test_a_closed_source_cannot_be_chosen(real, monkeypatch):
+    monkeypatch.setattr(server, "PEAS_CLOSED", "這個版本還不能用 PEAS。")
     answer = real.choose("peas")
     assert (answer.status_code, answer.json()["code"]) == (409, "source_closed")
     assert not real.file.exists()

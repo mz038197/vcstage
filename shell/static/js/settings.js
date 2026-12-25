@@ -160,14 +160,14 @@ function authStep(){
 }
 
 function testStep(){
-  const s = STATUS, locked = !isConfigured();
+  const s = STATUS, locked = !isConfigured() || !isLinked();
   const running = SET.testState === "running";
   const out = SET.testState === "idle" ? "" :
     `<div class="testout">${esc(SET.testText)}${running ? '<span class="caret"></span>' : ""}</div>
      ${SET.testErr ? `<div class="msgline err">${esc(SET.testErr)}</div>` : ""}
      ${detailsBox(SET.testDetails, SET.testOpen, "SET.testOpen = this.open")}`;
   return stepCard(4, "測試",
-    `<p>送出「請用一句話介紹你自己」，看看${s.agent ? `「${esc(s.agent)}」` : " agent "}有沒有回答。</p>
+    `${isConfigured() && !isLinked() ? `<p>先完成第 3 步。</p>` : ""}<p>送出「請用一句話介紹你自己」，看看${s.agent ? `「${esc(s.agent)}」` : " agent "}有沒有回答。</p>
      <button class="save" onclick="doTest()" ${running || locked ? "disabled" : ""}>${running ? "等待回覆中…" : "送出測試訊息"}</button>${out}`,
     {locked, ok: SET.testState === "ok"});
 }

@@ -19,6 +19,7 @@ let CURRENT = null;       // the open Session id; null = no Session yet: the nex
 let SESSIONS_FOR = "";    // agentKey() when the 對話清單 was read
 let LIST_ERROR = "";      // why agents.json cannot be used: the chat stops and shows it
 let NO_AGENT = false;     // the project has no agent to chat with: the chat stops and says what to do
+let LINKED = true;        // isLinked() when the chat was drawn
 let SETTINGS_OPEN = false;
 let PARTNER = {partner: null, agents: []};   // the 聊天對象 and who can take its place (/api/chat/partner)
 let PARTNER_TOOLS = "";     // what the 聊天對象 finds with 我的工具 here, when it was made somewhere else
@@ -37,11 +38,14 @@ const waitToSwitch = () => NEXT_PARTNER ? `等它說完，就會換成和「${NE
 // "relogin": everything is set, only the password is gone (or the token expired).
 // "no_agent": logged in, but there is nobody to chat with.
 // "setup": first run, or an agent with no App, or a broken agents.json. "offline": the local program did not answer.
+// "unlinked": PEAS has no key that works, so nobody can answer until 連結 in step 3. For PEAS, "ok" means that the router
+// accepts the key, and "unknown" that it gave no clear answer.
 // "elsewhere": the page is not open at the local address of the computer that runs VCStage (docs/adr/0007).
 const PLATFORM_CONN = {ok: "ok", unreachable: "unreachable", agent_broken: "agent", app_missing: "agent", unknown: "unknown"};
 function connState(){
   if (LOCAL_URL) return "elsewhere";
   if (!STATUS) return "offline";
+  if (isConfigured() && !isLinked()) return "unlinked";
   if (isConfigured()) return PLATFORM_CONN[PLATFORM] || "checking";
   if (isLoggedIn() && STATUS.no_agent) return "no_agent";
   if (isLoggedIn() && STATUS.partner === "gone") return "agent";
@@ -51,23 +55,25 @@ function connState(){
 }
 const CONN_TEXT = {ok: "已連線", checking: "檢查連線中…", unreachable: "連不到 Agent Builder",
                    agent: "agent 有問題", unknown: "無法確認 agent", relogin: "需要登入",
-                   setup: "尚未設定", no_agent: "還沒有 agent", offline: "連不到本機程式", elsewhere: "不能在這台電腦聊天"};
+                   setup: "尚未設定", no_agent: "還沒有 agent", offline: "連不到本機程式", unlinked: "還沒連結", elsewhere: "不能在這台電腦聊天"};
+const connText = s => s === "unknown" && !sourceHas("login") ? "無法確認 router"
+  : s === "unlinked" && STATUS.link === "expired" ? "要重新連結" : CONN_TEXT[s];
 
 // loadStatus() calls this after every STATUS change; the dock calls it when its view changes.
 function syncConn(){
   const s = connState();
   if (s === "elsewhere") showElsewhere();
   for (const id of ["conn-dot", "conn-dot2"]) document.getElementById(id).className = "dot " + s;
-  document.getElementById("conn-dot2").title = CONN_TEXT[s];
-  document.getElementById("conn-text").textContent = CONN_TEXT[s];
+  document.getElementById("conn-dot2").title = connText(s);
+  document.getElementById("conn-text").textContent = connText(s);
   document.getElementById("dock-title").textContent = SETTINGS_OPEN ? "連線設定" : agentTitle();
   const needsLogin = s === "relogin" && !SETTINGS_OPEN;
   document.body.classList.toggle("needs-login", needsLogin);
   renderRelogin(needsLogin);
   const broken = STATUS && STATUS.list_error || "";
-  const nobody = !!(STATUS && STATUS.no_agent);
-  if (broken !== LIST_ERROR || nobody !== NO_AGENT){
-    LIST_ERROR = broken; NO_AGENT = nobody;
+  const nobody = !!(STATUS && STATUS.no_agent), linked = isLinked();
+  if (broken !== LIST_ERROR || nobody !== NO_AGENT || linked !== LINKED){
+    LIST_ERROR = broken; NO_AGENT = nobody; LINKED = linked;
     syncChatLog(); syncSessions();
   }
   followSource();   // agent-source.js
@@ -274,7 +280,7 @@ function errorHint(code){
   if (code === "partner_gone") return otherAgents();
   if (code === "auth" || code === "config")
     return `${code === "config" && PARTNER.partner ? otherAgents() : ""}<br><a href="#" onclick="openSettings();return false">打開連線設定</a>`;
-  if (code === "network") return `<br>請確認這台電腦連得到學校的伺服器。`;
+  if (code === "network" && sourceHas("login")) return `<br>請確認這台電腦連得到學校的伺服器。`;   // of PEAS, the error says it all
   return "";
 }
 
@@ -288,6 +294,8 @@ function activityText(m){
 function renderChatLog(){
   if (LIST_ERROR) return `<div class="card error"><div class="r">${esc(LIST_ERROR)}</div>${errorHint("auth")}</div>`;
   if (NO_AGENT && !SENDING) return `<div class="empty">還沒有 agent。請 Coding Agent 幫你做一個，或打開「連線設定」建立一個。${errorHint("auth")}</div>`;
+  if (!CHAT.length && isConfigured() && !isLinked())
+    return `<div class="empty">${STATUS.link === "expired" ? "課堂金鑰不能用了，可能已經下課。上課時請重新連結" : "還沒連結 vans-mcp，所以 agent 還不能回答。請先連結"}：打開「連線設定」，在第 3 步按「連結」。${errorHint("auth")}</div>`;
   if (!CHAT.length)
     return `<div class="empty">在這裡和${STATUS && STATUS.agent ? `「${esc(STATUS.agent)}」聊` : "你在 Agent Builder 做的 agent 對話"}。它改了 <code>stage/</code> 裡的檔案，中間的舞台會自動更新。</div>`;
   return CHAT.map((m, i) => {

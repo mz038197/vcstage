@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 const boxes = {}, asked = [], posted = [], kept = {};
 let refuse = null;   // the answer to the next choice: {status, data}
-const server = { source: "agent_builder", problem: null, closed: {}, install: null, loggedIn: true, peasWorks: true };
+const server = { source: "agent_builder", problem: null, closed: {}, install: null, loggedIn: true, peasWorks: true, link: null, connection: "ok" };
 
 const ALL = ["login", "space", "agent_list", "tool_links"];
 const PEOPLE = {
@@ -24,14 +24,14 @@ function answerTo(url){
   const isPeas = server.source === "peas";
   if (url === "/api/status") return {
     mock: true, source: { id: server.source, features: isPeas ? ["agent_list"] : ALL, problem: server.problem, closed: server.closed, install: server.install },
-    ...(isPeas ? { logged_in: false, base_url: "", email: "", space_id: "", app_id: server.peasWorks ? "captain" : "", agent: server.peasWorks ? "船長" : "" }
+    ...(isPeas ? { logged_in: false, base_url: "", email: "", space_id: "", app_id: server.peasWorks ? "captain" : "", agent: server.peasWorks ? "船長" : "", link: server.link }
       : { logged_in: server.loggedIn, base_url: "http://p", email: "a@b.c", space_id: "2", app_id: "76", agent: "海盜店長" }),
     partner: "ok", no_agent: false, list_error: isPeas && !server.peasWorks ? "還不能用 PEAS。" : null };
   if (url === "/api/chat/partner") return PEOPLE[server.source];
-  if (url === "/api/connection") return { state: "ok" };
+  if (url === "/api/connection") return { state: server.connection };
   if (url === "/api/spaces") return { spaces: [{ id: 2, name: "班級" }] };
   if (url === "/api/oauth_links") return { mcp: [], api: [] };
-  if (url === "/api/sessions") return { sessions: [{ id: `s-${server.source}`, name: `${server.source} 的對話`, updated: 1 }], current: null };
+  if (url === "/api/sessions") return { sessions: server.noChats ? [] : [{ id: `s-${server.source}`, name: `${server.source} 的對話`, updated: 1 }], current: null };
   if (url.startsWith("/api/project-agents")) return { agents: isPeas ? FILES : [], note: null, details: null, limits: [], error: null, no_answer: false, needed: null, request: null,
     window: { url: "http://127.0.0.1:9/", problem: null, made: null }, pages: { unnamed: null, unclear: null, unreadable: [] } };
   return {};
@@ -290,6 +290,44 @@ const tests = {
     await run("loadStatus()");
     await settle();
     assert.doesNotMatch(step(2), /class="card locked/);
+  },
+
+  async without_a_link_the_chat_and_step_4_name_step_3(){
+    Object.assign(server, { source: "peas", link: "none", connection: "unlinked", noChats: true });
+    await open();
+    assert.equal(run("connState()"), "unlinked");
+    assert.equal(boxes["conn-text"].textContent, "還沒連結");
+    assert.match(boxes.messages.innerHTML, /還沒連結 vans-mcp.*在第 3 步按「連結」.*打開連線設定/);
+    assert.match(words(4), /先完成第 3 步/);
+    assert.match(step(4), /class="card locked/);
+    server.link = "expired";
+    await run("loadStatus()");
+    assert.equal(boxes["conn-text"].textContent, "要重新連結");
+    Object.assign(server, { link: "ok", connection: "ok" });   // agents-change comes after 連結
+    await run("projectFilesChanged()");
+    await settle();
+    assert.equal(boxes["conn-text"].textContent, "已連線");
+    assert.doesNotMatch(boxes.messages.innerHTML, /連結/);
+    assert.doesNotMatch(step(4), /class="card locked/);
+  },
+
+  async a_key_that_the_router_refuses_shows_at_the_next_check(){
+    Object.assign(server, { source: "peas", link: "ok" });
+    await open();
+    Object.assign(server, { link: "expired", connection: "unlinked" });
+    await run("checkPlatform(true)");
+    await settle();
+    assert.equal(run("connState()"), "unlinked");
+  },
+
+  async peas_does_not_speak_of_the_server_of_the_school(){
+    Object.assign(server, { source: "peas", link: "ok", connection: "unknown" });
+    await open();
+    assert.equal(boxes["conn-text"].textContent, "無法確認 router");
+    assert.equal(run(`errorHint("network")`), "");
+    await choose("agent_builder");
+    assert.match(run(`errorHint("network")`), /學校的伺服器/);
+    assert.equal(boxes["conn-text"].textContent, "無法確認 agent");
   },
 
   async a_broken_choice_has_a_note_and_no_mark(){

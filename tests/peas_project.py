@@ -138,6 +138,10 @@ class PeasProject(Classroom):
         """Wait until the stand-in has this message."""
         return until(lambda: next((one for one in self.starts() if one["message"].endswith(text)), None), text)
 
+    def got_made(self):
+        """Wait until the program made an agent (peas_stubs/run_program.py)."""
+        return until(lambda: self._notes("made.jsonl"))
+
     def chat_files(self):
         return sorted((self.root / ".vcstage" / "peas" / "chats").rglob("*.jsonl"))
 
