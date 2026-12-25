@@ -9,9 +9,10 @@ from __future__ import annotations
 from . import agent_files, peas_agents, project_agents_list
 from .agent_files import Place
 from .agent_work import Stop
+from .agents_order import ordered
 from .chat_partner import same_agent
 from .page_agents import Found
-from .project_agents_list import row_of
+from .project_agents_list import Row, names_of, row_of
 
 QUESTION = "換到 PEAS 以後，下面的 agent 不能用，因為專案裡沒有它們的 Agent 設定。換回 Agent Builder 就會恢復。"
 LIST_BROKEN = "看不懂 agents.json，所以不知道哪些 agent 在 PEAS 不能用。換回 Agent Builder 時，什麼都不會少。"
@@ -38,18 +39,35 @@ def list_is_broken() -> Stop:
 
 
 def that_stay(place: Place, agents: dict | None, found: Found) -> list[dict]:
+    """The agents of the project that a page or the student does not get with PEAS. A page can also write another name of an
+    agent that works: when PEAS does not know that name, the name is there, with only the pages that write it."""
     settings, with_peas, listed = agent_files.read_all(place.root), peas_agents.read_rows(place.root), []
-    for row in project_rows(place, agents, found):
-        one = settings.get(row["file"]) if row["file"] is not None else None
-        if one and one.settings or row["state"] in NOT_CHOSEN or one is None and works_by_name(with_peas, row["name"]):
+    rows = project_agents_list.with_pages(project_agents_list.read_rows(place, agents), agents, found)
+    for shown in ordered([{**row.shown(), "row": row} for row in rows]):
+        row, own = shown["row"], settings.get(shown["file"])
+        if shown["state"] in NOT_CHOSEN:
             continue
-        pages = [page for part in ("pages", "unnamed_pages", "maybe_pages") for page in row[part]]
-        listed.append(entry(row["name"], list(dict.fromkeys(page["title"] for page in pages)),
-                            f"{one.file}.md：{one.problem}" if one else None))
+        lost = [name for name in names_of(row) if row_of(rows, name) is row and not works_by_name(with_peas, name)]
+        if own and own.problem:
+            why = f"{own.file}.md：{own.problem}"
+            lost += [name for name in found.names if name not in lost and not works_by_name(with_peas, name)
+                     and agent_files.problem_of_name(place.root, name) == why]   # a broken file can still say its name
+            listed.append(entry(row.name, pages_with(row, lost, found), why))
+        elif own is None and not works_by_name(with_peas, row.name):
+            listed.append(entry(row.name, pages_with(row, lost, found)))
+        else:
+            listed += [entry(name, pages) for name in lost if (pages := pages_with(row, [name], found))]
     return listed
 
 
-def works_by_name(with_peas: list[project_agents_list.Row], name: str) -> bool:
+def pages_with(row: Row, names: list[str], found: Found) -> list[str]:
+    """The titles of the pages that mean this agent with one of these names, also the pages that do not say it surely."""
+    pages = [page for name in names for page in found.names.get(name, ())]
+    pages += row.unnamed_pages if row.name in names else ()   # they get the 預設 agent, by its name
+    return list(dict.fromkeys(titles(pages + [page for name in names for page in found.maybe(name)])))
+
+
+def works_by_name(with_peas: list[Row], name: str) -> bool:
     """Does a page that asks this name get an agent with PEAS? The same rule as peas_page.agent_for."""
     row = row_of(with_peas, name)
     return bool(row and row.settings)

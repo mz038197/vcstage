@@ -438,6 +438,102 @@ def test_an_agent_file_that_does_not_work_or_has_another_name_leaves_the_agent_i
     assert {"海盜店長", "出題老師"} <= set(names) and "出題老師二號" not in names
 
 
+# One test for each row of the table of VC-553 (which agents the question names). The other rows:
+# A1 test_there_is_no_question_when_each_agent_works_with_peas, A4 and A9 the two tests above,
+# A12 test_the_student_reads_which_agents_stay_behind, A13 and A14 test_an_agent_of_the_space_that_the_student_talks_to_...,
+# A15 test_the_agent_of_an_old_project_is_in_the_question, A16 test_a_broken_list_is_a_question_too
+
+
+@pytest.fixture
+def shop(classroom, window):  # noqa: F811
+    """The 名單 has one agent, 大店長. Pages can know it as 小店長 too, and it is the 預設 agent."""
+    entry = {**PIRATE, "name": "大店長", "app_id": 11, "other_names": ["小店長"]}
+    server.AGENTS_FILE.write_text(json.dumps(a_list(entry, default="大店長")), encoding="utf-8")
+    room = Peas(classroom, window)
+    room.page("new.html", 'agent.ask("賣", {agent: "大店長"})')
+    room.page("none.html", 'agent.ask("賣")')
+    return room
+
+
+def has_file(shop, name, file="shop"):
+    shop.room.write_agent(file, agent_files.Settings(name, "賣點心", "你是一位店長。"))
+
+
+def stays(shop):
+    """{name: its pages} of the question, or {} when there is none."""
+    answer = change(shop.room)
+    if answer.status_code == 200:
+        return {}
+    assert answer.json()["code"] == "agents_stay"
+    agents = answer.json()["agents"]
+    assert len(agents) == len({one["name"] for one in agents})
+    return {one["name"]: set(one["pages"]) for one in agents}
+
+
+OLD_NAME = 'agent.ask("賣", {agent: "小店長"})'
+NOT_SURE = 'const who = "小店長"; agent.ask("賣", {agent: who})'
+
+
+def test_a2_a_broken_agent_file_is_there_with_its_reason_and_its_pages(shop):
+    has_file(shop, "大店長")
+    (shop.root / "agents" / "cook.md").write_text("---\n名字：廚師\n---\n", encoding="utf-8")   # no 用途
+    shop.page("food.html", 'agent.ask("煮", {agent: "廚師"})')
+    [one] = change(shop.room).json()["agents"]
+    assert (one["name"], one["pages"]) == ("cook", ["food.html"]) and "cook.md" in one["why"]
+
+
+def test_a3_an_agent_that_peas_does_not_have_is_there_with_all_its_pages(shop):
+    shop.page("old.html", OLD_NAME)
+    shop.page("maybe.html", NOT_SURE)
+    assert stays(shop) == {"大店長": {"new.html", "none.html", "old.html", "maybe.html"}}
+
+
+def test_a5_an_old_name_that_peas_does_not_find_is_there_with_only_its_pages(shop):
+    has_file(shop, "大店長")
+    shop.page("old.html", OLD_NAME)
+    assert stays(shop) == {"小店長": {"old.html"}}
+
+
+def test_a6_an_old_name_that_another_agent_file_has_is_not_there(shop):
+    has_file(shop, "大店長")
+    has_file(shop, "小店長", "small")
+    shop.page("old.html", OLD_NAME)
+    assert stays(shop) == {}
+
+
+def test_a7_a_page_without_a_name_gets_the_default_agent_by_its_name(shop):
+    has_file(shop, "大店長")
+    assert stays(shop) == {}
+    assert this_computer().post("/api/agent/ask", json={"question": "賣"}).json().get("agent") == "大店長"
+
+
+def test_a8_a_page_that_only_has_the_old_name_as_a_text_counts_too(shop):
+    has_file(shop, "大店長")
+    shop.page("maybe.html", NOT_SURE)
+    assert stays(shop) == {"小店長": {"maybe.html"}}
+
+
+def test_a10_when_only_the_old_name_works_the_name_of_now_is_there(shop):
+    has_file(shop, "小店長")
+    shop.page("old.html", OLD_NAME)
+    assert stays(shop) == {"大店長": {"new.html", "none.html"}}
+
+
+def test_a11_another_name_of_an_agent_with_its_own_file_is_there_when_peas_does_not_find_it(shop, monkeypatch):
+    """git lost the 建立記錄. This computer still knows which agent of the 名單 the file made, but PEAS reads only the project."""
+    monkeypatch.setenv("MITAC_BASE_URL", "http://mock.local")
+    monkeypatch.setenv("MITAC_EMAIL", "student@example.com")
+    has_file(shop, "店長")
+    entry = {**PIRATE, "name": "大店長", "agent_id": 501, "app_id": 502, "agent_name": "captain", "other_names": ["小店長"]}
+    server.AGENTS_FILE.write_text(json.dumps(a_list(entry, default="")), encoding="utf-8")
+    agent_files.put_made(server.this_place(), "shop", {**RECORD, "version": agent_files.RECORD_VERSION})
+    shop.page("new.html", 'agent.ask("賣", {agent: "店長"})')
+    assert stays(shop) == {}   # it has its own file, and no page uses the other names
+    assert shop.room.choose("agent_builder").status_code == 200
+    shop.page("old.html", OLD_NAME)
+    assert stays(shop) == {"小店長": {"old.html"}}
+
+
 def test_the_agent_of_an_old_project_is_in_the_question(classroom, window, monkeypatch):  # noqa: F811
     server.AGENTS_FILE.unlink()
     monkeypatch.setenv("MITAC_SPACE_ID", "2")
