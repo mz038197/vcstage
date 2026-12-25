@@ -107,6 +107,12 @@ def test_the_explanation_names_the_language_of_the_ai():
     assert "台灣中文" in ai_call.LANGUAGE_RULE and "AI 說台灣中文" in RULES
 
 
+def test_the_explanation_says_when_the_microphone_is_off():
+    told = RULES.partition("- onMicrophoneOff：")[2].partition("//   - ")[0]
+    assert all(words in told for words in ("麥克風", "掛斷", "「通話中」", "finished"))
+    assert "onMicrophoneOff" in EXAMPLE
+
+
 # --- the form of a function of the page
 
 
