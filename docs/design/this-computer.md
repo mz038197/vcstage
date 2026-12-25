@@ -82,6 +82,7 @@ VC-368 只使用 `shell/this_computer.py`，不改它。
 | 聊天和停止 | `POST /api/chat`、`POST /api/chat/stop` |
 | 網頁提問（VC-368） | `POST /api/agent/ask` |
 | 朗讀、語音輸入和決策（ADR 0012） | `POST /api/ai/speak`、`POST /api/ai/listen`、`POST /api/ai/decide` |
+| 即時字幕（ADR 0015） | `WebSocket /api/ai/captions` |
 | 專案的 agent（VC-369） | `GET /api/project-agents`、`GET /api/project-agents/check`、`POST /api/project-agents/unnamed`、`POST /api/project-agents/needed/close` |
 | 聊天對象（VC-369） | `GET /api/chat/partner`、`POST /api/chat/partner`、`GET /api/chat/partner/tools` |
 | 「我的工具」畫面的網址（ADR 0009） | `GET /api/my-tools/page` |
@@ -112,7 +113,7 @@ VCStage 不提供 `/openapi.json`，因為專案用不到它。
 > 執行 `uv run app --host 0.0.0.0`，同一個網路的同學就能打開你的舞台。
 >
 > - 同學可以：看舞台、使用舞台上的功能，也可以新增、修改和刪除你的資料。
-> - 同學不可以：和你的 Remote Agent 聊天、看你的對話、從舞台問 agent、用朗讀、語音輸入和決策、改連線設定和 agent，或看「我的工具」。
+> - 同學不可以：和你的 agent 聊天、看你的對話、從舞台問 agent、用朗讀、語音輸入、即時字幕和決策、改連線設定和 agent，或看「我的工具」。
 > - 你自己要聊天時，請在這台電腦開 `http://127.0.0.1:8790/`。用平板或別台電腦打開時，也不能聊天。
 >
 > > 警告：同學改壞資料時，可以用 git 還原，但只救得回 commit 過的資料。做法見「用 git 還原 app.db」。

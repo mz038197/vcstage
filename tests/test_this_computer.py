@@ -1,11 +1,13 @@
 """Entries that use the student's account accept only this computer (docs/adr/0007, docs/design/this-computer.md)."""
 
 import asyncio
+import re
 import shutil
+from pathlib import Path
 
 import pytest
 from clients import another_computer, this_computer
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 
 from shell import server
@@ -99,6 +101,17 @@ def test_each_entry_outside_the_open_list_refuses_another_computer():
     for method, path in entries - OPEN:
         response = client.request(method, path)
         assert (response.status_code, response.json()["code"]) == (403, "not_this_computer"), path
+
+
+def test_the_design_document_lists_each_entry_of_the_ai_functions_and_quotes_setup_md():
+    """docs/design/this-computer.md: the table of the protected entries, and the text about classmates."""
+    repo = Path(__file__).resolve().parent.parent
+    document = (repo / "docs" / "design" / "this-computer.md").read_text(encoding="utf-8")
+    listed = set(re.findall(r"`(?:POST|WebSocket) (/api/ai/[^`]+)`", document.split("**只接受這台電腦**")[1].split("\n## ")[0]))
+    entries = {route.path for route in server.app.routes if isinstance(route, (APIRoute, APIWebSocketRoute))}
+    assert listed == {path for path in entries if path.startswith("/api/ai/")}
+    sentence = re.search(r"^- 同學不可以：.*$", (repo / "SETUP.md").read_text(encoding="utf-8"), re.MULTILINE)[0]
+    assert f"> {sentence}\n" in document
 
 
 def test_a_path_with_no_entry_is_also_refused():
