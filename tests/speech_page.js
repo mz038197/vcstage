@@ -145,6 +145,36 @@ const tests = {
     assert.equal(speakButton.disabled, false);
   },
 
+  // sound.stop() is in the description of ai.speak since the first version. A page that uses it works without a change.
+  async sound_stop_while_it_plays() {   // the label says nothing, so only sound.stop() stops it
+    const quiet = new Button("quiet", "■");
+    for (const count of [1, 2]) {   // and again after a stop
+      const speaking = ai.speak("歡迎來到九份");
+      await until(() => calls.length === count);
+      calls[count - 1].answer();
+      const sound = await speaking;
+      quiet.onclick = () => sound.stop();
+      assert.equal(sounds[count - 1].playing, true);
+      await quiet.click();
+      assert.equal(sounds[count - 1].playing, false);
+      await sound.finished;
+      await quiet.click();   // a second stop is no error
+    }
+  },
+
+  async sound_stop_stops_only_that_sound() {
+    const first = ai.speak("第一個");
+    await until(() => calls.length === 1);
+    calls[0].answer();
+    const sound = await first;
+    const second = ai.speak("第二個");
+    await until(() => calls.length === 2);
+    calls[1].answer();
+    await second;
+    sound.stop();
+    assert.deepEqual(sounds.map(({ playing }) => playing), [false, true]);
+  },
+
   async another_label_or_id() {
     for (const button of [new Button("quiet", "■ 停止"), new Button("quiet", "停止朗讀"), new Button("quiet", "停止念介紹"),
                           new Button("quiet", "■", "停止"),

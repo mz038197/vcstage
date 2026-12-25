@@ -239,6 +239,18 @@ const tests = {
     assert.ok(await Promise.race([captions.finished.then(() => false), settle().then(() => true)]));
   },
 
+  async the_old_stop_button_works_while_the_speech_plays_in_a_page_with_captions() {   // row 13 is only the preparation
+    await start();
+    const speaking = ai.speak("歡迎");
+    await until(() => calls.length === 1);
+    calls[0].answer();
+    const sound = await speaking;
+    assert.equal(sounds[0].playing, true);
+    await click("stopButton", "停止", () => sound?.stop());
+    assert.equal(sounds[0].playing, false);
+    await sound.finished;
+  },
+
   async row_14_an_empty_captions_object_before_the_first_captions() {
     useCode("start.onclick = async () => { captions = await ai.captions({ onText }); };");
     const captions = null;
