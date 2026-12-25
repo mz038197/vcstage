@@ -1119,8 +1119,8 @@ packaging==26.4 \
 pathspec==1.1.1 \
     --hash=sha256:17db5ecd524104a120e173814c90367a96a98d07c45b2e10c2f3919fff91bf5a \
     --hash=sha256:a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189
-peas-agent-core @ https://github.com/mz038197/peas-agent-core/archive/1b143d07ad7cf5f0e980a1168c1ce1dd2e500247.zip
-peas-agent-mcp @ https://github.com/mz038197/peas-agent-mcp/archive/9dcf4d33747a758beb7b35cd38d3a54662003486.zip
+peas-agent-core @ https://github.com/mz038197/peas-agent-core/archive/9f7e74199fbdf373e0351b28b958c614782434d3.zip
+peas-agent-mcp @ https://github.com/mz038197/peas-agent-mcp/archive/afaaa6c10e93f41e3b68c4db0103e5416ef24143.zip
 peas-agent-skills @ https://github.com/mz038197/peas-agent-skills/archive/4785635ddf4aaa28734379a2f3da9d263574c6f5.zip
 peas-agent-tools @ https://github.com/mz038197/peas-agent-tools/archive/b81e4eeccadcd87a9319cd7811d5d57ca0febd2a.zip
 pluggy==1.7.0 \
