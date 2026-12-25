@@ -34,10 +34,13 @@ from .ai import AiError
 from .ai_access import Access, FirstOf
 from .ai_live import RATE, TRANSCRIPT, Entry, InOrder, Live, RouterLine, answers_to, first, sound_event
 
+# AI 說什麼語言。例外（例如練習英文）也只寫在這裡
+LANGUAGE_RULE = "- 用台灣中文說話。"
+
 # 每一通電話都有的規則，放在學生寫的 instructions 前面。這是給 AI 的指示，不是鎖（docs/adr/0016）
-RULES = """\
+RULES = f"""\
 你正在用聲音和使用者即時通話。一定要先遵守這些規則：
-- 用台灣中文說話。
+{LANGUAGE_RULE}
 - 說話簡短，一次一兩句，不要唸出符號或清單。
 - 對方還沒說話就輪到你說時，用一句話打招呼。
 - 新增、修改或刪除資料以前，先複誦你聽到的內容，問對方對不對。等對方同意，才使用工具。
