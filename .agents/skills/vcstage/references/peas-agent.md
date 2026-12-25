@@ -10,12 +10,13 @@ PEAS agent 在學生的電腦執行，不用登入，也沒有 Space。它需要
 
 | 指令 | PEAS 的回答 |
 |---|---|
-| `status [檔名]` | 有 `"source": "peas"`。列出 `agents/` 裡的 agent、狀態和用在哪幾頁。`other_pages` 和 `logged_in` 是 `null` |
-| `send <檔名>` | 不送出任何東西，只檢查檔案能不能用。可以用時 `result` 是 `unchanged`，寫錯時 `code` 是 `file_broken` |
+| `status [檔名]` | 有 `"source": "peas"`。列出 `agents/` 裡的 agent、狀態和用在哪幾頁。`other_pages` 和 `logged_in` 是 `null`。還沒有安裝 PEAS，或沒有可以用的連結時，`message` 寫原因和下一步 |
+| `send <檔名>` | 不送出任何東西，只檢查檔案能不能用。可以用時 `result` 是 `unchanged`，寫錯時 `code` 是 `file_broken`。還沒有安裝 PEAS 時不檢查檔案，`code` 是 `source_closed` |
 | `delete <檔名>` | 打開刪除的視窗，由學生決定 |
 | `list`、`use` | 不能用，`code` 是 `only_agent_builder` |
 
-- `code` 是 `source_closed` 時，照 `message` 請學生做，例如在第 1 步按「安裝 PEAS」。
+- `send` 不檢查連結，所以它說可以用時，agent 不一定能回答。用 `status` 看。
+- `message` 要學生安裝 PEAS 或按「連結」時，請學生自己在「連線設定」做。
 - `code` 是 `on_agent_builder` 時，這個 agent 在 Agent Builder 也有，所以沒有刪。請學生先在第 1 步換回 Agent Builder。
 - 刪除會拿掉 Agent 設定、勾選，和這台電腦上和它的對話。先告訴學生對話救不回來。
 
@@ -24,7 +25,7 @@ PEAS agent 在學生的電腦執行，不用登入，也沒有 Space。它需要
 1. 執行 `status`，看專案有哪些 agent。有合適的就問學生要不要用它。
 2. 做新的時，一次問一件事：名字、它要做什麼、說話的樣子。要改時，先重新讀檔案，因為學生也可以在 VCStage 改它。
 3. 照 `references/make-agent.md` 的「Agent 設定怎麼寫」寫 `agents/<英文檔名>.md`，給學生看，請學生同意。`工具` 那一行對 PEAS 沒有作用：新的 agent 只打開「我的工具」。
-4. 執行 `send <檔名>`，直到結束代碼是 0。存好的檔案從下一則訊息開始算。
+4. 執行 `send <檔名>`，直到結束代碼是 0。`code` 是 `source_closed` 時，等學生裝好 PEAS 再執行。存好的檔案從下一則訊息開始算。
 5. 改了名字時，把網頁裡的舊名字一起改。
 6. 提醒學生把 `agents/` commit。
 

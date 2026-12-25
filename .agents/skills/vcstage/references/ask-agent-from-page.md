@@ -10,7 +10,7 @@
 
 舞台只放學生要的內容。不要在網頁加上「現在用哪個 agent」或 agent 的狀態，除非學生要求。
 
-問不到 agent 時，網頁只拿到一句短的說明（`message`）和 `code`，例如 `agent_not_created`（Agent Builder：Agent 設定寫好了，還沒有建立。PEAS：Agent 設定寫錯了）和 `no_name`（沒有寫要問誰，也還沒有選）。原因和下一步顯示在 VCStage 的右邊。PEAS 還有兩種，下一步直接寫在 `message`：`not_linked` 要學生到「連線設定」第 3 步按「連結」，`source_closed` 是 PEAS 現在不能用，例如還沒有安裝。所以網頁只顯示 `message`，不要自己猜原因。學生說網頁問不到時，用 `references/make-agent.md` 的 `status` 看原因。
+問不到 agent 時，網頁只拿到一句短的說明（`message`）和 `code`，例如 `agent_not_created`（Agent Builder：Agent 設定寫好了，還沒有建立。PEAS：Agent 設定寫錯了）和 `no_name`（沒有寫要問誰，也沒有預設的 agent）。這些的原因和下一步顯示在 VCStage 的右邊。PEAS 還有兩種，原因和下一步直接寫在 `message`：`not_linked` 是沒有可以用的課堂金鑰，`source_closed` 是 PEAS 現在不能用，例如還沒有安裝。所以網頁只顯示 `message`，不要自己猜原因。學生說網頁問不到時，用 `status` 看原因：Agent Builder 照 `references/make-agent.md`，PEAS 照 `references/peas-agent.md`。
 
 沒有合適的 agent 時，照 `references/make-agent.md` 做。在那以前保留固定文字。
 
