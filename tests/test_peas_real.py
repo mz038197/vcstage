@@ -19,11 +19,12 @@ from peas_project import NEVER, peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_source import Classroom, words
 from test_peas_my_tools import SNACK
 
-from shell import peas_client, peas_install, peas_tools, server
+from shell import peas_agreement, peas_client, peas_install, peas_tools, server
 from shell.peas_install import python as ready_python   # the fixture peas puts another one in its place
 
 PROGRAM = peas_client.PROGRAM   # the real one, as above
 INSTALL_SECONDS = 10 * 60
+NAP = 40   # seconds that a command of the agent would take
 
 
 @pytest.fixture(scope="module")
@@ -68,12 +69,15 @@ def tools(real):
 
 def processes(installed):
     """The numbers of all the processes of the environment. On Windows its python.exe also starts the real Python."""
-    environment = ready_python(installed)[0].parent.parent.name   # env-<x>: no other command line has it
+    return processes_with(ready_python(installed)[0].parent.parent.name)   # env-<x>: no other command line has it
+
+
+def processes_with(word):
     command = (["powershell", "-NoProfile", "-Command",
                 "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"]
                if os.name == "nt" else ["ps", "-eo", "pid,args"])
     said = subprocess.run(command, capture_output=True, check=True).stdout.decode("utf-8", "replace")
-    return [int(line.split()[0]) for line in said.splitlines() if environment in line]
+    return [int(line.split()[0]) for line in said.splitlines() if word in line]
 
 
 def results(body):
@@ -188,6 +192,42 @@ def test_a_page_gets_its_answer_during_a_chat(real, router, stage):  # noqa: F81
     [_chat, question] = (texts(one.json) for one in router.received)
     assert "你好" not in str(question)
     assert real.sessions() == ["你好"] and len(real.chat_files()) == 1
+
+
+def test_the_time_limit_of_a_command_stops_all_that_it_started(real, router, stage, installed, monkeypatch, tmp_path):  # noqa: F811
+    """The shell only waits, or it ends at once: the program behind it holds the output, and it would hold the chat too.
+    A program that a command left behind in time stays open, until VCStage closes."""
+    monkeypatch.setattr(peas_agreement, "KEY_FILE", tmp_path / "home" / "agreement.key")
+    (real.root / "agents" / "captain.peas.json").write_text('{"commands": true}', encoding="utf-8")
+    peas_agreement.give(real.root, "captain")
+    (real.root / "nap.py").write_text(f"import time\nprint('開始', flush=True)\ntime.sleep({NAP})\n", encoding="utf-8")
+    (real.root / "leave.py").write_text("import subprocess, sys\nnothing = subprocess.DEVNULL\nsubprocess.Popen([sys.executable, "
+                                        "'nap.py', 'nap-left'], stdout=nothing, stderr=nothing)\n", encoding="utf-8")
+    python = f'"{ready_python(installed)[0]}"'
+    behind = 'start "" /b {}' if os.name == "nt" else "{} &"
+    commands = [{"command": "echo 1& exit 3" if os.name == "nt" else "echo 1; exit 3", "timeout": 30},
+                {"command": f"{python} leave.py", "timeout": 30},
+                {"command": f"{python} nap.py nap-waits && echo 2", "timeout": 2},
+                {"command": behind.format(f"{python} nap.py nap-behind"), "timeout": 2}]
+    times = []
+
+    def model(body):
+        times.append(time.monotonic())
+        done = len(results(body))
+        yield ("exec", commands[done]) if done < len(commands) else "好了"
+    router.chat = model
+    answer, events = stage.chat("執行")
+    with answer:
+        assert words(list(events)) == "好了"
+    in_time, left, waits, behind_it = results(router.received[-1].json)
+    assert in_time.split() == ["exit_code=3", "1"] and left.startswith("exit_code=0\n")
+    for said in (waits, behind_it):
+        assert said.startswith("Error: ") and "超過 2 秒" in said and "停掉" in said and said.endswith("開始")
+    assert max(after - before for before, after in zip(times, times[1:])) < NAP / 2
+    assert not processes_with("nap-waits") and not processes_with("nap-behind")
+    assert processes_with("nap-left")
+    stage.close()
+    until(lambda: not processes_with("nap-left"), "a program stays")
 
 
 def test_no_process_stays_when_vcstage_closes(real, router, stage, installed):  # noqa: F811
