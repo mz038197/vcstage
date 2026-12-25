@@ -1,5 +1,6 @@
 """The classroom router on a real local socket, for 朗讀, 語音輸入 and 決策 (docs/adr/0012). For 連結 it has the entries of
-fake_router_oauth.py, and for 即時字幕 the WebSocket of fake_router_realtime.py.
+fake_router_oauth.py, and for 即時字幕 the WebSocket of fake_router_realtime.py and
+fake_router_captions.py.
 
 It only keeps what VCStage sends and gives the answer that the test chose. The bodies of refusal() have the form of
 vans_coding_router: make_openai_error_body in src/presentation/fastapi/openai_errors.py.
@@ -17,6 +18,8 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from fake_router_captions import INTENT as CAPTIONS
+from fake_router_captions import CaptionsConnection
 from fake_router_oauth import OAuth
 from fake_router_realtime import PATH as REALTIME
 from fake_router_realtime import Realtime
@@ -60,7 +63,7 @@ class FakeRouter:
         self.may_answer.set()
         self.closed = threading.Event()       # set when VCStage closed the connection of a held request
         self.chat = None                      # the model of a PEAS agent: see stream(). None: answers() counts for it too
-        self.realtime = Realtime(ROUTER_TEXT)   # 即時字幕
+        self.realtime = Realtime(ROUTER_TEXT, {CAPTIONS: CaptionsConnection})
         self.answers()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
@@ -100,16 +103,25 @@ class FakeRouter:
         open_now = self.shelves[path] if self.picked else ["vcr-auto"]
         return None if model_in(body) in open_now else (403, refusal("model_not_allowed"))
 
+    def refusal_of_live(self, intent, key, model):
+        """The code when the router refuses a connection with this intent."""
+        if intent == CAPTIONS:
+            return self.refusal_of_captions(key, model)
+        return "invalid_intent"   # no function of VCStage asks for this
+
     def refusal_of_captions(self, key, model):
-        """The code, as in open_realtime of api_use_case.py there. A WebSocket does not say what is wrong with the key."""
+        return self.refusal_on_shelf("/v1/realtime/transcription", "realtime_transcription_not_supported", key, model)
+
+    def refusal_on_shelf(self, path, no_model, key, model):
+        """The code, as in open_realtime of api_use_case.py there. A WebSocket does not say what is wrong with the key.
+        no_model: the code when no model on this shelf can do it."""
         if self.refusal_of_key({"authorization": f"Bearer {key}"}):
             return "invalid_api_key"
-        path = "/v1/realtime/transcription"
         refused = self.refusal_of_model(path, json.dumps({"model": model}))
         if refused:
             return refused[1]["error"]["code"]
         usable = [name for name in ([model] if self.picked else self.shelves[path]) if name.startswith("openai@")]
-        return None if usable else "realtime_transcription_not_supported"
+        return None if usable else no_model
 
     def list_of_models(self, path, headers):
         """(status, JSON) for GET <path of a function>/models, or None."""
@@ -204,7 +216,7 @@ class FakeRouter:
             def handle(self):
                 start = self.connection.recv(len(REALTIME) + 5, socket.MSG_PEEK)
                 if start in (f"GET {REALTIME}?".encode(), f"GET {REALTIME} ".encode()):
-                    router.realtime.serve(self.connection, router.refusal_of_captions)
+                    router.realtime.serve(self.connection, router.refusal_of_live)
                 else:
                     super().handle()
 

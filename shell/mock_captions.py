@@ -13,7 +13,7 @@ SOUNDS_PER_WORD = 3   # 每一個聲音是 0.1 秒
 
 
 class MockLine:
-    """方法和 ai_captions.RouterLine 一樣。"""
+    """方法和 ai_live.RouterLine 一樣。"""
 
     def __init__(self):
         self._events: asyncio.Queue[dict] = asyncio.Queue()

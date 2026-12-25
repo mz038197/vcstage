@@ -2,7 +2,7 @@
 用哪一把金鑰和哪一個模型在 ai_access.py。
 
 每一種功能有自己的檔案（例如 ai_speak.py）：檢查網頁送來的內容，用 ask_router() 問一次，再檢查回覆。
-即時字幕不用 ask_router()，因為它是一條一直開著的連線（ai_captions.py）。
+即時字幕不用 ask_router()，因為它是一條一直開著的連線（ai_live.py 和 ai_captions.py）。
 HTTP 入口在 server.py。課堂金鑰和 router 的原文都不可以出現在回覆、錯誤或記錄。
 """
 

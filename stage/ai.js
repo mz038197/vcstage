@@ -1,7 +1,7 @@
 // ai.js：網頁朗讀、語音輸入、即時字幕和決策的唯一入口。
 // 它把內容送到殼層的 /api/ai/ 下面，每一種功能有自己的網址。課堂金鑰由殼層處理，網頁裡沒有金鑰。
-// 規則都在殼層：共用的在 shell/ai.py，每一種功能的在 shell/ai_speak.py、shell/ai_listen.py、
-// shell/ai_captions.py 和 shell/ai_decide.py。
+// 規則都在殼層：共用的在 shell/ai.py 和 shell/ai_live.py（即時的功能），每一種功能的在 shell/ai_speak.py、
+// shell/ai_listen.py、shell/ai_captions.py 和 shell/ai_decide.py。
 // 要改這個檔案，也要一起看那裡。
 //
 // 失敗時都丟出 Error：message 是可以直接給使用者看的中文說明，code 給程式判斷（例如 "busy"）。
@@ -370,13 +370,13 @@ const ai = (() => {
     }
   }
 
-  // 即時字幕. The rules are in shell/ai_captions.py: it also has the form of the messages.
+  // The sound of the microphone for a live function, such as 即時字幕. The shell has the same rate in shell/ai_live.py.
   const SOUND_RATE = 24000;      // points in a second. The browser changes the sound of the microphone to this
   const SOUND_PART = 2400;       // points: 0.1 s in each message to the shell
   const SOUND_END_TIME = 500;    // ms. How long a stop waits for the last sound of the microphone
 
   // This runs in the sound thread of the browser. It makes PCM16, and after a message it gives its rest and then null.
-  const SOUND_SENDER = `registerProcessor("vcstage-captions", class extends AudioWorkletProcessor {
+  const SOUND_SENDER = `registerProcessor("vcstage-microphone-sound", class extends AudioWorkletProcessor {
     constructor() {
       super();
       this.part = new Int16Array(${SOUND_PART});
@@ -405,7 +405,7 @@ const ai = (() => {
     } finally {
       URL.revokeObjectURL(address);
     }
-    const sender = new AudioWorkletNode(context, "vcstage-captions", { channelCount: 1, channelCountMode: "explicit" });
+    const sender = new AudioWorkletNode(context, "vcstage-microphone-sound", { channelCount: 1, channelCountMode: "explicit" });
     let ended;
     const allSent = new Promise((resolve) => { ended = resolve; });
     sender.port.onmessage = ({ data }) => data ? send(data) : ended();
@@ -422,25 +422,68 @@ const ai = (() => {
     };
   }
 
+  // The microphone of one live function, from its lock to its end. use: the Chinese name of the function. send(part) gets
+  // the sound. onLost({ code, message }) comes when the microphone is unplugged, not after our own end() or release().
+  function liveMicrophone(use, { send, onLost }) {
+    let microphone, context, sound;
+    let free = () => {};
+    let ending = false, released = false;
+    const close = () => {
+      microphone?.getTracks().forEach((track) => track.stop());
+      if (context && context.state !== "closed") context.close().catch(() => {});
+    };
+    const lose = () => {
+      if (ending || released) return;
+      onLost({ code: "microphone_lost", message: `麥克風中斷了，可能是拔掉了，所以${use}停止了。請接好麥克風，再按一次。` });
+    };
+    return {
+      async open() {   // no sound goes out before start()
+        if (navigator.locks) free = await takeMicrophone();
+        if (released) return free();   // stopped while it waited
+        microphone = await openMicrophone(use);
+        if (released) return close();   // stopped while the browser asked the user
+        microphone.getTracks().forEach((track) => { track.onended = lose; });
+        context = new AudioContext({ sampleRate: SOUND_RATE });
+        sound = await openSound(context, microphone, send);
+      },
+      start: () => sound.start(),
+      async end() {   // it returns when the last sound went out. The lock stays until release()
+        ending = true;
+        await sound.end();
+        close();
+      },
+      release() {   // at once, also before open() is ready
+        released = true;
+        close();
+        free();
+      },
+    };
+  }
+
+  // 即時字幕. The rules are in shell/ai_captions.py: it also has the form of the messages.
   async function captions({ onText, languages, keywords } = {}) {
     captionsUsed = true;
     refuseWhenMicrophoneIsUsed();
-    let microphone, context, sound, socket, end;
-    let free = () => {};
+    let socket, end;
     let lost = null;   // the end when the microphone is gone. The words that VCStage still has come first
     let started = false, stopping = false, over = false;
     let words = { text: "", draft: "" };
     const finished = new Promise((resolve) => { end = resolve; });
-    const closeSound = () => {
-      microphone?.getTracks().forEach((track) => track.stop());
-      if (context && context.state !== "closed") context.close().catch(() => {});
-    };
+    const microphone = liveMicrophone("即時字幕", {
+      send: (part) => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(part);
+      },
+      onLost: (why) => {
+        lost = why;
+        if (started) stop();
+        else failStart(fail(why.message, why.code));
+      },
+    });
     const finish = (code, message) => {
       if (over) return;
       over = true;
       captioning.delete(current);
-      closeSound();
-      free();
+      microphone.release();
       socket?.close();   // the shell then closes its connection to the router at once
       end({ code, message });
     };
@@ -448,8 +491,7 @@ const ai = (() => {
       if (!stopping && !over) {
         stopping = true;
         if (started) {
-          sound.end().then(() => {
-            closeSound();
+          microphone.end().then(() => {
             if (!over) socket.send(JSON.stringify({ type: "stop" }));   // the shell gives the last words, and then the end
           });
         } else {
@@ -464,12 +506,6 @@ const ai = (() => {
     const show = (text, draft) => {
       words = { text, draft };
       onText?.({ text, draft });
-    };
-    const loseMicrophone = () => {   // the browser says it when the microphone is unplugged, not after our own stop
-      if (over || stopping) return;
-      lost = { code: "microphone_lost", message: "麥克風中斷了，可能是拔掉了，所以即時字幕停止了。請接好麥克風，再按一次。" };
-      if (started) stop();
-      else failStart(fail(lost.message, lost.code));
     };
     let failStart;
     const startFailed = new Promise((_, reject) => { failStart = reject; });
@@ -504,18 +540,10 @@ const ai = (() => {
       };
     });
     const open = async () => {
-      if (navigator.locks) free = await takeMicrophone();
-      if (over) return free();   // stopped while it waited
-      microphone = await openMicrophone("即時字幕");
-      if (over) return closeSound();   // stopped while the browser asked the user
-      microphone.getTracks().forEach((track) => { track.onended = loseMicrophone; });
-      context = new AudioContext({ sampleRate: SOUND_RATE });
-      sound = await openSound(context, microphone, (part) => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(part);
-      });
+      await microphone.open();
       if (over) return;
       await connect();
-      if (!stopping) sound.start();
+      if (!stopping) microphone.start();
     };
     try {
       await Promise.race([open(), finished, startFailed]);   // a stop does not wait, and it is not a failure
