@@ -3,9 +3,9 @@
 網頁和 VCStage 之間是一條 WebSocket，VCStage 和 router 之間是另一條。網頁只拿到文字，拿不到金鑰。
 聲音和文字只在記憶體，不存檔，也不寫進記錄。
 
-網頁送來：{"type": "start"}，然後是聲音（PCM16、24 kHz、單聲道），最後是 {"type": "stop"}。
+網頁送來：{"type": "start"}，可以加上 languages 和 keywords，然後是聲音（PCM16、24 kHz、單聲道），最後是 {"type": "stop"}。
 網頁收到：{"type": "started"}、{"type": "words", "text", "draft"}，最後一定是 {"type": "ended", "code", "message"}。
-結束的 code：stopped、time_limit_reached、no_words，或失敗的 code（共用的在 ai.ERRORS）。
+結束的 code：stopped、time_limit_reached、no_words，或失敗的 code（共用的在 ai.ERRORS，另外有 wrong_languages 和 wrong_keywords）。
 沒有 started 就 ended，是還沒開始就失敗。瀏覽器看不到連線被拒絕的原因，所以錯誤都在接受連線以後才送。
 """
 
@@ -33,7 +33,16 @@ from .ai_access import Access, FirstOf, with_model
 from .page_question import PageLeft
 
 RATE = 24000             # 每秒幾個聲音的點。每一點 2 個 byte
-LANGUAGES = ("zh-tw", "en")
+LANGUAGES = ("zh-tw", "en")   # 網頁沒有寫時
+
+# 網頁可以給的語言和難聽懂的字。格式來自 https://developers.openai.com/api/docs/guides/realtime-transcription（2026-12-26）：
+# 語言是 ISO 639-1 或 639-3 的代碼，只有 zh 可以加地區。關鍵字不可以有 < 和 >，也不可以換行。
+# 文件沒有寫數量和長度的上限，所以下面三個數字是估計值。AI 服務不認識的代碼由它自己拒絕。
+LANGUAGE = re.compile(r"[a-z]{2,3}|zh-[a-z]{2}")
+NOT_IN_KEYWORD = "<>\r\n"
+MOST_LANGUAGES = 10
+MOST_KEYWORDS = 100
+LONGEST_KEYWORD = 50     # 字
 
 # 自動停的時間，從 router 開始聽算起。網頁不能改（docs/adr/0015）
 LIMIT_SECONDS = 15 * 60
@@ -129,6 +138,7 @@ class Captions:
         self._told = ("", "")
         self._sound: asyncio.Queue[bytes | None] = asyncio.Queue()   # None：網頁按了停止
         self._begun = asyncio.Event()
+        self._session: dict = {}             # 網頁說開始以後才有
         self._has_microphone = False
         self._started_at: float | None = None
         self._new_words_at = 0.0
@@ -185,8 +195,10 @@ class Captions:
                 if self._stop_at is None:
                     self._sound.put_nowait(sound)
                 continue
-            kind = json_object(message.get("text")).get("type")
+            told = json_object(message.get("text"))
+            kind = told.get("type")
             if kind == "start" and not self._begun.is_set():
+                self._session = session(read_languages(told.get("languages")), read_keywords(told.get("keywords")))
                 self._begun.set()
             elif kind == "stop" and self._begun.is_set():
                 if self._stop_at is None:
@@ -211,7 +223,7 @@ class Captions:
     async def _work(self) -> tuple[str, str]:
         await self._begun.wait()
         await self._take_microphone()
-        await self._line.start(session())
+        await self._line.start(self._session)
         self._started_at = self._new_words_at = clock()
         await self.tell(type="started")
         return await first(self._read_router(), self._send_sound())
@@ -261,11 +273,44 @@ class Captions:
             self._all_said.set()
 
 
-def session() -> dict:
+def read_languages(languages) -> list[str]:
+    """網頁送來的語言。沒有寫時用 LANGUAGES。"""
+    if languages is None:
+        return list(LANGUAGES)
+    check_list(languages, "wrong_languages", "語言", '["zh-tw", "en"]', MOST_LANGUAGES)
+    if not languages:
+        raise AiError("wrong_languages", "語言至少要有 1 個。不寫 languages 時，聽中文和英文。")
+    if not all(LANGUAGE.fullmatch(language) for language in languages):
+        raise AiError("wrong_languages", "語言要寫代碼，而且全部小寫，例如 zh-tw（台灣中文）、en（英文）、ja（日文）。只有中文可以加地區。")
+    return languages
+
+
+def read_keywords(keywords) -> list[str]:
+    """網頁送來的人名、地名和其他難聽懂的字。"""
+    if keywords is None:
+        return []
+    check_list(keywords, "wrong_keywords", "關鍵字", '["九份", "芋圓"]', MOST_KEYWORDS)
+    if not all(word.strip() for word in keywords):
+        raise AiError("wrong_keywords", "關鍵字不可以是空白。")
+    if any(sign in word for word in keywords for sign in NOT_IN_KEYWORD):
+        raise AiError("wrong_keywords", "關鍵字不可以有 < 或 >，也不可以換行。")
+    if any(len(word) > LONGEST_KEYWORD for word in keywords):
+        raise AiError("wrong_keywords", f"關鍵字太長了，每一個最多 {LONGEST_KEYWORD} 字。")
+    return keywords
+
+
+def check_list(values, code: str, word: str, example: str, most: int) -> None:
+    if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+        raise AiError(code, f"{word}要寫成文字的清單，例如 {example}。")
+    if len(values) > most:
+        raise AiError(code, f"{word}太多了，最多 {most} 個。")
+
+
+def session(languages: list[str], keywords: list[str]) -> dict:
     """router 會自己寫上模型的名稱，所以這裡沒有。"""
     return {"type": "transcription", "audio": {"input": {
         "format": {"type": "audio/pcm", "rate": RATE},
-        "transcription": {"languages": list(LANGUAGES)},
+        "transcription": {"languages": languages, **({"keywords": keywords} if keywords else {})},
         "turn_detection": None,   # gpt-live-transcribe 不會找停頓，所以每個模型都由 Parts 來找
     }}}
 

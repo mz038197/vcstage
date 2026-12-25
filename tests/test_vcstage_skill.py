@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from shell import page_question, peas_agreement, peas_tools
+from shell import ai_captions, page_question, peas_agreement, peas_tools
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / ".agents" / "skills" / "vcstage"
@@ -93,3 +93,43 @@ def test_the_student_reads_what_happens_with_peas_when_a_page_names_no_agent(cas
 
 def test_the_skill_has_one_copy():
     assert not (REPO / ".claude" / "skills" / "vcstage").exists()
+
+
+# --- 即時字幕 in the documents
+
+
+def test_each_code_of_the_captions_that_a_page_reads_about_is_a_code_of_vcstage():
+    comment, program = text_of(REPO / "stage" / "ai.js").split("\nconst ai =")
+    told = set(re.findall(r'"([a-z]+(?:_[a-z]+)*)"', comment.split("結束的 code")[1].split("// 例子")[0]))
+    ends = {code for code, _ in (ai_captions.STOPPED, ai_captions.TIME_LIMIT, ai_captions.NO_WORDS)}
+    assert ends | {"microphone_lost", "busy", "not_open", "class_not_started", "wrong_languages", "wrong_keywords"} <= told
+    in_shell = "".join(text_of(REPO / "shell" / name) for name in ("ai.py", "ai_captions.py", "this_computer.py"))
+    assert [code for code in told if f'"{code}"' not in in_shell + program] == []
+
+
+def test_the_limits_of_the_captions_in_the_documents_are_the_limits_of_vcstage():
+    minutes, quiet = f"{ai_captions.LIMIT_SECONDS // 60} 分鐘", f"{ai_captions.NO_WORDS_SECONDS // 60} 分鐘"
+    comment = text_of(REPO / "stage" / "ai.js").split("\nconst ai =")[0]
+    students, teacher = text_of(SETUP).split("\n## 給老師")
+    for text in (comment, students):
+        assert f"一次最多 {minutes}" in text and f"連續 {quiet}沒有新的字" in text
+    assert f"最久到 {minutes}的上限" in teacher
+    assert f"最多等 {ai_captions.STOP_SECONDS:.0f} 秒" in comment and f"{ai_captions.START_SECONDS:.0f} 秒還不能開始" in comment
+    assert f"1 到 {ai_captions.MOST_LANGUAGES} 個" in comment
+    assert f"最多 {ai_captions.MOST_KEYWORDS} 個，每一個最多 {ai_captions.LONGEST_KEYWORD} 字" in comment
+
+
+@pytest.mark.parametrize("path", [SETUP, REPO / ".env.example", REPO / "shell" / "env_key.py", REPO / "stage" / "ai.js",
+                                  SKILL / "SKILL.md", SKILL / "references" / "voice-and-decisions.md"],
+                         ids=lambda path: path.name)
+def test_no_document_has_the_list_without_the_captions(path):
+    text = text_of(path)
+    assert "即時字幕" in text
+    assert re.findall(r"朗讀(?:、|, )語音輸入(?:和| and )決策|(?:這|用|^)三種(?:功能|都| AI)", text, re.MULTILINE) == []
+
+
+def test_the_teacher_reads_which_model_to_open_and_the_price():
+    teacher = text_of(SETUP).split("\n## 給老師")[1]
+    line = next(line for line in teacher.splitlines() if "openai@gpt-live-transcribe" in line)
+    assert "「即時字幕」" in line and "排第一個" in line
+    assert "US$0.017（2026-12-26 的價格）" in teacher

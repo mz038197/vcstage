@@ -1,14 +1,17 @@
-// ai.js：網頁朗讀、語音輸入和決策的唯一入口。
+// ai.js：網頁朗讀、語音輸入、即時字幕和決策的唯一入口。
 // 它把內容送到殼層的 /api/ai/ 下面，每一種功能有自己的網址。課堂金鑰由殼層處理，網頁裡沒有金鑰。
-// 規則都在殼層：共用的在 shell/ai.py，每一種功能的在 shell/ai_speak.py、shell/ai_listen.py 和 shell/ai_decide.py。
+// 規則都在殼層：共用的在 shell/ai.py，每一種功能的在 shell/ai_speak.py、shell/ai_listen.py、
+// shell/ai_captions.py 和 shell/ai_decide.py。
 // 要改這個檔案，也要一起看那裡。
 //
 // 失敗時都丟出 Error：message 是可以直接給使用者看的中文說明，code 給程式判斷（例如 "busy"）。
+// 即時字幕開始以後才失敗時，不丟出 Error，原因在 finished。
 //
 // 每一種功能的規則：
 //   - 只在使用者按了以後才呼叫。不可以在打開網頁時或用計時器自動呼叫，因為會用掉額度。
 //   - 同一種一次一個。上一個還沒做完時，code 是 "busy"。
 //   - 等待時讓開始的按鈕不能按，按鈕上顯示「處理中…」。最多等 60 秒，超過時 code 是 "time_limit"。
+//     即時字幕的等待不一樣，寫在它自己的部分。
 //   - 失敗時不可以自動再試。顯示 message，讓使用者自己決定。
 //   - 只有開這個專案的電腦可以用。別台電腦的 code 是 "not_this_computer"，網頁的其他部分要照常能用。
 //
@@ -86,6 +89,77 @@
 //       talkButton.disabled = false;
 //     }
 //   };
+//
+// 即時字幕：一邊說，字一邊出現在網頁上。規則在 shell/ai_captions.py。
+//   const captions = await ai.captions({ onText });   // 開始聽就回來
+//   ai.stopCaptions();                      // 停止。開始以前的等待和進行中都可以用。沒有即時字幕時也可以呼叫
+//   captions.stop();                        // 一樣是停止，可以呼叫很多次
+//   const { code, message } = await captions.finished;   // 等它結束。message 是結束的原因，可以直接顯示
+//   await ai.captions({ onText, languages: ["ja", "en"], keywords: ["九份", "芋圓"] });   // 換語言，先給難聽懂的字
+//   - 字每次有變化，就呼叫 onText({ text, draft })。text 是已經定下來的全部文字，draft 是後面還可能改的部分。
+//     兩個都是全部，所以直接換掉畫面上的字，不要接在後面。兩個要看得出不同。
+//   - languages：不寫時是 ["zh-tw", "en"]，也就是台灣中文，可以夾雜英文。用小寫的代碼，1 到 10 個。
+//   - keywords：人名、地名和其他難聽懂的字。最多 100 個，每一個最多 50 字，不可以空白、換行，或有 < 和 >。
+//   - 使用者按停止後，最後一句也會變成字，最多等 8 秒。
+//   - 會自己停：一次最多 15 分鐘（code 是 "time_limit_reached"），或連續 3 分鐘沒有新的字（"no_words"）。
+//     這時草稿馬上定下來，最後一刻說的話可能沒有字。網頁不可以自己再開始，要由使用者再按一次。
+//   - 斷線或出錯時也會停，不會自動重連。已經出現的字會留著。關掉或重新整理網頁時，馬上停。
+//   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務轉成字幕」，按以前就看得到。進行中顯示「正在聽」，finished 以後就不要再顯示。
+//   - 「停止」按鈕永遠可以按，等待時也一樣。等待時被停止，不算失敗：ai.captions 不丟出 Error，finished 的 code 是 "stopped"。
+//   - 一次一個，也不能和語音輸入同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
+//   - VCStage 不存聲音和文字。
+//
+//   結束的 code（在 finished）：
+//     "stopped"             使用者停止了
+//     "time_limit_reached"  到 15 分鐘
+//     "no_words"            3 分鐘沒有新的字
+//     "microphone_lost"     麥克風中途斷了。開始以前就斷時，是丟出 Error
+//     其他                   斷線或出錯，例如 "network" 和 "failed"
+//   不能開始的 code（丟出 Error）：
+//     "microphone_blocked"、"no_microphone"、"microphone_failed"   沒有權限、沒有麥克風、麥克風打不開
+//     "busy"                上一個還沒做完，或正在用語音輸入
+//     "not_open"            老師還沒開放即時字幕，要問老師
+//     "class_not_started"   課堂還沒開始
+//     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
+//     "wrong_languages"、"wrong_keywords"   languages 或 keywords 的格式不對，message 會說怎麼寫
+//     "time_limit"          15 秒還不能開始
+//     "failed"              AI 服務不能用。也可能是它不認識 languages 裡的代碼
+//     "captions_failed"     這個瀏覽器不能用
+//     另外有 "network"、"too_many" 和 "not_this_computer"
+//
+// 例子（即時字幕）：
+//   <button id="captionButton">開始字幕</button>
+//   <button id="stopCaptionButton">停止字幕</button>
+//   <small>聲音會送到 AI 服務轉成字幕。</small>
+//   <p id="captionStatus" role="status"></p>
+//   <p style="white-space: pre-wrap"><span id="captionText"></span><span id="captionDraft" style="opacity: 0.6; text-decoration: underline dotted"></span></p>
+//   <script src="ai.js"></script>
+//   <script>
+//     stopCaptionButton.onclick = () => {
+//       if (captionButton.disabled) captionStatus.textContent = "正在停止…";
+//       ai.stopCaptions();
+//     };
+//     captionButton.onclick = async () => {
+//       captionButton.disabled = true;
+//       captionStatus.textContent = "準備中…";
+//       const before = captionText.textContent && captionText.textContent + "\n";   // 上一次的字留著
+//       try {
+//         const captions = await ai.captions({
+//           onText: ({ text, draft }) => {
+//             captionText.textContent = before + text;
+//             captionDraft.textContent = draft;
+//           },
+//         });
+//         captionStatus.textContent = "正在聽";
+//         const end = await captions.finished;
+//         captionStatus.textContent = end.message;   // 結束的原因
+//       } catch (e) {
+//         captionStatus.textContent = e.message;
+//       } finally {
+//         captionButton.disabled = false;
+//       }
+//     };
+//   </script>
 
 const ai = (() => {
   const fail = (message, code) => Object.assign(new Error(message), { code });
@@ -338,7 +412,7 @@ const ai = (() => {
     };
   }
 
-  async function captions({ onText } = {}) {
+  async function captions({ onText, languages, keywords } = {}) {
     refuseWhenMicrophoneIsUsed();
     let microphone, context, sound, socket, end;
     let free = () => {};
@@ -395,7 +469,7 @@ const ai = (() => {
         if (started) finish(code, message);
         else reject(fail(message, code));
       };
-      socket.onopen = () => socket.send(JSON.stringify({ type: "start" }));
+      socket.onopen = () => socket.send(JSON.stringify({ type: "start", languages, keywords }));   // the shell checks them
       socket.onmessage = ({ data }) => {
         if (over) return;
         const message = JSON.parse(data);
