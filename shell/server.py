@@ -1649,7 +1649,7 @@ async def ai_live_captions(page: WebSocket):
 
 @app.websocket("/api/ai/call")   # 即時通話（docs/adr/0016）
 async def ai_live_call(page: WebSocket):
-    await ai_call.call(page, ai_access(), MOCK)
+    await ai_call.call(page, ai_access(), ROOT, MOCK)
 
 
 # --- database: the stage's db.js calls this. All database rules are in shell/db.py (docs/adr/0004).
