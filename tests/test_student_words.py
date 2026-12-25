@@ -61,6 +61,12 @@ def test_the_documents_of_the_student_do_not_say_app():
         assert wrong(text.splitlines()) == []
 
 
+def test_the_student_does_not_read_what_only_the_teacher_needs():
+    """The prices, and the models that the teacher opens in the router."""
+    students = (REPO / "SETUP.md").read_text(encoding="utf-8").split("\n## 給老師")[0]
+    assert re.findall(r"US\$|openai@|\brouter\b", students) == []
+
+
 def test_the_check_finds_the_word_and_only_the_word():
     program = '"""App 的說明"""\ndef f(x):\n    "找不到 App"\n    return f"找不到 App {x}"\n'
     assert wrong(in_program(program)) == ["找不到 App"]

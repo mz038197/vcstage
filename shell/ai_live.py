@@ -247,13 +247,17 @@ class RouterLine:
 
     async def events(self) -> AsyncIterator[dict]:
         """router 送來的事件。連線結束時丟 AiError。router 結束時先送 error，再關閉。
-        沒有關閉的 error 是 AI 服務的，連線還會繼續，所以只在它是最後一個事件時才算。"""
+        沒有關閉的 error 是 AI 服務的，連線還會繼續，所以只在它是最後一個事件時才算。
+        我們送的事件有 event_id，而且被拒絕時，給 {"type": "refused", "event_id"}。原文不給。"""
         problem = None
         try:
             async for message in self._connection:
                 event = json_object(message)
                 if event.get("type") == "error":
                     problem = self._entry.refused(event)
+                    error = event.get("error")
+                    if isinstance(error, dict) and error.get("event_id"):
+                        yield {"type": "refused", "event_id": error["event_id"]}
                 else:
                     problem = None
                     yield event

@@ -1,12 +1,14 @@
 """即時通話：使用者在網頁上和 AI 用聲音對話（docs/adr/0016）。和 router 的連線、網頁那一邊的順序在 ai_live.py，
-錯誤的說明在 ai.py，金鑰的選法在 ai_access.py。
+工具在 ai_call_tools.py，錯誤的說明在 ai.py，金鑰的選法在 ai_access.py。
 
 網頁和 VCStage 之間是一條 WebSocket，VCStage 和 router 之間是另一條。網頁的訊息不會原樣轉給 router。
 聲音只在記憶體，不存檔，也不寫進記錄。兩個方向的聲音都是 PCM16、24 kHz、單聲道，用二進位的訊息送。
 
 網頁送來：
-  {"type": "start", "instructions"}，可以加上 greeting、words 和 voice，然後是麥克風的聲音
+  {"type": "start", "instructions"}，可以加上 greeting、words、voice 和 tools，然後是麥克風的聲音
   {"type": "heard", "item", "ms"}：回答 interrupted。AI 的這一句只播到 ms 毫秒。沒有在播時不送
+  {"type": "tool_result", "id", "ok"}：回答 run_tool。ok 是 true 時可以有 result，是給 AI 的文字。
+    ok 是 false 時有 message，是失敗的原因。沒有要求過的、第二次的和太晚的結果不算，通話會繼續
   {"type": "stop"}：掛斷
 網頁收到：
   {"type": "started"}：接通了
@@ -14,6 +16,8 @@
   {"type": "interrupted"}：使用者開始說話，馬上丟掉還沒播的聲音
   {"type": "words", "turns"}：雙方到現在的全部文字，照對話的順序。每一句是 {"who": "user" 或 "ai", "text", "done"}。
     done 是 true 時，這一句不會再有新的字。words 是 false 時不送
+  {"type": "tool", "name", "title", "state"}：AI 用工具。state 是 started、done 或 failed。failed 時還有 message，是完整的原因
+  {"type": "run_tool", "id", "name", "values"}：請網頁執行它自己的功能，再用同一個 id 送 tool_result
   {"type": "ended", "code", "message"}：最後一定是這個
 結束的 code：stopped、time_limit_reached、no_activity、class_ended、replaced，或失敗的 code。15 分鐘、3 分鐘沒動靜和下課
 都由 router 判斷，這裡不計時。沒有 started 就 ended，是還沒接通就失敗。
@@ -25,6 +29,7 @@ import asyncio
 import base64
 import time
 from collections import defaultdict
+from pathlib import Path
 
 from starlette.websockets import WebSocket
 from websockets.exceptions import ConnectionClosed
@@ -32,12 +37,16 @@ from websockets.exceptions import ConnectionClosed
 from . import ai
 from .ai import AiError
 from .ai_access import Access, FirstOf
+from .ai_call_tools import CallTool, PageRuns, ToolCalls, read_tools
 from .ai_live import RATE, TRANSCRIPT, Entry, InOrder, Live, RouterLine, answers_to, first, sound_event
 
+# AI 說什麼語言。例外（例如練習英文）也只寫在這裡
+LANGUAGE_RULE = "- 用台灣中文說話。"
+
 # 每一通電話都有的規則，放在學生寫的 instructions 前面。這是給 AI 的指示，不是鎖（docs/adr/0016）
-RULES = """\
+RULES = f"""\
 你正在用聲音和使用者即時通話。一定要先遵守這些規則：
-- 用台灣中文說話。
+{LANGUAGE_RULE}
 - 說話簡短，一次一兩句，不要唸出符號或清單。
 - 對方還沒說話就輪到你說時，用一句話打招呼。
 - 新增、修改或刪除資料以前，先複誦你聽到的內容，問對方對不對。等對方同意，才使用工具。
@@ -71,19 +80,20 @@ clock = time.monotonic   # 測試可以換掉它，所以不用真的等
 AI_TRANSCRIPT = "response.output_audio_transcript."   # AI 的文字：後面是 delta 或 done
 
 
-async def call(page: WebSocket, access: Access, mock: bool) -> None:
-    """一次即時通話，從網頁連上到結束。mock：模擬模式，不讀金鑰，也不連線。"""
+async def call(page: WebSocket, access: Access, root: Path, mock: bool) -> None:
+    """一次即時通話，從網頁連上到結束。root：專案的資料夾，「我的工具」在裡面。mock：模擬模式，不讀金鑰，也不連線。"""
     if mock:
         from .mock_call import MockCallLine
         line = MockCallLine()
     else:
         line = RouterLine(access, ENTRY, START_SECONDS, clock)
-    await Call(page, line, clock).hold()
+    await Call(page, line, clock, root).hold()
 
 
 class Call(Live):
-    def __init__(self, page: WebSocket, line, clock):
+    def __init__(self, page: WebSocket, line, clock, root: Path):
         super().__init__(page, line, clock, ai.CALLING)
+        self._root = root
         self._begun = asyncio.Event()
         self._session: dict = {}         # 網頁說開始以後才有
         self._greets = True              # AI 先說話
@@ -92,6 +102,8 @@ class Call(Live):
         self._told: list[dict] = []      # 網頁有的文字
         self._new_words = asyncio.Event()
         self._to_router: asyncio.Queue[dict] = asyncio.Queue()
+        self._page_runs = PageRuns(self.tell)
+        self._tools = ToolCalls([], self._to_router.put_nowait, self.tell)
         self._answer = None              # AI 最新的回答的 id
         self._cut = None                 # 被打斷的回答的 id。它晚到的聲音不給網頁
         self._speaking: str | None = None   # 網頁現在收的是 AI 的哪一句
@@ -118,6 +130,12 @@ class Call(Live):
             await self._tell_words()
 
     async def _read_page(self) -> tuple[str, str]:
+        try:
+            return await self._take_from_page()
+        finally:
+            self._tools.end()
+
+    async def _take_from_page(self) -> tuple[str, str]:
         async for told in self.from_page():
             kind = "sound" if isinstance(told, bytes) else told.get("type")
             if self._begun.is_set() == (kind == "start"):   # 第一個一定是 start，而且只有一個
@@ -126,12 +144,17 @@ class Call(Live):
                 self._to_router.put_nowait(sound_event(told))
             elif kind == "start":
                 self._shows_words = read_words(told.get("words"))
-                self._session = session(read_instructions(told.get("instructions")), read_voice(told.get("voice")),
-                                        self._shows_words)
+                instructions, voice = read_instructions(told.get("instructions")), read_voice(told.get("voice"))
                 self._greets = read_greeting(told.get("greeting"))
+                tools = await asyncio.to_thread(read_tools, told.get("tools"), self._root,
+                                                self._page_runs.run)
+                self._tools = ToolCalls(tools, self._to_router.put_nowait, self.tell)
+                self._session = session(instructions, voice, self._shows_words, tools)
                 self._begun.set()
             elif kind == "heard":
                 self._cut_item(told.get("item"), told.get("ms"))
+            elif kind == "tool_result":
+                self._page_runs.take(told)
             elif kind == "stop":
                 return STOPPED
             else:
@@ -153,7 +176,8 @@ class Call(Live):
         await self._microphone.take()
         await self._line.start(self._session)
         await self.tell(type="started")
-        return await first(self._read_router(), self._write_router(), self._keep_telling_words())
+        return await first(self._read_router(), self._write_router(), self._keep_telling_words(),
+                           self._tools.run())
 
     async def _write_router(self) -> None:
         try:
@@ -175,6 +199,7 @@ class Call(Live):
         """一直收，不等網頁播完。"""
         async for event in self._line.events():
             kind = event.get("type")
+            self._tools.take(event)
             too_late = self._cut is not None and event.get("response_id") == self._cut   # 被打斷的回答
             if kind == "response.created":
                 response = event.get("response")
@@ -284,7 +309,7 @@ def read_voice(voice) -> str:
     return voice
 
 
-def session(instructions: str, voice: str, words: bool) -> dict:
+def session(instructions: str, voice: str, words: bool, tools: list[CallTool]) -> dict:
     """router 會自己寫上模型的名稱，所以這裡沒有。"""
     sound = {"type": "audio/pcm", "rate": RATE}
     transcription = {"transcription": {"languages": list(LANGUAGES)}} if words else {}
@@ -292,6 +317,7 @@ def session(instructions: str, voice: str, words: bool) -> dict:
         "type": "realtime",
         "instructions": RULES + instructions,
         "output_modalities": ["audio"],
+        **({"tools": [tool.definition() for tool in tools]} if tools else {}),
         "audio": {
             # OpenAI 判斷使用者說完了沒有，也會在使用者插話時取消 AI 的回答。router 不收 idle_timeout_ms
             # 使用者的文字要另外付費，所以不顯示時不打開。AI 的文字一定會有

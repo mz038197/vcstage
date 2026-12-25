@@ -1,7 +1,8 @@
 """What only 即時通話 has on the WebSocket of the fake router (fake_router_realtime.py): no intent in the address.
 
 The test is OpenAI and says what happens: begins_answer(), places(), speaks(), words(), calls_tool(), ends_answer(),
-hears_user(), user_is_ready() and user_words(). An interruption is hears_user() while an answer is open. The router ends a call with ends(code): ENDS has the codes.
+hears_user(), user_is_ready() and user_words(). An interruption is hears_user() while an answer is open.
+As OpenAI, it takes each result of a tool, and it refuses a response.create while an answer is open. The router ends a call with ends(code): ENDS has the codes.
 
 The events have the fields of https://developers.openai.com/api/reference/resources/realtime/server-events (2026-12-26). The codes
 and the first settings are from vans_coding_router: voice_conversation_end.py, voice_conversation.py and errors.py in src/domain.
@@ -27,15 +28,22 @@ class CallConnection(Connection):
         super().__init__(http, changed)
         self.answer = None              # the id of the open answer
         self._answers = 0
+        self._slow = False
         self._output: list[dict] = []   # the complete items of the open answer
 
     # --- what the AI does
 
-    def begins_answer(self):
+    def begins_answer(self, slow=False):
+        """slow: the event is still on its way when VCStage asks for an answer."""
         self._answers += 1
-        self.answer, self._output = f"resp_{self._answers}", []
-        self.says("response.created", response={"id": self.answer, "status": "in_progress", "output": []})
+        self.answer, self._output, self._slow = f"resp_{self._answers}", [], slow
+        if not slow:
+            self._tells_of_answer()
         return self.answer
+
+    def _tells_of_answer(self):
+        self._slow = False
+        self.says("response.created", response={"id": self.answer, "status": "in_progress", "output": []})
 
     def speaks(self, item, sound, answer=None):
         """Sound of the AI, PCM16. answer: another answer than the open one, for sound that comes late."""
@@ -94,6 +102,13 @@ class CallConnection(Connection):
 
     def take(self, event, realtime):
         super().take(event, realtime)
-        if event["type"] == "conversation.item.truncate":
+        if event["type"] == "conversation.item.create" and not self._slow:   # a slow answer comes before all other events
+            self.says("conversation.item.added", previous_item_id=None, item={"id": "result", **event["item"]})
+        elif event["type"] == "response.create" and self.answer:
+            if self._slow:
+                self._tells_of_answer()
+            self.says("error", error={"type": "invalid_request_error", "code": "conversation_already_has_active_response",
+                                      "message": "own words of OpenAI", "event_id": event.get("event_id")})
+        elif event["type"] == "conversation.item.truncate":
             self.says("conversation.item.truncated",
                       **{name: event[name] for name in ("item_id", "content_index", "audio_end_ms")})
