@@ -91,7 +91,7 @@ class RealPeas:
         try:
             peas_sessions.create(chats_folder(root, file) / f"{id}.jsonl", name)
         except OSError as error:
-            raise MitacError("寫不了這個對話的檔案。請關掉正在使用 .vcstage 資料夾的程式，再試一次。") from error
+            raise MitacError(peas_sessions.IN_USE) from error
         return id
 
     def delete_session(self, place, file, session_id: str) -> None:
@@ -198,6 +198,7 @@ class Run:
             while before and not before.ended.wait(WAIT_SECONDS):   # two replies must not write one chat file
                 if self._stopped:
                     return
+            peas_sessions.read_rows(self._chat.file)   # a broken file must not get to the program: it would lose a part of it
             program = self._client.program(self._root)
             with self._lock:
                 if self._stopped:

@@ -3,6 +3,7 @@ Only the HTTP entries of VCStage are used. fake_peas.py takes the place of the p
 
 import json
 
+import pytest
 from clients import this_computer
 from fake_router import router  # noqa: F401 (router is a fixture)
 from peas_project import peas, stage  # noqa: F401 (fixtures)
@@ -69,3 +70,85 @@ def test_a_long_chat_shows_the_old_messages_and_not_the_summary(peas):
     assert peas.history("第一則") == [("user", "第一則"), ("agent", "你說：第一則")]
     assert "摘要" not in peas.open("第一則").text
     assert words(peas.say("第二則")) == "你說：第二則" and len(peas.history("第一則")) == 4
+
+
+# --- a broken file
+
+
+WAYS = {
+    "not JSON": lambda lines: [lines[0], lines[1][:-9], *lines[2:]],
+    "half of the file": lambda lines: [lines[0], lines[1], lines[2][:5]],
+    "zeros": lambda lines: [b"\0" * 400],
+    "empty": lambda lines: [],
+    "no first line": lambda lines: lines[1:],
+    "not UTF-8": lambda lines: [*lines, '{"role": "user", "content": "舊"}'.encode("big5")],
+    "not an object": lambda lines: [*lines, b"[]"],
+    "an unknown role": lambda lines: [*lines, b'{"role": "robot", "content": "x"}'],
+    "a text that is no text": lambda lines: [*lines, b'{"role": "user", "content": null}'],
+    "broken tool calls": lambda lines: [*lines, b'{"role": "assistant", "content": "", "tool_calls": [{"name": "run", "args": 5}]}'],
+}
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_a_broken_chat_stays_as_it_is_and_the_others_work(peas, way):
+    peas.say("好的")
+    peas.new_chat()
+    peas.say("壞的")
+    file = next(path for path in peas.chat_files() if "壞的" in path.read_text(encoding="utf-8"))
+    broken = b"\n".join(WAYS[way](file.read_bytes().splitlines()))
+    file.write_bytes(broken)
+    error = peas.error("還在嗎")   # it is still the open one
+    assert "壞了" in error["error"] and file.name in error["error"] and len(peas.starts()) == 2
+    peas.restart()
+    assert sorted(peas.sessions()) == ["壞的", "好的"]
+    answer = peas.open("壞的")
+    assert not answer.is_success and "壞了" in answer.json()["error"] and file.name in answer.json()["error"]
+    assert file.read_bytes() == broken
+    assert peas.history("好的") == [("user", "好的"), ("agent", "你說：好的")]
+    assert words(peas.say("繼續")) == "你說：繼續"
+    assert peas.delete("壞的").status_code == 200 and peas.sessions() == ["好的"]
+
+
+@pytest.mark.parametrize("content", [None, b"", b"{", b"[]", b'{"name": 5}', b'{"name": "x", "notes": {"1": 5}}', b"\xff"])
+def test_a_chat_without_its_name_gets_the_first_message_as_its_name(peas, content):
+    peas.say("第一句話 很長很長很長很長很長很長很長")
+    [file] = peas.chat_files()
+    if content is None:
+        file.with_suffix(".json").unlink()
+    else:
+        file.with_suffix(".json").write_bytes(content)
+    peas.restart()
+    assert peas.sessions() == ["第一句話 很長很長很長很長很長很長很長"[:20]]
+    peas.history(peas.sessions()[0])
+    assert peas.say("再來")[-1] == {"done": True} and len(peas.history(peas.sessions()[0])) == 4
+
+
+def test_a_chat_with_two_broken_files_is_still_in_the_list(peas):
+    peas.say("壞的")
+    [file] = peas.chat_files()
+    file.write_bytes(b"{")
+    file.with_suffix(".json").write_bytes(b"{")
+    peas.new_chat()
+    peas.say("好的")
+    assert len(peas.sessions()) == 2 and "好的" in peas.sessions()
+
+
+def test_other_files_in_the_folder_are_no_chats(peas):
+    peas.say("你好")
+    [file] = peas.chat_files()
+    file.with_name(file.name + ".tmp").write_text("half", encoding="utf-8")   # a program that ended in the middle of a save
+    for name in ("notes.json", "notes.jsonl", "desktop.ini"):
+        file.with_name(name).write_text("{}", encoding="utf-8")
+    file.with_name("a" * 32 + ".tmp").mkdir()
+    peas.restart()
+    assert peas.sessions() == ["你好"]
+
+
+def test_an_id_is_no_path(peas):
+    peas.say("你好")
+    [file] = peas.chat_files()
+    peas.turns_to("cook", "廚師")
+    for wrong in (f"../captain/{file.stem}", file.stem, file.stem.upper(), "", "con", str(file.with_suffix(""))):
+        for what in ("open", "delete"):
+            assert this_computer().post(f"/api/session/{what}", json={"session_id": wrong}).status_code == 404
+    assert file.exists()

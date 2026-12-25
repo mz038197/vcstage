@@ -16,9 +16,13 @@ from pathlib import Path
 
 from .agent_files import read_json, write_json
 from .agent_list import with_file
-from .mitac import session_list, without_note
+from .mitac import MitacError, session_list, without_note
 
 ID = re.compile(r"[0-9a-f]{32}")   # it becomes a part of a path
+NO_NAME = "（讀不到名稱的對話）"
+IN_USE = "讀不了或寫不了這個對話的檔案。請關掉正在使用 .vcstage 資料夾的程式，再試一次。"
+BROKEN = ("這個對話的檔案壞了，所以不能打開，也不能接著聊。VCStage 沒有改它，它還在 .vcstage/peas/chats/{folder}/{file}。"
+          "其他對話照樣能用，也可以按「新對話」。")
 
 
 def chat_file(folder: Path, id: str) -> Path | None:
@@ -32,7 +36,16 @@ def about(file: Path) -> Path:
 
 
 def read_about(file: Path) -> dict | None:
-    return read_json(about(file), lambda data: isinstance(data.get("name"), str) and isinstance(data.get("notes", {}), dict))
+    """None: it is missing or broken. Then the chat still works, without its name and its notes."""
+    try:
+        return read_json(about(file), is_good)
+    except OSError:   # another program uses it
+        return None
+
+
+def is_good(data: dict) -> bool:
+    notes = data.get("notes", {})
+    return isinstance(data.get("name"), str) and isinstance(notes, dict) and all(isinstance(note, str) for note in notes.values())
 
 
 def create(file: Path, name: str) -> None:
@@ -40,14 +53,35 @@ def create(file: Path, name: str) -> None:
 
 
 def listed(folder: Path) -> list[dict]:
-    """mitac.session_list() of one agent."""
-    found = []
-    for id in sorted({path.stem for path in (folder.iterdir() if folder.is_dir() else ()) if path.suffix in (".jsonl", ".json")}):
-        file = folder / f"{id}.jsonl"
-        known = read_about(file)
-        found.append({"id": id, "sessionName": known["name"],
-                      "lastUpdateTime": (file if file.exists() else about(file)).stat().st_mtime})
-    return session_list(found)
+    """mitac.session_list() of one agent. A broken chat is in it too: the student must know that it is there."""
+    try:
+        ids = {path.stem for path in folder.iterdir() if path.suffix in (".jsonl", ".json") and ID.fullmatch(path.stem)}
+    except FileNotFoundError:   # nobody chatted with it yet
+        return []
+    except OSError as error:
+        raise MitacError(IN_USE) from error
+    files = [folder / f"{id}.jsonl" for id in sorted(ids)]
+    return session_list([{"id": file.stem, "sessionName": name_of(file), "lastUpdateTime": updated(file)} for file in files])
+
+
+def name_of(file: Path) -> str:
+    known = read_about(file)
+    if known:
+        return known["name"]
+    try:   # as server.py makes it
+        first = next((one["text"] for one in messages(file) if one["role"] == "user"), "")
+    except MitacError:
+        first = ""
+    return " ".join(first.split())[:20] or NO_NAME
+
+
+def updated(file: Path) -> float:
+    for path in (file, about(file)):   # the second one: nobody got an answer yet
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            pass
+    return 0
 
 
 def messages(file: Path) -> list[dict]:
@@ -74,8 +108,29 @@ def add_note(file: Path, note: str) -> None:
 
 
 def read_rows(file: Path) -> list[dict]:
+    """The lines of peas-agent-core, or a MitacError. It is strict: peas-agent-core leaves out a line that it cannot read, and
+    its next save deletes that line. So nobody may go on with such a chat."""
     try:
         data = with_file(file.read_bytes)   # fast: on Windows, PEAS cannot replace the file at this moment
     except FileNotFoundError:   # nobody got an answer yet
         return []
-    return [json.loads(line) for line in data.decode("utf-8").split("\n") if line.strip()]
+    except OSError as error:
+        raise MitacError(IN_USE) from error
+    try:
+        rows = [json.loads(line) for line in data.decode("utf-8").split("\n") if line.strip()]
+    except (ValueError, RecursionError):   # bad UTF-8 is a ValueError too
+        rows = []
+    if not rows or not is_first(rows[0]) or not all(is_message(row) for row in rows[1:]):
+        raise MitacError(BROKEN.format(file=file.name, folder=file.parent.name))
+    return rows[1:]
+
+
+def is_first(row) -> bool:
+    return isinstance(row, dict) and row.get("_type") == "metadata"
+
+
+def is_message(row) -> bool:
+    if not isinstance(row, dict) or row.get("role") not in ("user", "assistant", "tool") or not isinstance(row.get("content"), str):
+        return False
+    calls = row.get("tool_calls") or []
+    return isinstance(calls, list) and all(isinstance(call, dict) and isinstance(call.get("args"), dict) for call in calls)
