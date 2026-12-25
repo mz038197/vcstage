@@ -29,6 +29,7 @@ from .mitac import MitacError
 from .page_agents import Found, to_change
 from .peas_chat import PLACE
 from .peas_choices import path as extra_path
+from .peas_sessions import InUse
 from .project_agents_list import Row, row_of, with_pages
 
 PLAN_SECONDS = 600   # as for the plans of ProjectAgents
@@ -325,6 +326,8 @@ class PeasAgents:
                 peas_agreement.forget(self._root, plan.file)   # a new agent with this file name must ask again
                 try:
                     self._delete_chats(plan.file)
+                except InUse as elsewhere:   # another VCStage
+                    raise Stop("chat_running", str(elsewhere))
                 except (MitacError, OSError):
                     raise Stop("not_written", CHATS_STAY)
             except BaseException:

@@ -5,17 +5,25 @@
     <id>.json    what only VCStage knows: the name, and what VCStage itself said in a reply. PEAS never opens it
 
 So no file has two writers, and what the student reads is what the agent remembers, also after a crash.
+
+Another VCStage can have the same project open. So a reply holds the lock of its chat, from before the read until after the last
+write, and 刪除 needs that lock too: .vcstage/peas/chat-locks/<id>.lock. The system frees it when VCStage ends, also after a
+crash. The PEAS program ends then too, but possibly a moment later. When it saves in that moment, it can only be the reply that
+the crash cut off: it is in the chat, or the next reply writes over it. No reply that the student got to its end is lost.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from contextlib import suppress
+import time
+from contextlib import contextmanager, suppress
 from pathlib import Path
+from typing import IO, Iterator
 
 from .agent_files import read_json, write_json
-from .agent_list import with_file
+from .agent_list import RETRY_SECONDS, with_file
+from .agent_window import AlreadyOpen, take_lock
 from .mitac import MitacError, session_list, without_note
 
 ID = re.compile(r"[0-9a-f]{32}")   # it becomes a part of a path
@@ -23,6 +31,11 @@ NO_NAME = "（讀不到名稱的對話）"
 IN_USE = "讀不了或寫不了這個對話的檔案。請關掉正在使用 .vcstage 資料夾的程式，再試一次。"
 BROKEN = ("這個對話的檔案壞了，所以不能打開，也不能接著聊。VCStage 沒有改它，它還在 .vcstage/peas/chats/{folder}/{file}。"
           "其他對話照樣能用，也可以按「新對話」。")
+ANSWERS_ELSEWHERE = "另一個 VCStage 視窗正在用這個對話。請等它回答完，再試一次，或按「新對話」。"
+
+
+class InUse(MitacError):
+    """Another VCStage has the lock."""
 
 
 def chat_file(folder: Path, id: str) -> Path | None:
@@ -66,20 +79,74 @@ def remove(file: Path) -> None:
         with_file(lambda: path.unlink(missing_ok=True))
 
 
-def listed(folder: Path, in_use: set[Path]) -> list[dict]:
-    """mitac.session_list() of one agent. A broken chat is in it too: the student must know that it is there.
-    in_use: the hidden files that a reply can still write. The other hidden ones are from before a crash, so they go now."""
+# --- one writer, also with a second VCStage
+
+
+def lock(file: Path, wait: bool = True) -> IO:
+    """The lock of this chat, for free(), or an InUse. It never waits for a reply, only for a short look of another program."""
+    return _lock(file.parent, file.stem, wait)
+
+
+def free(file: Path, held: IO) -> None:
+    held.close()
+    if not file.exists() and not about(file).exists():   # its id never comes back
+        with suppress(OSError):
+            _lock_path(file.parent, file.stem).unlink()
+
+
+@contextmanager
+def door(folder: Path) -> Iterator[None]:
+    """For a moment, no reply of this agent starts in any VCStage."""
+    held = _lock(folder, f"agent-{folder.name}")
+    try:
+        yield
+    finally:
+        held.close()
+
+
+def _lock_path(folder: Path, name: str) -> Path:
+    return folder.parent.parent / "chat-locks" / f"{name}.lock"   # not in the folder: 刪除 of the agent renames that one
+
+
+def _lock(folder: Path, name: str, wait: bool = True) -> IO:
+    path = _lock_path(folder, name)
+    for seconds in (*(RETRY_SECONDS if wait else ()), None):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            return take_lock(path)
+        except AlreadyOpen as error:
+            if seconds is None:
+                raise InUse(ANSWERS_ELSEWHERE) from error
+        except OSError as error:
+            if seconds is None:
+                raise MitacError(IN_USE) from error
+        time.sleep(seconds)
+
+
+# --- the list and the messages
+
+
+def files_in(folder: Path) -> list[Path]:
+    """All chats of one agent, also the hidden ones."""
     try:
         ids = {path.stem for path in folder.iterdir() if path.suffix in (".jsonl", ".json") and ID.fullmatch(path.stem)}
     except FileNotFoundError:   # nobody chatted with it yet
         return []
     except OSError as error:
         raise MitacError(IN_USE) from error
-    files = [folder / f"{id}.jsonl" for id in sorted(ids)]
-    for file in filter(is_hidden, files):
-        if file not in in_use:
-            with suppress(OSError):   # the next call tries again
+    return [folder / f"{id}.jsonl" for id in sorted(ids)]
+
+
+def listed(folder: Path) -> list[dict]:
+    """mitac.session_list() of one agent. A broken chat is in it too: the student must know that it is there."""
+    files = files_in(folder)
+    for file in filter(is_hidden, files):   # from before a crash, or a reply still runs. That one has the lock
+        with suppress(MitacError, OSError):   # the next call tries again
+            held = lock(file, wait=False)
+            try:
                 remove(file)
+            finally:
+                free(file, held)
     return session_list([{"id": file.stem, "sessionName": name_of(file), "lastUpdateTime": updated(file)}
                          for file in files if chat_file(folder, file.stem)])
 

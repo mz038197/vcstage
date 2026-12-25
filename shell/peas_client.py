@@ -15,7 +15,7 @@ import uuid
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import IO, Callable, Iterator
 
 from . import (agent_files, ai, my_tools, peas_install, peas_model, peas_sessions, peas_tools, peas_vans_mcp, platform_errors,
                router_link)
@@ -33,6 +33,8 @@ NOT_FOR_PEAS = ("LANGSMITH_", "LANGCHAIN_", "DDGS_PROXY")
 PAGE_LIMIT_NOTE = f"（我已經用了 {MAX_TOOL_ROUNDS} 輪工具，所以先停在這裡。）"   # nobody can go on with a Session that is not kept
 LIMIT_NOTE = f"（我已經用了 {MAX_TOOL_ROUNDS} 輪工具，所以先停在這裡。要我接著做的話，請說「繼續」。）"
 NO_CHAT = "找不到這個對話。請按「新對話」再試一次。"
+CHAT_ELSEWHERE = "另一個 VCStage 視窗正在用這個對話，所以沒有刪除。請等它回答完，再試一次。"
+AGENT_ELSEWHERE = "這個 agent 正在另一個 VCStage 視窗回答，所以什麼都沒有刪。請等它回答完，再試一次。"
 AGAIN = "再試一次，就會重新啟動它。"
 WHY_GONE = {
     ENDED: "PEAS 的程式自己結束了{code}，所以沒有回答完。" + AGAIN,
@@ -76,7 +78,7 @@ class RealPeas:
         self._root, self.my_tools_port = root, my_tools_port
         self._lock = threading.Lock()   # for the chats and for the program
         self._chats: dict[str, Chat] = {}
-        self._hidden: set[Path] = set()   # the chat files of deleted Sessions with a reply that still runs
+        self._locks: dict[Path, IO] = {}   # the locks of the chat files that a reply of this VCStage can write
         self._program: PeasProcess | None = None
         self._closed = False
 
@@ -84,7 +86,7 @@ class RealPeas:
 
     def list_sessions(self, place, file) -> list[dict]:
         with self._lock:
-            return peas_sessions.listed(chats_folder(self._root(), file), self._hidden)
+            return peas_sessions.listed(chats_folder(self._root(), file))
 
     def session_history(self, place, file, session_id: str) -> list[dict]:
         with self._lock:
@@ -111,6 +113,8 @@ class RealPeas:
             chat = self._chat(place, file, session_id)
             try:
                 self._remove(chat)
+            except peas_sessions.InUse as error:
+                raise MitacError(CHAT_ELSEWHERE) from error
             except OSError as error:
                 raise MitacError("刪不掉這個對話的檔案。請關掉正在使用 .vcstage 資料夾的程式，再試一次。") from error
             chat.deleted = True
@@ -120,16 +124,31 @@ class RealPeas:
         folder = chats_folder(self._root(), file)
         gone = folder.with_name(f"{file}-deleted-{uuid.uuid4().hex}")   # no Agent 設定 can have this name
         with self._lock:
-            try:   # the whole folder at once: when one file is in use, all stay
-                folder.rename(gone)
-            except FileNotFoundError:
-                pass   # nobody chatted with it yet
+            self._put_away(folder, gone)
             for chat in [chat for chat in self._chats.values() if chat.ids == (place, file)]:
                 chat.deleted = True
                 del self._chats[chat.id]
-                with suppress(OSError):
+                with suppress(MitacError, OSError):
                     self._remove(chat)
         shutil.rmtree(gone, ignore_errors=True)
+
+    def _put_away(self, folder: Path, gone: Path) -> None:
+        """No other VCStage writes one of the chats, or an InUse. The replies of this one end by themselves: release()."""
+        held: dict[Path, IO] = {}
+        try:
+            with peas_sessions.door(folder):
+                try:
+                    for file in peas_sessions.files_in(folder):
+                        if file not in self._locks:
+                            held[file] = peas_sessions.lock(file)
+                    folder.rename(gone)   # the whole folder at once: when one file is in use, all stay
+                except FileNotFoundError:
+                    pass   # nobody chatted with it yet
+                finally:
+                    for file, lock in held.items():
+                        peas_sessions.free(file, lock)
+        except peas_sessions.InUse as error:
+            raise peas_sessions.InUse(AGENT_ELSEWHERE) from error
 
     def run_sse(self, place, file, session_id: str, text: str, after_stop: bool = False) -> ReplyStream:
         root = self._root()
@@ -185,17 +204,27 @@ class RealPeas:
             return
         if chat.writer:
             peas_sessions.hide(chat.file)
-            self._hidden.add(chat.file)
-        else:
+            return
+        lock = peas_sessions.lock(chat.file)
+        try:
             peas_sessions.remove(chat.file)
+        finally:
+            peas_sessions.free(chat.file, lock)
 
     def claim(self, chat: Chat, run: Run) -> bool:
-        """Two replies must not write one chat file. False: another one still runs."""
+        """Two replies must not write one chat file. False: another one still runs. An InUse: one of another VCStage runs."""
         with self._lock:
             if chat.deleted:
                 raise NotFoundError(NO_CHAT)
             if chat.writer:
                 return False
+            if chat.file:
+                with peas_sessions.door(chat.file.parent):
+                    lock = peas_sessions.lock(chat.file)
+                if peas_sessions.chat_file(chat.file.parent, chat.id) is None:   # another VCStage deleted it a moment ago
+                    peas_sessions.free(chat.file, lock)
+                    raise NotFoundError(NO_CHAT)
+                self._locks[chat.file] = lock
             chat.writer = run
             return True
 
@@ -203,10 +232,12 @@ class RealPeas:
         """The reply that had the chat ended, or it did not start."""
         with self._lock:
             chat.writer = None
+            if chat.file is None:
+                return
             if chat.deleted:
-                self._hidden.discard(chat.file)
                 with suppress(OSError):   # it is hidden, and list_sessions tries again
-                    self._remove(chat)
+                    peas_sessions.remove(chat.file)
+            peas_sessions.free(chat.file, self._locks.pop(chat.file))
 
 
 class Run:
