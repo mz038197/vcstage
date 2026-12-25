@@ -117,7 +117,7 @@ FAILURES = [
     (401, "wrong_credential_type", 401, "key_rejected", "金鑰"),
     (403, "api_key_not_started", 403, "class_not_started", "課堂還沒開始"),
     (403, "tts_disabled", 403, "not_open", "老師還沒開放"),
-    (403, "model_not_allowed", 403, "not_open", "老師還沒開放"),   # the class session has 學生自選
+    (403, "model_not_allowed", 403, "not_open", "老師還沒開放"),   # and its list shows no other model
     (413, None, 413, "too_long", "太長"),
     (503, "upstream_busy", 429, "too_many", "很多人"),
     (429, None, 429, "too_many", "很多人"),
