@@ -30,7 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
 from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, agents_that_stay,
-               ai_captions, ai_listen, ai_speak,
+               ai_captions, ai_interpret, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands,
@@ -1645,6 +1645,11 @@ async def ai_decide_text(request: Request):
 @app.websocket("/api/ai/captions")   # 即時字幕（docs/adr/0015）
 async def ai_live_captions(page: WebSocket):
     await ai_captions.captions(page, ai_access(), MOCK)
+
+
+@app.websocket("/api/ai/interpret")   # 即時口譯（VC-600）
+async def ai_live_interpret(page: WebSocket):
+    await ai_interpret.interpret(page, ai_access(), MOCK)
 
 
 # --- database: the stage's db.js calls this. All database rules are in shell/db.py (docs/adr/0004).

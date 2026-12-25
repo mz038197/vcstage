@@ -1,4 +1,5 @@
-"""一直開著連線的聲音功能（例如即時字幕）共用的部分：和 router 的 WebSocket、麥克風的鎖（docs/adr/0015）。
+"""一直開著連線的聲音功能（例如即時字幕）共用的部分：和 router 的 WebSocket、和網頁的 WebSocket、麥克風的鎖
+（docs/adr/0015）。
 金鑰和模型的選法在 ai_access.py，錯誤的說明在 ai.py。
 
 每一種功能用 Entry 寫出它在 router 的入口：網址、模型清單、什麼時候算開始，和 router 的 code。
@@ -14,10 +15,11 @@ import logging
 import ssl
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Callable, Mapping
+from typing import AsyncIterator, Awaitable, Callable, Mapping
 from urllib.parse import urlencode
 
 import requests
+from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidMessage, WebSocketException
 
@@ -27,6 +29,8 @@ from .ai_access import Access, FirstOf, with_model
 from .page_question import PageLeft
 
 RATE = 24000             # 每秒幾個聲音的點。每一點 2 個 byte（PCM16、單聲道）
+
+MOST_BYTES = 16 * 1024 * 1024   # router 的一個事件最多這麼大，和 router 從 OpenAI 收的上限一樣。聲音可以很長
 
 # 等待的上限。估計值。
 CLOSE_SECONDS = 0.5      # 關掉 router 的連線時，等它回答。要比 VCStage 關閉時等的 1 秒短
@@ -97,6 +101,76 @@ class Microphone:
             ai.MICROPHONE.release()
 
 
+class Page:
+    """網頁那一邊的連線。網頁送來 {"type": "start"}，然後是聲音（PCM16），最後是 {"type": "stop"}。
+    read() 只收進來，不等 router，所以網頁離開或按停止時馬上知道。
+    clock：看時間的函式。start(訊息)：網頁說開始時檢查它，不對時丟 AiError。"""
+
+    def __init__(self, socket: WebSocket, clock: Callable[[], float], start: Callable[[dict], None]):
+        self._socket, self._clock, self._start = socket, clock, start
+        self.begun = asyncio.Event()         # 網頁說了開始
+        self.sound: asyncio.Queue[bytes | None] = asyncio.Queue()   # None：網頁按了停止
+        self.stop_at: float | None = None    # 什麼時候按了停止
+
+    async def tell(self, **message) -> None:
+        await self._send(self._socket.send_json(message))
+
+    async def play(self, sound: bytes) -> None:
+        """給網頁播的聲音（PCM16、單聲道、RATE）。"""
+        await self._send(self._socket.send_bytes(sound))
+
+    async def _send(self, sending: Awaitable[None]) -> None:
+        try:
+            await sending
+        except (WebSocketDisconnect, RuntimeError):
+            raise PageLeft from None
+
+    async def read(self):
+        """一直收，直到網頁離開（PageLeft），或送來不對的內容（AiError）。"""
+        while True:
+            message = await self._socket.receive()
+            if message["type"] == "websocket.disconnect":
+                raise PageLeft
+            sound = message.get("bytes")
+            if sound is not None:
+                if not self.begun.is_set() or len(sound) % 2:
+                    raise AiError("bad_request")
+                if self.stop_at is None:
+                    self.sound.put_nowait(sound)
+                continue
+            told = json_object(message.get("text"))
+            kind = told.get("type")
+            if kind == "start" and not self.begun.is_set():
+                self._start(told)
+                self.begun.set()
+            elif kind == "stop" and self.begun.is_set():
+                if self.stop_at is None:
+                    self.stop_at = self._clock()
+                    self.sound.put_nowait(None)
+            else:
+                raise AiError("bad_request")
+
+    async def serve(self, line, microphone: Microphone, work: Callable[[], Awaitable[tuple[str, str]]],
+                    tell_last: Callable[[], Awaitable[None]]) -> None:
+        """一次即時的功能，從接受連線以後到結束。line：RouterLine，或模擬模式的。
+        work()：回傳結束的 code 和說明，失敗時丟 AiError。tell_last()：說結束以前，把剩下的給網頁。"""
+        try:
+            try:
+                code, message = await work()
+            except AiError as error:
+                code, message = error.code, error.message
+            finally:   # 先關掉，網頁知道結束時就可以再開始
+                try:
+                    await line.close()
+                finally:
+                    microphone.free()
+            await tell_last()
+            await self.tell(type="ended", code=code, message=message)
+            await self._socket.close()
+        except (PageLeft, WebSocketDisconnect, RuntimeError):   # RuntimeError：已經斷了還要關
+            pass   # 沒有人會收到
+
+
 class DirectConnect(connect):
     """不跟著轉址走，所以不把金鑰和聲音送到別的網址。"""
 
@@ -158,7 +232,7 @@ class RouterLine:
     async def _open(self, key: str, model: str, session: dict, secure: ssl.SSLContext | None) -> None:
         connection = self._connection = await DirectConnect(
             self._entry.address(model), additional_headers={"Authorization": f"Bearer {key}"}, ssl=secure,
-            logger=SILENT_LOG, compression=None, open_timeout=None, close_timeout=CLOSE_SECONDS)
+            logger=SILENT_LOG, compression=None, max_size=MOST_BYTES, open_timeout=None, close_timeout=CLOSE_SECONDS)
         try:
             with suppress(ConnectionClosed):   # router 可能已經拒絕並關閉。原因還沒讀，在下面的 recv()
                 await self.send({"type": "session.update", "session": session})

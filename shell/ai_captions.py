@@ -18,14 +18,13 @@ import base64
 import re
 import time
 
-from starlette.websockets import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocket
 from websockets.exceptions import ConnectionClosed
 
 from . import taiwan
 from .ai import AiError
 from .ai_access import Access, FirstOf
-from .ai_live import CHECK_SECONDS, RATE, Entry, Microphone, RouterLine, first, json_object
-from .page_question import PageLeft
+from .ai_live import CHECK_SECONDS, RATE, Entry, Microphone, Page, RouterLine, first
 
 LANGUAGES = ("zh-tw", "en")   # 網頁沒有寫時
 
@@ -74,49 +73,33 @@ clock = time.monotonic   # 測試可以換掉它，所以不用真的等
 TRANSCRIPT = "conversation.item.input_audio_transcription."
 
 
-async def captions(page: WebSocket, access: Access, mock: bool) -> None:
+async def captions(socket: WebSocket, access: Access, mock: bool) -> None:
     """一次即時字幕，從網頁連上到結束。mock：模擬模式，不讀金鑰，也不連線。"""
-    await page.accept()
+    await socket.accept()
     if mock:
         from .mock_captions import MockLine
         line = MockLine()
     else:
         line = RouterLine(access, ENTRY, START_SECONDS, clock)
     microphone = Microphone(clock)
-    one = Captions(page, line, microphone)
-    try:
-        try:
-            code, message = await one.run()
-        except AiError as error:
-            code, message = error.code, error.message
-        finally:   # 先關掉，網頁知道結束時就可以再開始
-            try:
-                await line.close()
-            finally:
-                microphone.free()
-        await one.tell_last_words()
-        await one.tell(type="ended", code=code, message=message)
-        await page.close()
-    except (PageLeft, WebSocketDisconnect, RuntimeError):   # RuntimeError：已經斷了還要關
-        pass   # 沒有人會收到
+    one = Captions(socket, line, microphone)
+    await one.page.serve(line, microphone, one.run, one.tell_last_words)
 
 
 class Captions:
-    """網頁和 router 中間的工作。讀網頁的人只收進來，不等 router，所以網頁離開或按停止時馬上知道。"""
+    """網頁和 router 中間的工作。"""
 
-    def __init__(self, page: WebSocket, line, microphone: Microphone):
-        self._page, self._line, self._microphone = page, line, microphone
+    def __init__(self, socket: WebSocket, line, microphone: Microphone):
+        self.page = Page(socket, clock, self._start)
+        self._line, self._microphone = line, microphone
         self._words = Words()
         self._to_taiwan = False
         self._told = ("", "")
         self._heard = ""                     # 轉成台灣繁體以前的字
-        self._sound: asyncio.Queue[bytes | None] = asyncio.Queue()   # None：網頁按了停止
-        self._begun = asyncio.Event()
         self._session: dict = {}             # 網頁說開始以後才有
         self._keywords: list[str] = []
         self._started_at: float | None = None
         self._new_words_at = 0.0
-        self._stop_at: float | None = None
         self._sent = 0                       # 送了多長的聲音，用點算
         self._commits = 0                    # 送了幾段。每一段都會有文字，或失敗
         self._all_sent = False               # 最後一段也送了
@@ -124,13 +107,7 @@ class Captions:
 
     async def run(self) -> tuple[str, str]:
         """回傳結束的 code 和說明。失敗時丟 AiError，網頁離開時丟 PageLeft。"""
-        return await first(self._read_page(), self._work(), self._watch_time())
-
-    async def tell(self, **message) -> None:
-        try:
-            await self._page.send_json(message)
-        except (WebSocketDisconnect, RuntimeError):
-            raise PageLeft from None
+        return await first(self.page.read(), self._work(), self._watch_time())
 
     async def tell_last_words(self) -> None:
         """結束以後，草稿不會再改，所以全部都是定下來的文字。"""
@@ -146,39 +123,18 @@ class Captions:
             now = in_taiwan(*now, self._keywords)
         if now != self._told:
             self._told = now
-            await self.tell(type="words", text=now[0], draft=now[1])
+            await self.page.tell(type="words", text=now[0], draft=now[1])
 
-    async def _read_page(self):
-        while True:
-            message = await self._page.receive()
-            if message["type"] == "websocket.disconnect":
-                raise PageLeft
-            sound = message.get("bytes")
-            if sound is not None:
-                if not self._begun.is_set() or len(sound) % 2:
-                    raise AiError("bad_request")
-                if self._stop_at is None:
-                    self._sound.put_nowait(sound)
-                continue
-            told = json_object(message.get("text"))
-            kind = told.get("type")
-            if kind == "start" and not self._begun.is_set():
-                languages, self._keywords = read_languages(told.get("languages")), read_keywords(told.get("keywords"))
-                self._to_taiwan = is_for_taiwan(languages)
-                self._session = session(languages, self._keywords)
-                self._begun.set()
-            elif kind == "stop" and self._begun.is_set():
-                if self._stop_at is None:
-                    self._stop_at = clock()
-                    self._sound.put_nowait(None)
-            else:
-                raise AiError("bad_request")
+    def _start(self, told: dict) -> None:
+        languages, self._keywords = read_languages(told.get("languages")), read_keywords(told.get("keywords"))
+        self._to_taiwan = is_for_taiwan(languages)
+        self._session = session(languages, self._keywords)
 
     async def _watch_time(self) -> tuple[str, str]:
         """和其他的工作分開，所以 router 或網頁很慢時，也會準時結束。"""
         while True:
-            now, stopping = clock(), self._stop_at is not None
-            if stopping and (self._started_at is None or now - self._stop_at >= STOP_SECONDS):
+            now, stopping = clock(), self.page.stop_at is not None
+            if stopping and (self._started_at is None or now - self.page.stop_at >= STOP_SECONDS):
                 return STOPPED
             if self._started_at is not None:
                 if now - self._started_at >= LIMIT_SECONDS:
@@ -188,13 +144,13 @@ class Captions:
             await asyncio.sleep(CHECK_SECONDS)
 
     async def _work(self) -> tuple[str, str]:
-        await self._begun.wait()
+        await self.page.begun.wait()
         await self._microphone.take()
         if self._to_taiwan:
             await asyncio.to_thread(taiwan.load)   # 第一次要讀檔案，所以不在 event loop
         await self._line.start(self._session)
         self._started_at = self._new_words_at = clock()
-        await self.tell(type="started")
+        await self.page.tell(type="started")
         return await first(self._read_router(), self._send_sound())
 
     async def _read_router(self) -> tuple[str, str]:
@@ -204,7 +160,7 @@ class Captions:
                 await self._tell_words()
                 self._look_if_all_said()
         except AiError as error:
-            if self._stop_at is None:
+            if self.page.stop_at is None:
                 raise AiError(error.code, BROKEN.get(error.code)) from None
         return STOPPED   # 使用者已經按了停止，所以斷線不是失敗
 
@@ -212,7 +168,7 @@ class Captions:
         parts = Parts()
         size = 2 * round(RATE * LISTEN_SECONDS)
         try:
-            while (sound := await self._sound.get()) is not None:
+            while (sound := await self.page.sound.get()) is not None:
                 for start in range(0, len(sound), size):
                     piece = sound[start:start + size]
                     await self._append(piece)
