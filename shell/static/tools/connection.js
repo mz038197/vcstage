@@ -1,7 +1,9 @@
 // 工具連線 in the title row: the light, the button 測試連線, and what to check after a failed test.
+// "unused": the agent 來源 is PEAS and 我的工具 works, so there is nothing to show (docs/adr/0014).
 
 const CONNECTION_EVERY_MS = 2000;
-const CONNECTION_TEXT = {off: ["offline", "沒有啟動"], waiting: ["setup", "還沒接通"], connected: ["ok", "已接通"]};
+const CONNECTION_TEXT = {off: ["offline", "沒有啟動"], waiting: ["setup", "還沒接通"], connected: ["ok", "已接通"],
+  unused: ["", ""]};
 
 let CONNECTION = null;        // the last /api/connection answer; null = no answer yet
 let CONNECTION_ASKED = 0;     // the number of the newest question, so that a late answer cannot replace a newer one
@@ -32,8 +34,9 @@ async function testConnection(){
 
 function showConnection(connection){
   CONNECTION = connection;
-  const [dot, text] = CONNECTION_TEXT[connection.state], off = connection.state === "off";
-  document.getElementById("connection").hidden = false;
+  const [dot, text] = CONNECTION_TEXT[connection.state], off = connection.state === "off", unused = connection.state === "unused";
+  if (unused) TEST_PROBLEM = "";
+  document.getElementById("connection").hidden = unused;
   document.getElementById("connection-dot").className = "dot " + dot;
   setText("connection-state", text);
   const button = document.getElementById("connection-test");

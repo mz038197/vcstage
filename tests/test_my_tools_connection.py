@@ -3,9 +3,11 @@
 import asyncio
 import gc
 import json
+import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 import requests
@@ -505,3 +507,63 @@ def test_the_mock_agent_changes_no_data_in_a_test(run_app, monkeypatch):
         assert client.sessions == {}
 
     run_app(while_open)
+
+
+# --- the agent 來源 PEAS: VansPod takes no part, and only a failure is shown (docs/adr/0014)
+def use_peas(root):
+    (root / "agent-source.json").write_text('{"source": "peas"}', encoding="utf-8")
+
+
+def on_screen(*answers) -> list[str]:
+    """What the student reads in the page after each of these answers."""
+    tests = Path(__file__).resolve().parent
+    done = subprocess.run(["node", str(tests / "tools_connection_page.js"), str(tests.parent / "shell" / "static")],
+                          input=json.dumps(answers), capture_output=True, encoding="utf-8", timeout=30)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_with_peas_the_page_shows_no_connection_when_the_tools_work(run_app):
+    seen = []
+
+    def while_open():
+        seen.append(connection())
+        use_peas(run_app.root)
+        seen.append(connection())
+        (run_app.root / "agent-source.json").unlink()
+        seen.append(connection())
+
+    run_app(while_open)
+    builder, with_peas, builder_again = on_screen(*seen)
+    assert with_peas == ""
+    assert "還沒接通" in builder and "測試連線" in builder and builder_again == builder
+
+
+def test_with_peas_the_checks_of_an_older_test_go_away(run_app, platform):
+    platform.events = [SAYS_DONE]
+    seen = []
+
+    def while_open():
+        seen.append(press_test().json())
+        use_peas(run_app.root)
+        seen.append(connection())
+
+    run_app(while_open)
+    failed, with_peas = on_screen(*seen)
+    assert "VansPod" in failed and with_peas == ""
+
+
+def test_with_peas_the_page_says_why_the_tools_do_not_work_and_how_to_repair_it(run_app):
+    use_peas(run_app.root)
+    first = tool_port.start(run_app.root)
+    seen = []
+    try:
+        run_app(lambda: seen.append(connection()))
+        (run_app.root / "agent-source.json").unlink()
+        run_app(lambda: seen.append(connection()))
+    finally:
+        first.stop()
+    with_peas, builder = on_screen(*seen)
+    assert "沒有啟動" in with_peas and "由先開的 VCStage 提供" in with_peas and "uv run app" in with_peas
+    assert "VansPod" not in with_peas and "Agent Builder" not in with_peas and "測試連線" not in with_peas
+    assert "由先開的 VCStage 提供" in builder and "uv run app" not in builder   # as before

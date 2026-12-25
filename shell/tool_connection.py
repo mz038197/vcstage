@@ -1,7 +1,8 @@
 """工具連線: what VCStage last saw of the path from VansPod to 我的工具, and 測試連線 (docs/adr/0009).
 
 The rules are in docs/design/my-tools-page.md, section 6. The entries are in my_tools_page.py. server.py has the
-login, so it gives the function that asks the 聊天對象. This file must not import mcp: the page opens also when
+login, so it gives the function that asks the 聊天對象. With the agent 來源 PEAS, VansPod takes no part, and the page shows
+only a tool port that did not start (docs/adr/0014). This file must not import mcp: the page opens also when
 the tool port cannot start.
 """
 
@@ -10,6 +11,7 @@ from __future__ import annotations
 from typing import Awaitable, Callable, Protocol
 
 from .page_question import PageQuestionError, WaitingPage
+from .peas_tools import MY_TOOLS, no_server
 
 TEST_SECONDS = 60.0   # a test is one short reply, so it does not wait as long as a 網頁提問
 LIST_TOOL = "list_my_tools"
@@ -35,22 +37,26 @@ AskAgent = Callable[[str, WaitingPage, Callable[[], None], Callable[[dict], None
 
 class ToolConnection:
     """port: the running tool port, or None with the reason in problem.
-    cannot_test: why the student cannot test now, or None. partner: the name of the 聊天對象, or None."""
+    cannot_test: why the student cannot test now, or None. partner: the name of the 聊天對象, or None.
+    uses_vanspod: False with the agent 來源 PEAS. The student can change it while the page is open."""
 
     def __init__(self, port: Port | None, problem: str, cannot_test: Callable[[], str | None], ask: AskAgent,
-                 partner: Callable[[], str | None]):
+                 partner: Callable[[], str | None], uses_vanspod: Callable[[], bool] = lambda: True):
         self._port, self._problem, self._cannot_test, self._ask = port, problem, cannot_test, ask
-        self._partner = partner
+        self._partner, self._uses_vanspod = partner, uses_vanspod
         self._reached_before = False   # only during a test: port.reached from before it
         self._failed = False           # the last finished test did not pass
         self._asked: str | None = None   # who got that test
 
     def state(self) -> dict:
-        """state: off (with message) | waiting | connected. checks: what to look at after a failed test.
+        """state: off (with message) | unused (nothing to show) | waiting | connected. checks: what to look at after a failed test.
         partner: who the test asks, or None when nobody can say it."""
+        uses_vanspod = self._uses_vanspod()
         if self._port is None:
-            return {"ok": True, "state": "off", "message": self._problem, "checks": [], "cannot_test": self._problem,
-                    "partner": None}
+            message = self._problem if uses_vanspod else no_server(MY_TOOLS, self._problem)
+            return {"ok": True, "state": "off", "message": message, "checks": [], "cannot_test": message, "partner": None}
+        if not uses_vanspod:
+            return {"ok": True, "state": "unused", "checks": [], "cannot_test": self._cannot_test(), "partner": None}
         connected = self._port.reached or self._reached_before
         return {"ok": True, "state": "connected" if connected else "waiting",
                 "checks": checks(self._asked) if self._failed and not connected else [], "cannot_test": self._cannot_test(),

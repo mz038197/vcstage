@@ -1783,7 +1783,7 @@ def main() -> None:
         env_key.add_line(ENV_FILE)
     tool_port, problem = start_tool_port()
     connection = ToolConnection(tool_port, problem, why_no_connection_test, ask_for_connection_test,
-                                who_gets_the_connection_test)
+                                who_gets_the_connection_test, uses_agent_builder)
     ports = [port for port in (tool_port, start_tools_page(args.port, connection), start_agent_window(args.port))
              if port is not None]
     url = f"http://127.0.0.1:{args.port}/"
