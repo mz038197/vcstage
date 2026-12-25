@@ -490,9 +490,9 @@ def test_the_same_call_as_one_that_waits_does_not_run_again(talk, slow):
     answers_with(there, ("call_3", "order_snack", hua))
     there.wait_for(lambda: results(there) == [("call_3", DOING)])
     slow.goes_on()
-    there.wait_for(lambda: len(results(there)) == 3)
+    there.wait_for(lambda: asked(there) == 2)   # for call_3, and after the last result
     quiet(there)
-    assert slow.rows() == [("小明", "雞蛋糕"), ("小華", "布丁")]
+    assert slow.rows() == [("小明", "雞蛋糕"), ("小華", "布丁")] and len(results(there)) == 3
 
 
 def test_a_value_that_is_left_out_is_the_same_as_an_empty_one(talk, project):
