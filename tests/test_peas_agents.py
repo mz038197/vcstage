@@ -3,6 +3,8 @@ entries are used: the stage, the 確認視窗 and shell/agent.py. PEAS runs in �
 
 import json
 import os
+import time
+from pathlib import Path
 
 import pytest
 import requests
@@ -12,7 +14,7 @@ from test_agent_list import PIRATE, TEACHER, a_list, project  # noqa: F401  (pro
 from test_agent_source import CAPTAIN, COOK, classroom, real, words  # noqa: F401  (fixtures)
 from window_project import Project
 
-from shell import agent_files, mock, peas_agents, server
+from shell import agent_files, mock, peas_agents, peas_install, router_link, server
 from shell.mitac import NetworkError
 
 FIELDS = {"name": "船長", "purpose": "開船", "personality": "你是一位船長。"}
@@ -516,6 +518,34 @@ def test_send_says_that_a_good_file_counts_already(ship, command):
     (ship.root / "agents" / "cook.md").write_text("壞了", encoding="utf-8")
     code, answer = command("send", "cook")
     assert (code, answer["code"]) == (1, "file_broken") and "cook.md" in answer["message"]
+
+
+def test_send_and_status_say_that_peas_is_not_installed(ship, command, monkeypatch):
+    """The same reason as for a page."""
+    monkeypatch.setattr(server, "MOCK", False)
+    asked = this_computer().post("/api/agent/ask", json={"question": "走", "agent": "船長"}).json()
+    code, answer = run(ship.root, "send", "captain")
+    assert (code, answer["code"], asked["code"]) == (1, "source_closed", "source_closed")
+    assert answer["message"].endswith(asked["error"])   # before it come the words of the 模擬模式, in which the port opened
+    assert "安裝 PEAS" in asked["error"]
+    code, answer = run(ship.root, "status")
+    assert code == 0 and asked["error"] in answer["message"] and len(answer["agents"]) == 2
+    code, answer = run(ship.root, "delete", "captain")   # the window opens. It says why when nothing can be deleted
+    assert (code, answer["code"]) == (3, "waiting")
+
+
+def test_status_says_that_the_link_is_missing(ship, command, monkeypatch):
+    assert "連結" not in command("status")[1]["message"]   # 模擬模式 needs none
+    monkeypatch.setattr(server, "MOCK", False)
+    monkeypatch.setattr(peas_install, "python", lambda _root: (Path("python"), None))
+    link = router_link.path(ship.root)
+    for problem, data in ((router_link.WHY["none"], None), (router_link.WHY["expired"], {"stopped": True}),
+                          (None, {"key": "a-key", "ends_at": time.time() + 60})):
+        if data:
+            agent_files.write_json(link, data)
+        code, answer = run(ship.root, "status", "captain")
+        assert code == 0 and (problem in answer["message"] if problem else "連結" not in answer["message"])
+        assert run(ship.root, "send", "captain")[0] == 0   # the file is good
 
 
 @pytest.mark.parametrize("words", [("list",), ("use", "88", "出題老師")])

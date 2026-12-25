@@ -335,10 +335,23 @@ def chat_source() -> ChatSource:
     if agent_source.load(root).id != agent_source.PEAS:
         return AGENT_BUILDER
     if not MOCK:
-        why = peas_chat.CLOSED if PEAS_CLOSED else peas_install.python(root)[1]
+        why = why_peas_cannot_run()
         return peas_chat.PeasChat(root, None if why else peas(make_real_peas), closed=why or "", needs_link=True)
     from . import mock_peas   # 模擬模式
     return peas_chat.PeasChat(root, peas(mock_peas.MockPeas), mock_peas.PRACTICE)
+
+
+def why_peas_cannot_run() -> str | None:
+    """Why no PEAS agent can answer on this computer, or None. The chat, a 網頁提問 and the Coding Agent get the same reason.
+    The windows ask why_peas_is_closed(): to make or change an agent, the packages are not necessary."""
+    if MOCK:
+        return None
+    return peas_chat.CLOSED if PEAS_CLOSED else peas_install.python(AGENTS_FILE.parent)[1]
+
+
+def link_problem() -> str | None:
+    """Why the linked key does not work, or None. 模擬模式 links nothing."""
+    return None if MOCK else router_link.linked_key(AGENTS_FILE.parent).problem
 
 
 def peas(make):
@@ -998,7 +1011,7 @@ def start_agent_window(stage_port: int):
         pages=pages_now, is_answering=ANSWERING.is_busy, forget_old=forget_old_project)
     url = f"http://127.0.0.1:{stage_port}/"
     STATE.peas_agents = in_peas = make_peas_agents()
-    peas = peas_commands.PeasCommands(in_peas, why_peas_is_closed, url)
+    peas = peas_commands.PeasCommands(in_peas, why_peas_cannot_run, link_problem, url)
     commands = agent_command.Commands(agents, agents_for_command, project_space, url,
                                       mock=MOCK, before=copy_for_mock, read_space=read_space_again,
                                       other_source=lambda requests: None if uses_agent_builder() else peas.commands(requests))
@@ -1056,7 +1069,7 @@ def make_peas_agents() -> peas_agents.PeasAgents:
     return peas_agents.PeasAgents(
         AGENTS_FILE.parent, pages_now, partner, delete_chats, no_reply_of, open_models, why_peas_is_closed,
         is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]), my_tools_port=my_tools_port,
-        link_problem=lambda: None if MOCK else router_link.linked_key(AGENTS_FILE.parent).problem)   # 模擬模式 links nothing
+        link_problem=link_problem)
 
 
 def copy_for_mock() -> None:

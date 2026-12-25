@@ -1,6 +1,7 @@
 """The commands of the Coding Agent (shell/agent.py) while the agent 來源 is PEAS. agent_command.py runs them.
 
-send has nothing to do, because a saved Agent 設定 counts at once. So it says if VCStage can use the file.
+send has nothing to do, because a saved Agent 設定 counts at once. So it says if VCStage can use the file, or why PEAS cannot
+run. status also says when the 連結 is missing.
 list and use are about the Space, so they say why they do not work. delete only opens the window, as with Agent Builder.
 """
 
@@ -16,10 +17,11 @@ USE_THE_NAME = "網頁直接寫 agents/ 裡 Agent 設定的名字，就可以找
 
 
 class PeasCommands:
-    """closed: why PEAS does not work here, or None. url: the address of VCStage for the student."""
+    """closed: why no PEAS agent can answer on this computer, or None. link_problem: why the linked key does not work, or None.
+    url: the address of VCStage for the student."""
 
-    def __init__(self, agents: PeasAgents, closed: Callable[[], str | None], url: str):
-        self._agents, self._closed, self._url = agents, closed, url
+    def __init__(self, agents: PeasAgents, closed: Callable[[], str | None], link_problem: Callable[[], str | None], url: str):
+        self._agents, self._closed, self._link_problem, self._url = agents, closed, link_problem, url
 
     def commands(self, requests: WindowRequests) -> dict[str, Callable[[dict], dict]]:
         def status(given: dict) -> dict:
@@ -36,7 +38,7 @@ class PeasCommands:
             raise no_such_file(file)
         last = requests.now()
         message = "".join([f"這個專案有 {len(rows)} 個 agent。" if file is None else f"這是「{rows[0]['name']}」的狀態。",
-                           "agent 來源是 PEAS，不用登入，也不用送出。", self._closed() or "", *request_says(last)])
+                           "agent 來源是 PEAS，不用登入，也不用送出。", self._closed() or "", self._link_problem() or "", *request_says(last)])
         return {"ok": True, "result": "status", "message": message, "source": "peas", "logged_in": None,
                 "agents": [{**{key: row[key] for key in ROW_FIELDS}, "made_here": True} for row in rows],
                 "other_pages": None, "details": None, "request": about_request(last)}
