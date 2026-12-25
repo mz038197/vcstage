@@ -2,7 +2,8 @@
 
 exec_tools.py of peas-agent-tools runs a command with subprocess.run(). On Windows, that ends only the shell when the time is up,
 and then it waits for each other process that holds the output, such as a dev server. So the tool gets another run() here.
-All its rules stay its own: the blocked words, the folder, the environment, and what the agent reads of a command that ended.
+The model can ask for any time, so this file also has a maximum. All its other rules stay its own: the blocked words, the
+folder, the environment, and what the agent reads of a command that ended.
 Look at that file after an update of peas-agent-tools.
 """
 
@@ -13,6 +14,7 @@ import subprocess
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
+MOST_SECONDS = 10 * 60   # for one command. The chat waits for it, and "停止" does not end it
 MOST_LETTERS = 4000   # of the output of a command that was stopped, as the tool has it for the other ones
 
 
@@ -22,12 +24,14 @@ def install(exec_tools: ModuleType) -> None:
 
     def run(command: str, *, timeout: float, capture_output: bool, creationflags: int = 0, **options) -> subprocess.CompletedProcess:
         """capture_output and creationflags: process_tree.capture() always does what the tool asks for with them."""
+        seconds = min(timeout, MOST_SECONDS)
         try:
-            return tree.capture(command, seconds=timeout, **options)
+            return tree.capture(command, seconds=seconds, **options)
         except subprocess.TimeoutExpired as over:
             said = "".join(exec_tools.decode_process_output(part or b"") for part in (over.output, over.stderr)).strip()
         # The tool writes "Error: " before it
-        raise RuntimeError(f"這個指令超過 {timeout} 秒還沒有結束，所以停掉了它和它打開的程式。"
+        raise RuntimeError(f"這個指令超過 {seconds} 秒還沒有結束，所以停掉了它和它打開的程式。"
+                           + (f"一個指令最多 {MOST_SECONDS} 秒。" if timeout > MOST_SECONDS else "")
                            + (f"停掉以前的輸出：\n{said[:MOST_LETTERS]}" if said else "停掉以前沒有輸出。"))
 
     exec_tools.subprocess = SimpleNamespace(run=run)
