@@ -1,6 +1,6 @@
 # 我的工具: one Python function in one file, run by VCStage on the student's computer
 
-Status: accepted on 2026-12-20. Vans agreed to the design in a comment on VC-333. Amends ADR 0004: the Remote Agent now has a second way to the database. VansPod ADR 0019 and vans-mcp-server ADR 0007 record the other two parts of the path. ADR 0014 amends it: a PEAS agent uses the tool port without VansPod and without a question.
+Status: accepted on 2026-12-20. Vans agreed to the design in a comment on VC-333. Amends ADR 0004: the Remote Agent now has a second way to the database. VansPod ADR 0019 and vans-mcp-server ADR 0007 record the other two parts of the path. ADR 0014 amends it: a PEAS agent uses the tool port without VansPod and without a question. ADR 0016 adds another user: the AI of a 即時通話, only for the tools that the page names.
 
 Students want an agent that does real work in their own project, but it is hard for them to host an MCP server or an API. So VCStage holds the student's tools and runs them. The Coding Agent writes a tool, the student can read it as one Python function, and the Remote Agent uses it:
 
