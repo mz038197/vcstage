@@ -7,21 +7,23 @@ import math
 import struct
 import threading
 import wave
-from pathlib import Path
 
 from . import ai
 from .ai import AiError
+from .ai_access import Access, OnlyModel
 
-# 聲音和格式只寫在這裡。router 不會替模型換名字和格式。這些只適合 openrouter@google/gemini-3.8-flash-tts，
+# 聲音和格式只寫在這裡。router 不會替模型換名字和格式。這些只適合 MODEL，
 # 老師改用別的模型時，要一起換。
 VOICES = ("Kore", "Puck", "Charon", "Aoede")   # 第一個是預設
 FORMAT = "wav"
+MODEL = "openrouter@google/gemini-3.8-flash-tts"
+ONLY = OnlyModel(MODEL, f"現在不能朗讀：老師選了「學生自選」，但沒有開放朗讀用的模型 {MODEL}。請問老師。")
 
 LIMIT = 1000   # 字，文字和語氣各自的上限
 IN_PROGRESS = threading.Lock()
 
 
-async def speak(request, env_file: Path, mock: bool) -> bytes:
+async def speak(request, access: Access, mock: bool) -> bytes:
     """網頁送 {text, voice?, tone?}，回傳 WAV。mock：模擬模式，不讀金鑰，也不連線。"""
     body = await ai.read_json(request)
     text, voice, tone = body.get("text"), body.get("voice") or VOICES[0], body.get("tone") or ""
@@ -37,10 +39,10 @@ async def speak(request, env_file: Path, mock: bool) -> bytes:
         raise AiError("unknown_voice", f"沒有「{voice[:40]}」這個聲音。可以用：{'、'.join(VOICES)}。")
     if mock:
         return fake_sound()
-    sent = {"model": ai.MODEL, "input": text, "voice": voice, "response_format": FORMAT}
+    sent = {"input": text, "voice": voice, "response_format": FORMAT}
     if tone.strip():
         sent["instructions"] = tone
-    return await ai.ask_router(request, IN_PROGRESS, env_file, "/audio/speech", read_sound, json=sent)
+    return await ai.ask_router(request, IN_PROGRESS, access, "/audio/speech", read_sound, only=ONLY, json=sent)
 
 
 def read_sound(response) -> bytes:

@@ -1,4 +1,4 @@
-"""朗讀、語音輸入和決策共用的部分：讀課堂金鑰、呼叫 router、換成中文說明（docs/adr/0012）。
+"""朗讀、語音輸入和決策共用的部分：讀課堂金鑰、呼叫 router、換成中文說明（docs/adr/0012）。用哪一把金鑰和哪一個模型在 ai_access.py。
 
 每一種功能有自己的檔案（例如 ai_speak.py）：檢查網頁送來的內容，用 ask_router() 問一次，再檢查回覆。
 HTTP 入口在 server.py。課堂金鑰和 router 的原文都不可以出現在回覆、錯誤或記錄。
@@ -11,6 +11,7 @@ import io
 import socket
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from typing import Callable
 
@@ -22,7 +23,6 @@ from .page_question import PageLeft
 
 ROUTER = "https://ai.vanscoding.com/v1"
 PORTAL = "https://ai.vanscoding.com/portal"   # 學生在這裡拿課堂金鑰
-MODEL = "vcr-auto"         # 老師在 router 選模型
 KEY_NAME = "VCR_API_KEY"   # .env 的那一格
 TIME_LIMIT = 60.0          # 秒，一次呼叫最多等這麼久
 CHECK_SECONDS = 0.1        # 等待時，多久看一次網頁還在不在、有沒有超過時間
@@ -43,13 +43,12 @@ ERRORS = {
 }
 
 # router 拒絕時的 code，和沒有 code 時的 HTTP 狀態。來源是 vans_coding_router 的 src/domain/errors.py。
-# 課堂的模型選擇是「學生自選」時，vcr-auto 得到 model_not_allowed。
+# 要的模型和老師的設定不合時，是 model_not_allowed，例如「學生自選」時送 vcr-auto。
 ROUTER_CODES = {
     "api_key_not_started": "class_not_started",
     "tts_disabled": "not_open",
     "speech_transcription_disabled": "not_open",
     "decision_disabled": "not_open",
-    "model_not_allowed": "not_open",
     "upstream_busy": "too_many",
 }
 ROUTER_STATUS = {401: "key_rejected", 413: "too_long", 429: "too_many", 504: "time_limit"}
@@ -66,6 +65,13 @@ class AiError(Exception):
         super().__init__(self.message)
 
 
+class ModelNotAllowed(AiError):
+    """router 不讓這堂課用這個模型。它還沒有開始工作，所以可以換一個模型再送。"""
+
+    def __init__(self):
+        super().__init__("not_open")
+
+
 async def read_json(request) -> dict:
     """網頁送來的 JSON 物件。不用 FastAPI 的檢查，因為它的錯誤沒有 error 和 code。"""
     try:
@@ -77,17 +83,19 @@ async def read_json(request) -> dict:
     return body
 
 
-async def ask_router(request, in_progress: threading.Lock, env_file: Path, path: str,
-                     read: Callable[[requests.Response], object], **content):
-    """用 POST 問 router 一次，回傳 read(回覆)。失敗時丟 AiError，網頁離開時丟 PageLeft。不會自動重試。
+async def ask_router(request, in_progress: threading.Lock, access, path: str,
+                     read: Callable[[requests.Response], object], only=None, **content):
+    """用 POST 問 router，回傳 read(回覆)。失敗時丟 AiError，網頁離開時丟 PageLeft。
+    只有 router 拒絕金鑰或模型時，access 才換一個再送。其他的失敗不會自動重試。
 
     in_progress：每一種功能自己的 Lock，所以同一種一次一個，第二個馬上得到 busy。
     read：只收到 HTTP 200 的回覆。內容不對時，由它丟 AiError("failed")。它在別的 thread 執行。
-    content：requests.post 的 json，或 data 和 files。"""
+    access：ai_access.Access。它加上金鑰和模型。only：ai_access.OnlyModel，「學生自選」時只能用這個模型。
+    content：requests.post 的 json，或 data 和 files，不寫 model。"""
     if not in_progress.acquire(blocking=False):
         raise AiError("busy")
     ends = time.monotonic() + TIME_LIMIT
-    call = RouterCall(lambda post: read(post(read_key(env_file), path, content)))
+    call = RouterCall(lambda send: read(access.ask(send, path, only, content)))
     try:
         while not await asyncio.to_thread(call.finished.wait, CHECK_SECONDS):
             if time.monotonic() >= ends:
@@ -137,7 +145,7 @@ class RouterCall:
 
     def _run(self, work: Callable) -> None:
         try:
-            self._answer = work(self._post)
+            self._answer = work(partial(send, connected=self._connected))
         except Exception as error:   # 也包括沒想到的錯誤：result() 會在等待的那一邊丟出來
             self._error = error
         finally:
@@ -148,36 +156,41 @@ class RouterCall:
         if self._closed:   # 連線的時候，close() 來了，所以不要送
             raise ConnectionAbortedError("close() was called")
 
-    def _post(self, key: str, path: str, content: dict) -> requests.Response:
-        def with_key(request):   # 用 auth，requests 才不會換成 .netrc 的帳號
-            request.headers["Authorization"] = f"Bearer {key}"
-            return request
 
-        # from None：requests 的錯誤裡有送出的請求
-        try:
-            with requests.Session() as http:
-                for scheme in ("http://", "https://"):
-                    http.mount(scheme, SocketAdapter(self._connected))
-                response = http.post(ROUTER + path, auth=with_key, timeout=TIME_LIMIT,
-                                     allow_redirects=False,   # 不把金鑰和內容送到別的網址
-                                     **content)
-        except requests.ConnectTimeout:
-            raise AiError("network") from None
-        except requests.Timeout:
-            raise AiError("time_limit") from None
-        except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
-            raise AiError("network") from None
-        except requests.RequestException:
-            raise AiError("failed") from None
-        if response.status_code != 200:
-            raise AiError(why_refused(response))
-        return response
+def send(method: str, key: str, path: str, connected: Callable[[socket.socket], None] = lambda _sock: None,
+         **content) -> requests.Response:
+    """用這把金鑰問 router 一次。不是 HTTP 200 時丟 AiError。connected：連線以後，拿到它的 socket。"""
+    def with_key(request):   # 用 auth，requests 才不會換成 .netrc 的帳號
+        request.headers["Authorization"] = f"Bearer {key}"
+        return request
+
+    # from None：requests 的錯誤裡有送出的請求
+    try:
+        with requests.Session() as http:
+            for scheme in ("http://", "https://"):
+                http.mount(scheme, SocketAdapter(connected))
+            response = http.request(method, ROUTER + path, auth=with_key, timeout=TIME_LIMIT,
+                                    allow_redirects=False,   # 不把金鑰和內容送到別的網址
+                                    **content)
+    except requests.ConnectTimeout:
+        raise AiError("network") from None
+    except requests.Timeout:
+        raise AiError("time_limit") from None
+    except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
+        raise AiError("network") from None
+    except requests.RequestException:
+        raise AiError("failed") from None
+    if response.status_code != 200:
+        raise why_refused(response)
+    return response
 
 
-def why_refused(response: requests.Response) -> str:
+def why_refused(response: requests.Response) -> AiError:
     """router 的錯誤是 {"error": {"message", "type", "param", "code"}}。上游的錯誤和 503 常常沒有 code。"""
     try:
         code = response.json()["error"]["code"]
     except (ValueError, KeyError, TypeError):
         code = None
-    return ROUTER_CODES.get(str(code)) or ROUTER_STATUS.get(response.status_code, "failed")
+    if code == "model_not_allowed":
+        return ModelNotAllowed()
+    return AiError(ROUTER_CODES.get(str(code)) or ROUTER_STATUS.get(response.status_code, "failed"))

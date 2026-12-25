@@ -37,6 +37,7 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
+from .ai_access import Access
 from .answering import Answering
 from .chat_source import ApiError, ChatSource, Ids, no_agent
 from .mitac import (AUTH_KINDS, AuthError, ForbiddenError, MitacClient, MitacError, NetworkError,
@@ -1523,14 +1524,18 @@ async def page_question_error(_req, exc: PageQuestionError):
 
 
 # --- 朗讀、語音輸入和決策（docs/adr/0012）：stage/ai.js 呼叫這裡。每一種的流程在自己的檔案，共用的在 ai.py。
+def ai_access() -> Access:
+    return Access(AGENTS_FILE.parent, ENV_FILE)
+
+
 @app.post("/api/ai/speak")
 async def ai_speak_text(request: Request):
-    return Response(await ai_speak.speak(request, ENV_FILE, MOCK), media_type="audio/wav")
+    return Response(await ai_speak.speak(request, ai_access(), MOCK), media_type="audio/wav")
 
 
 @app.post("/api/ai/listen")
 async def ai_listen_text(request: Request):
-    return {"text": await ai_listen.listen(request, ENV_FILE, MOCK)}
+    return {"text": await ai_listen.listen(request, ai_access(), MOCK)}
 
 
 @app.exception_handler(AiError)
@@ -1540,7 +1545,7 @@ async def ai_error(_req, exc: AiError):
 
 @app.post("/api/ai/decide")
 async def ai_decide_text(request: Request):
-    return await ai_decide.decide(request, ENV_FILE, MOCK)
+    return await ai_decide.decide(request, ai_access(), MOCK)
 
 
 # --- database: the stage's db.js calls this. All database rules are in shell/db.py (docs/adr/0004).
