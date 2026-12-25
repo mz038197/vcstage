@@ -59,7 +59,9 @@ def test_vcstage_takes_the_two_directions_of_the_example_as_they_are(router, pag
         one = page()
         one.send(**message)
         assert one.gets() == {"type": "started"}
-        update, = router.realtime.connection(number).sent("session.update")
+        there = router.realtime.connection(number)
+        there.wait_for(lambda there=there: there.sent("session.update"))   # the start can come first
+        update, = there.sent("session.update")
         assert update["session"] == {"audio": {"input": {"transcription": None}, "output": {"language": language}}}
         one.send(type="stop")
         one.ends()
@@ -113,6 +115,13 @@ def test_the_limits_are_the_limits_of_vcstage():
     assert "不可以自己再開始" in ends
     assert f"最多等 {ai_interpret.STOP_SECONDS:.0f} 秒" in rule("第一次停止")
     assert f"{ai_interpret.START_SECONDS:.0f} 秒還不能開始" in STARTS
+
+
+def test_the_explanation_says_what_can_be_missing_after_an_automatic_end():
+    """When the router ends it, the last translated text does not come any more (its README)."""
+    setup = (TESTS.parent / "SETUP.md").read_text(encoding="utf-8").partition("### 使用即時口譯")[2].partition("\n#")[0]
+    for told in (rule("會自己停"), setup):
+        assert "自己停的時候，最後一刻說的話可能沒有翻譯。" in told
 
 
 def test_the_explanation_says_when_the_microphone_is_off():

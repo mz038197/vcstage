@@ -291,6 +291,16 @@ const tests = {
     }
   },
 
+  async an_unplugged_microphone_is_told_before_its_last_sound_went_out() {   // that can take half a second
+    let told = false;
+    const { interpreting, socket } = await start({ onMicrophoneOff: () => { told = true; } });
+    asked.at(-1).track.onended();
+    assert.ok(told);
+    await stopWasSent(socket);
+    socket.says({ type: "ended", ...STOPPED });
+    await interpreting.finished;
+  },
+
   async the_page_does_not_hear_of_the_microphone_after_the_end_or_before_the_start() {
     let told = 0;
     const onMicrophoneOff = () => { told += 1; };

@@ -235,6 +235,20 @@ const tests = {
     }
   },
 
+  async the_stop_goes_out_before_the_page_hears_of_the_microphone() {   // so a page that waits then, as in alert(), keeps no call open
+    const byTheUser = (call) => call.stop();
+    const unplugged = () => asked.at(-1).track.onended();
+    for (const end of [byTheUser, unplugged]) {
+      let last;
+      const { call, socket } = await start({ instructions: SHOPKEEPER, onMicrophoneOff: () => { last = socket.messages.at(-1); } });
+      end(call);
+      await settle();
+      assert.deepEqual(last, { type: "stop" });
+      socket.says({ type: "ended", ...STOPPED });
+      await call.finished;
+    }
+  },
+
   async the_page_does_not_hear_of_the_microphone_before_the_start_or_after_the_end() {
     let told = 0;
     const options = { instructions: SHOPKEEPER, onMicrophoneOff: () => { told += 1; } };

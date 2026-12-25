@@ -303,7 +303,8 @@
 //     還沒播的聲音太多時，會跳過長的安靜，但是不會跳過說的話。
 //   - 再停止一次：馬上安靜，也馬上結束，還沒來的譯文就沒有了。用 stop() 或 ai.stopInterpreting() 都一樣。
 //   - 會自己停：一次最多 15 分鐘、連續 3 分鐘沒有新的譯文，或下課。斷線或出錯時也會停，不會自動重連。
-//     已經收到的聲音會播完，已經出現的譯文會留著。網頁不可以自己再開始，要由使用者再按一次。
+//     已經收到的聲音會播完，已經出現的譯文會留著。自己停的時候，最後一刻說的話可能沒有翻譯。
+//     網頁不可以自己再開始，要由使用者再按一次。
 //   - 說的就是要翻成的語言時，可能沒有聲音，也沒有譯文。
 //   - 關掉或重新整理網頁時，馬上停。stage/ 裡的檔案改變時，VCStage 會重新整理網頁，所以也會停。改資料庫不會。
 //   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務翻譯。翻譯是 AI 語音，會模仿說話的人的語氣。」，按以前就看得到。
@@ -689,7 +690,7 @@ const ai = (() => {
   //   use, path          its Chinese name, and its entry in the shell
   //   running            the Set that has it until its end: { stop() }
   //   settings           what the shell gets first. The shell checks them
-  //   stoppedText        the message after a stop before the start. After the start, the shell gives it
+  //   stoppedText        the message after a stop before the start, or after the second stop with playRest(). Else the shell gives it
   //   unusable           the code when this browser cannot do it
   //   audio              what it asks of the browser for the microphone. Not needed
   //   take(message, tell)   a message of the shell that is not the start or the end. tell(message) answers it
@@ -718,7 +719,7 @@ const ai = (() => {
         lost = why;
         if (started) {
           endMicrophone();
-          tellMicrophoneOff();
+          if (playRest) tellMicrophoneOff();   // its last sound can take a moment. Without playRest(), the stop goes out first
         } else failStart(fail(why.message, why.code));
       },
     });
