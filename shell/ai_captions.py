@@ -1,4 +1,5 @@
-"""即時字幕：網頁一邊送聲音，一邊拿到文字（docs/adr/0015）。共用的部分在 ai.py，金鑰的選法在 ai_access.py。
+"""即時字幕：網頁一邊送聲音，一邊拿到文字（docs/adr/0015）。和 router 的連線在 ai_live.py，
+錯誤的說明在 ai.py，金鑰的選法在 ai_access.py。
 
 網頁和 VCStage 之間是一條 WebSocket，VCStage 和 router 之間是另一條。網頁只拿到文字，拿不到金鑰。
 聲音和文字只在記憶體，不存檔，也不寫進記錄。
@@ -14,25 +15,18 @@ from __future__ import annotations
 import array
 import asyncio
 import base64
-import json
-import logging
 import re
-import ssl
 import time
-from contextlib import suppress
-from typing import AsyncIterator
 
-import requests
 from starlette.websockets import WebSocket, WebSocketDisconnect
-from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed, InvalidMessage, WebSocketException
+from websockets.exceptions import ConnectionClosed
 
-from . import ai, taiwan
-from .ai import AiError, ModelNotAllowed
-from .ai_access import Access, FirstOf, with_model
+from . import taiwan
+from .ai import AiError
+from .ai_access import Access, FirstOf
+from .ai_live import CHECK_SECONDS, RATE, Entry, Microphone, RouterLine, first, json_object
 from .page_question import PageLeft
 
-RATE = 24000             # 每秒幾個聲音的點。每一點 2 個 byte
 LANGUAGES = ("zh-tw", "en")   # 網頁沒有寫時
 
 # 網頁可以給的語言和難聽懂的字。格式來自 https://developers.openai.com/api/docs/guides/realtime-transcription（2026-12-26）：
@@ -61,9 +55,6 @@ LISTEN_SECONDS = 0.1     # 每次看這麼長的聲音有多大聲
 # 等待的上限。估計值。
 START_SECONDS = 15.0     # 從按開始到 router 說可以開始，也包括換金鑰和換模型
 STOP_SECONDS = 8.0       # 按停止以後，等最後的文字
-CLOSE_SECONDS = 0.5      # 關掉 router 的連線時，等它回答。要比 VCStage 關閉時等的 1 秒短
-FREE_SECONDS = 1.0       # 麥克風有人用時，等這麼久才說 busy，因為前一個可能正在結束
-CHECK_SECONDS = 0.1      # 多久看一次時間
 
 # 一次最多送這麼長的聲音給 router。網頁送得比說話快時，時鐘擋不住費用。
 # 開始以前等著的聲音也算進去，所以正常的網頁一定先到 LIMIT_SECONDS。
@@ -80,22 +71,7 @@ BROKEN = {
 }
 clock = time.monotonic   # 測試可以換掉它，所以不用真的等
 
-MODELS = "/realtime/transcription/models"   # 即時字幕的模型清單
-ONLY = FirstOf("openai")                     # router 只能用 OpenAI 的模型做即時字幕
-# router 拒絕即時字幕時的 code，加在 ai.ROUTER_CODES 後面。來源是 vans_coding_router 的 api_router.py（_REALTIME_CLOSES）。
-# 其他的都是 failed，例如 invalid_model_id、upstream_unavailable、upstream_error 和 realtime_proxy_error。
-ROUTER_CODES = {
-    **ai.ROUTER_CODES,
-    "realtime_transcription_disabled": "not_open",
-    "realtime_transcription_not_supported": "not_open",   # 開放的都不是 OpenAI 的模型
-    "speech_transcription_not_supported": "not_open",
-}
-# 記住的模型現在不能用。第二個是老師把它從即時字幕移到語音對話
-OTHER_MODEL = ("model_not_allowed", "voice_conversation_no_captions")
-
 TRANSCRIPT = "conversation.item.input_audio_transcription."
-# websockets 會把金鑰、聲音和文字寫進記錄，所以給它一個什麼都不寫的。不用 getLogger 和 disabled，因為 uvicorn 啟動時會打開它。
-SILENT_LOG = logging.Logger("vcstage.captions", logging.CRITICAL + 1)
 
 
 async def captions(page: WebSocket, access: Access, mock: bool) -> None:
@@ -105,8 +81,9 @@ async def captions(page: WebSocket, access: Access, mock: bool) -> None:
         from .mock_captions import MockLine
         line = MockLine()
     else:
-        line = RouterLine(access)
-    one = Captions(page, line)
+        line = RouterLine(access, ENTRY, START_SECONDS, clock)
+    microphone = Microphone(clock)
+    one = Captions(page, line, microphone)
     try:
         try:
             code, message = await one.run()
@@ -116,7 +93,7 @@ async def captions(page: WebSocket, access: Access, mock: bool) -> None:
             try:
                 await line.close()
             finally:
-                one.free_microphone()
+                microphone.free()
         await one.tell_last_words()
         await one.tell(type="ended", code=code, message=message)
         await page.close()
@@ -124,23 +101,11 @@ async def captions(page: WebSocket, access: Access, mock: bool) -> None:
         pass   # 沒有人會收到
 
 
-async def first(*works):
-    """同時做，回傳先做完的那一個的結果（或丟出它的錯誤），並停止其他的。同時做完時，前面的優先。"""
-    tasks = [asyncio.create_task(work) for work in works]
-    try:
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        return next(task for task in tasks if task.done()).result()
-    finally:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-
-
 class Captions:
     """網頁和 router 中間的工作。讀網頁的人只收進來，不等 router，所以網頁離開或按停止時馬上知道。"""
 
-    def __init__(self, page: WebSocket, line):
-        self._page, self._line = page, line
+    def __init__(self, page: WebSocket, line, microphone: Microphone):
+        self._page, self._line, self._microphone = page, line, microphone
         self._words = Words()
         self._to_taiwan = False
         self._told = ("", "")
@@ -149,7 +114,6 @@ class Captions:
         self._begun = asyncio.Event()
         self._session: dict = {}             # 網頁說開始以後才有
         self._keywords: list[str] = []
-        self._has_microphone = False
         self._started_at: float | None = None
         self._new_words_at = 0.0
         self._stop_at: float | None = None
@@ -161,19 +125,6 @@ class Captions:
     async def run(self) -> tuple[str, str]:
         """回傳結束的 code 和說明。失敗時丟 AiError，網頁離開時丟 PageLeft。"""
         return await first(self._read_page(), self._work(), self._watch_time())
-
-    def free_microphone(self) -> None:
-        if self._has_microphone:
-            self._has_microphone = False
-            ai.MICROPHONE.release()
-
-    async def _take_microphone(self) -> None:
-        ends = clock() + FREE_SECONDS
-        while not ai.MICROPHONE.acquire(blocking=False):
-            if clock() >= ends:
-                raise AiError("busy")
-            await asyncio.sleep(CHECK_SECONDS)
-        self._has_microphone = True
 
     async def tell(self, **message) -> None:
         try:
@@ -238,7 +189,7 @@ class Captions:
 
     async def _work(self) -> tuple[str, str]:
         await self._begun.wait()
-        await self._take_microphone()
+        await self._microphone.take()
         if self._to_taiwan:
             await asyncio.to_thread(taiwan.load)   # 第一次要讀檔案，所以不在 event loop
         await self._line.start(self._session)
@@ -357,14 +308,6 @@ def languages_of(session) -> list | None:
     return session
 
 
-def json_object(text) -> dict:
-    try:
-        data = json.loads(text)
-    except (ValueError, TypeError, RecursionError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 class Parts:
     """找一段話在哪裡結束。長度用聲音的點算。"""
 
@@ -461,151 +404,34 @@ class Words:
 # --- router
 
 
-class DirectConnect(connect):
-    """不跟著轉址走，所以不把金鑰和聲音送到別的網址。"""
+def begins(sent: dict):
+    """看 router 的事件，直到它回答了我們的設定 sent。
+    router 會先送自己的設定（只有模型的名稱），也會轉來它的回答，所以第一個 session.updated 通常不是我們的。
+    不只看語言，因為 AI 服務可能用別的寫法回答。"""
+    accepted = 0
 
-    def process_redirect(self, exc: Exception) -> Exception:
-        return exc
+    def begun(event: dict) -> bool:
+        nonlocal accepted
+        if event.get("type") != "session.updated":
+            return False
+        accepted += 1
+        return accepted == 2 or languages_of(event.get("session")) == languages_of(sent)
 
-
-class RouterLine:
-    """和 router 的一次即時字幕。用完一定要 close()，還在連線時也可以。"""
-
-    def __init__(self, access: Access):
-        self._access = access
-        self._connection: ClientConnection | None = None
-        self._starting: asyncio.Task | None = None
-        self._call: ai.RouterCall | None = None
-        self._closed = False
-
-    async def start(self, session: dict) -> None:
-        """router 說可以開始才回來。金鑰和模型的選法會讀檔案，也會用 HTTP 問 router，所以在別的 thread，連線則在這個
-        event loop。只有 router 在開始以前拒絕金鑰或模型時，才換一個再連線。"""
-        loop = asyncio.get_running_loop()
-        ends = clock() + START_SECONDS
-
-        def choose_and_start(send) -> None:
-            secure = certificates() if ai.ROUTER.startswith("https:") else None
-
-            def with_this_key(key: str) -> None:
-                try:
-                    with_model(send, key, MODELS, ONLY, lambda model: asyncio.run_coroutine_threadsafe(
-                        self._start(key, model, session, secure), loop).result())
-                except KeyRefused:
-                    send("GET", key, MODELS)   # WebSocket 不說為什麼，HTTP 會：金鑰不對，或課堂還沒開始
-                    raise
-
-            self._access.with_key(with_this_key)
-
-        call = self._call = ai.RouterCall(choose_and_start)
-        while not await asyncio.to_thread(call.finished.wait, CHECK_SECONDS):
-            if clock() >= ends:
-                raise AiError("time_limit")
-        call.result()
-
-    async def _start(self, key: str, model: str, session: dict, secure: ssl.SSLContext | None) -> None:
-        if self._closed:   # 讀金鑰的時候，網頁離開了
-            raise PageLeft
-        self._starting = asyncio.current_task()
-        try:
-            await self._open(key, model, session, secure)
-        except ConnectionClosed as closed:   # from None：原來的錯誤可能有送出的內容
-            raise why_closed(closed) from None
-        except (OSError, InvalidMessage):
-            raise AiError("network") from None
-        except WebSocketException:
-            raise AiError("failed") from None
-
-    async def _open(self, key: str, model: str, session: dict, secure: ssl.SSLContext | None) -> None:
-        address = "ws" + ai.ROUTER.removeprefix("http") + f"/realtime?model={model}&intent=transcription"
-        connection = self._connection = await DirectConnect(
-            address, additional_headers={"Authorization": f"Bearer {key}"}, ssl=secure, logger=SILENT_LOG,
-            compression=None, open_timeout=None, close_timeout=CLOSE_SECONDS)
-        try:
-            with suppress(ConnectionClosed):   # router 可能已經拒絕並關閉。原因還沒讀，在下面的 recv()
-                await self.send({"type": "session.update", "session": session})
-            accepted = 0
-            while True:   # router 先接受連線，再檢查金鑰和模型，所以連上了還不是開始
-                event = json_object(await connection.recv())
-                if event.get("type") == "error":
-                    raise refused(event)
-                if event.get("type") == "session.updated":
-                    # router 會先送自己的設定（只有模型的名稱），也會轉來它的回答，所以第一個通常不是我們的。
-                    # 不只看語言，因為 AI 服務可能用別的寫法回答。
-                    accepted += 1
-                    if accepted == 2 or languages_of(event.get("session")) == languages_of(session):
-                        return
-        except BaseException:
-            await shut(connection)
-            raise
-
-    async def send(self, event: dict) -> None:
-        await self._connection.send(json.dumps(event))
-
-    async def events(self) -> AsyncIterator[dict]:
-        """router 送來的事件。連線結束時丟 AiError。router 結束時先送 error，再關閉。
-        沒有關閉的 error 是 AI 服務的，字幕還會繼續，所以只在它是最後一個事件時才算。"""
-        problem = None
-        try:
-            async for message in self._connection:
-                event = json_object(message)
-                if event.get("type") == "error":
-                    problem = refused(event)
-                else:
-                    problem = None
-                    yield event
-            raise problem or AiError("network")
-        except ConnectionClosed as closed:
-            raise problem or why_closed(closed) from None
-
-    async def close(self) -> None:
-        self._closed = True
-        if self._call is not None:
-            self._call.close()
-        if self._starting is not None:
-            self._starting.cancel()   # 已經做完時沒有作用
-            await asyncio.wait([self._starting])
-        if self._connection is not None:
-            await shut(self._connection)
+    return begun
 
 
-async def shut(connection: ClientConnection) -> None:
-    """router 不讀也不回答時，close() 會一直等，所以時間到了就直接切斷。"""
-    try:
-        await asyncio.wait_for(connection.close(), CLOSE_SECONDS)
-    except (TimeoutError, asyncio.TimeoutError):   # Python 3.10 的兩個不一樣
-        pass
-    finally:
-        connection.transport.abort()
-
-
-class KeyRefused(AiError):
-    """router 的 invalid_api_key：金鑰不對、過期，或課堂還沒開始。還不知道是哪一種，所以 code 不是 key_rejected，
-    Access 也就不會把連結的金鑰記成過期。"""
-
-    def __init__(self):
-        super().__init__("failed")
-
-
-def why_closed(closed: ConnectionClosed) -> AiError:
-    """router 關閉時，原因就是它的 code。沒有原因時是斷線。"""
-    code = closed.rcvd.reason if closed.rcvd else ""
-    return refused({"error": {"code": code}}) if code else AiError("network")
-
-
-def refused(event: dict) -> AiError:
-    """router 的 error 事件。它的原文不給網頁看。"""
-    error = event.get("error")
-    code = str(error.get("code")) if isinstance(error, dict) else ""
-    if code == "invalid_api_key":
-        return KeyRefused()
-    if code in OTHER_MODEL:
-        return ModelNotAllowed()
-    return AiError(ROUTER_CODES.get(code, "failed"))
-
-
-def certificates() -> ssl.SSLContext:
-    """這台電腦相信的憑證，加上 requests 用的，所以和其他功能一樣連得到 router。"""
-    context = ssl.create_default_context()
-    context.load_verify_locations(requests.certs.where())
-    return context
+ENTRY = Entry(
+    path="/realtime",
+    query={"intent": "transcription"},
+    models="/realtime/transcription/models",
+    only=FirstOf("openai"),   # router 只能用 OpenAI 的模型做即時字幕
+    begins=begins,
+    # router 拒絕即時字幕時的 code。來源是 vans_coding_router 的 api_router.py（_REALTIME_CLOSES）。
+    # 其他的都是 failed，例如 invalid_model_id、upstream_unavailable、upstream_error 和 realtime_proxy_error。
+    router_codes={
+        "realtime_transcription_disabled": "not_open",
+        "realtime_transcription_not_supported": "not_open",   # 開放的都不是 OpenAI 的模型
+        "speech_transcription_not_supported": "not_open",
+    },
+    other_model=("voice_conversation_no_captions",),   # 老師把記住的模型從即時字幕移到語音對話
+)

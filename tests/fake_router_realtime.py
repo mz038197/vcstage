@@ -1,4 +1,5 @@
-"""The WebSocket part of the fake router, for 即時字幕 (docs/adr/0015): GET /v1/realtime with an upgrade.
+"""The WebSocket part of the fake router, for each live function (docs/adr/0015): GET /v1/realtime with an upgrade. What only
+即時字幕 has is in fake_router_captions.py.
 
 As in vans_coding_router, it accepts the connection first and looks at the key after that, so "connected" is not "started".
 A refusal is one error event, and then the close with 1008 and the code as its reason: _close_realtime in
@@ -8,7 +9,7 @@ Before it relays anything, that router sends a session.update of its own to Open
 (_pump_client_to_upstream in src/infrastructure/gateways/realtime_proxy.py). It relays each answer. So the first
 session.updated is not the answer to the settings of VCStage.
 
-The test says the words: words(), final(). The router answers session.update and commit by itself, also when it says no words.
+The router answers session.update by itself. The test says the other events: says().
 """
 
 import base64
@@ -23,14 +24,15 @@ from websockets.server import ServerProtocol
 from websockets.sync.server import ServerConnection
 
 PATH = "/v1/realtime"
-TRANSCRIPT = "conversation.item.input_audio_transcription."
 WAIT = 5   # seconds. A test that waits longer fails
 
 
 class Realtime:
     """The connections that VCStage opened, the oldest first."""
 
-    def __init__(self, own_words):
+    def __init__(self, own_words, functions):
+        """functions: the intent in the address of a function ("" without one), and its kind of Connection."""
+        self.functions = functions
         self.connections: list[Connection] = []
         self.refuses = None       # a code: the router refuses each new connection with it, before the start
         self.redirects = None     # an address: the router answers the upgrade with a redirect
@@ -50,8 +52,8 @@ class Realtime:
         return self.connections[number]
 
     def serve(self, sock, refusal_of):
-        """One connection, from its first byte to its end. The caller has not read from sock. refusal_of(key, model) gives
-        the code when the router refuses this key or this model."""
+        """One connection, from its first byte to its end. The caller has not read from sock. refusal_of(intent, key,
+        model) gives the code when the router refuses this key or this model."""
         http = ServerConnection(sock, ServerProtocol(), self._server, close_timeout=1)
         redirect = self.redirects
 
@@ -66,11 +68,12 @@ class Realtime:
         if http.response is None or http.response.status_code != 101:   # VCStage went away, or the redirect
             http.close_socket()
             return
-        connection = Connection(http, self._changed)
+        intent = dict(parse_qsl(urlsplit(http.request.path).query)).get("intent", "")
+        connection = self.functions.get(intent, Connection)(http, self._changed)
         with self._changed:
             self.connections.append(connection)
             self._changed.notify_all()
-        code = self.refuses or refusal_of(connection.key, connection.query.get("model"))
+        code = self.refuses or refusal_of(intent, connection.key, connection.query.get("model"))
         if code:
             connection.fails(code, self.own_words)
         if self.reads:
@@ -88,12 +91,15 @@ class Realtime:
 
 
 class Connection:
+    """One connection. Each function can give its own session."""
+    session_type = "realtime"
+    first_settings = {}   # the session after the session.update of the router itself
+
     def __init__(self, http, changed):
         self._http, self._changed = http, changed
         self.address = http.request.path
         self.headers = {name.lower(): value for name, value in http.request.headers.raw_items()}
         self.events: list[dict] = []        # what VCStage sent
-        self.items: list[str] = []          # the parts that VCStage committed
         self.closed = threading.Event()     # set when the connection ended, from either side
 
     @property
@@ -116,20 +122,10 @@ class Connection:
         with self._changed:
             assert self._changed.wait_for(ready, WAIT), f"it did not happen. VCStage sent {[e['type'] for e in self.events]}"
 
-    def committed(self, count):
-        """Wait until VCStage committed this many parts."""
-        self.wait_for(lambda: len(self.items) >= count)
-
     # --- what the router says
 
     def says(self, kind, **fields):
         self._http.send(json.dumps({"type": kind, "event_id": "event", **fields}))
-
-    def words(self, item, text):
-        self.says(TRANSCRIPT + "delta", item_id=item, content_index=0, delta=text)
-
-    def final(self, item, text):
-        self.says(TRANSCRIPT + "completed", item_id=item, content_index=0, transcript=text)
 
     def error(self, code, message):
         self.says("error", error={"type": "invalid_request_error", "code": code, "message": message})
@@ -147,45 +143,36 @@ class Connection:
 
     def name_the_model(self, realtime):
         """OpenAI answers the session.update of the router itself."""
-        self.says("session.created", session={"type": "transcription"})
+        self.says("session.created", session={"type": self.session_type})
         if realtime.names_model:
-            self.says("session.updated", session={"type": "transcription", "audio": {"input": {
-                "transcription": {"model": "fake-captions"}, "turn_detection": {"type": "server_vad"}}}})
+            self.says("session.updated", session={"type": self.session_type, **self.first_settings})
 
     def answer_the_start(self, realtime):
         self.name_the_model(realtime)
         update = json.loads(self._http.recv())
-        self._keep(update)
+        self.keep(update)
         self.says("session.updated", session=update["session"])
 
     def read(self, realtime):
         try:
             self.name_the_model(realtime)
             for message in self._http:
-                event = json.loads(message)
-                if event["type"] == "input_audio_buffer.commit":
-                    self._commit(event)
-                    continue
-                self._keep(event)
-                if event["type"] == "session.update" and realtime.refuses_settings:
-                    self.error(realtime.refuses_settings, realtime.own_words)
-                elif event["type"] == "session.update" and realtime.starts:
-                    self.says("session.updated", session=event["session"])
+                self.take(json.loads(message), realtime)
         except ConnectionClosed:
             pass
         finally:
             self.ended_at = time.monotonic()
             self.closed.set()
 
-    def _commit(self, event):
-        before = self.items[-1] if self.items else None
-        item = f"item_{len(self.items) + 1}"
-        self.says("input_audio_buffer.committed", item_id=item, previous_item_id=before)
-        self._keep(event, item)
+    def take(self, event, realtime):
+        """One event of VCStage. A function that has more events of its own adds them here."""
+        self.keep(event)
+        if event["type"] == "session.update" and realtime.refuses_settings:
+            self.error(realtime.refuses_settings, realtime.own_words)
+        elif event["type"] == "session.update" and realtime.starts:
+            self.says("session.updated", session=event["session"])
 
-    def _keep(self, event, item=None):
+    def keep(self, event):
         with self._changed:
             self.events.append(event)
-            if item:
-                self.items.append(item)
             self._changed.notify_all()
