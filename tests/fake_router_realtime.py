@@ -31,6 +31,8 @@ class Realtime:
         self.refuses = None       # a code: the router refuses each new connection with it, before the start
         self.redirects = None     # an address: the router answers the upgrade with a redirect
         self.starts = True        # False: the router says nothing after session.update
+        self.reads = True         # False: the router hangs after the start
+        self.go_on = threading.Event()   # it ends the hanging
         self.own_words = own_words   # the message of a refusal: no page may get it
         self._changed = threading.Condition()
         self._server = SimpleNamespace(socket_closed=threading.Event())   # what ServerConnection asks of its server
@@ -41,8 +43,9 @@ class Realtime:
             assert self._changed.wait_for(lambda: len(self.connections) > number, WAIT), "VCStage did not connect"
         return self.connections[number]
 
-    def serve(self, sock, dead_keys):
-        """One connection, from its first byte to its end. The caller has not read from sock."""
+    def serve(self, sock, refusal_of):
+        """One connection, from its first byte to its end. The caller has not read from sock. refusal_of(key, model) gives
+        the code when the router refuses this key or this model."""
         http = ServerConnection(sock, ServerProtocol(), self._server, close_timeout=1)
         redirect = self.redirects
 
@@ -61,12 +64,19 @@ class Realtime:
         with self._changed:
             self.connections.append(connection)
             self._changed.notify_all()
-        code = self.refuses or ("invalid_api_key" if connection.key in dead_keys else None)
+        code = self.refuses or refusal_of(connection.key, connection.query.get("model"))
         if code:
             connection.fails(code, self.own_words)
-        connection.read(self)
+        if self.reads:
+            connection.read(self)
+        else:   # a router that hangs: it answers the start, and then it takes nothing more
+            connection.answer_the_start()
+            self.go_on.wait(20)
+            connection.drops()
+            connection.closed.set()
 
     def stop(self):
+        self.go_on.set()
         for connection in self.connections:
             connection.drops()
 
@@ -128,6 +138,11 @@ class Connection:
         self._http.close_socket()
 
     # --- what the router does by itself
+
+    def answer_the_start(self):
+        update = json.loads(self._http.recv())
+        self._keep(update)
+        self.says("session.updated", session=update["session"])
 
     def read(self, realtime):
         try:

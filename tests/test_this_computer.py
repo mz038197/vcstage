@@ -173,7 +173,7 @@ def test_a_refused_request_changes_nothing(student, path, body):
 
 def test_the_refusal_of_speech_and_decisions_names_them():
     text = another_computer().post("/api/ai/speak", json={"text": "你好"}).json()["error"]
-    assert text == "只有開這個專案的電腦可以用朗讀、語音輸入和決策。如果這就是那台電腦，請改開 http://127.0.0.1:8790/。"
+    assert text == "只有開這個專案的電腦可以用朗讀、語音輸入、即時字幕和決策。如果這就是那台電腦，請改開 http://127.0.0.1:8790/。"
 
 
 def test_this_computer_can_still_log_out():

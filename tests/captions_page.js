@@ -1,10 +1,12 @@
 // A page with stage/ai.js, for tests/test_ai_captions_page.py: node captions_page.js <ai.js> <test>
 // The browser parts are fakes: the test is the user, the microphone and VCStage. The sound code of ai.js runs for real.
+// captions_rules_page.js uses the same page for its own tests.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
 const asked = [];      // each question for the microphone: { allow(), refuse() }
+const clickListeners = [];
 const sockets = [];
 const contexts = [];
 let nodes = [];
@@ -15,7 +17,7 @@ class Track { constructor() { this.readyState = "live"; } stop() { this.readySta
 const getUserMedia = () => new Promise((resolve, reject) => {
   const track = new Track();
   asked.push({ track, allow: () => resolve({ getTracks: () => [track] }),
-               refuse: () => reject(new DOMException("no", "NotAllowedError")) });
+               refuse: (name = "NotAllowedError") => reject(new DOMException("no", name)) });
 });
 
 class WebSocket {
@@ -83,7 +85,7 @@ const page = vm.createContext({
   AbortController, setTimeout, clearTimeout, Error, console, WebSocket, AudioContext, AudioWorkletNode,
   Blob: class { constructor([text]) { this.text = text; } },
   URL: { createObjectURL: (blob) => { blobs.set("blob:1", blob.text); return "blob:1"; }, revokeObjectURL() {} },
-  document: { addEventListener() {} },
+  document: { addEventListener: (_type, listener) => clickListeners.push(listener) },
   location: { protocol: "http:", host: "127.0.0.1:8790" },
   window: { isSecureContext: true },
   navigator: { mediaDevices: { getUserMedia } },
@@ -269,6 +271,10 @@ const tests = {
   },
 };
 
-let done = false;
-process.on("exit", (code) => { if (!done && code === 0) process.exitCode = 1; });   // a promise that never settles
-tests[process.argv[3]]().then(() => { done = true; }, (e) => { console.error(e); process.exit(1); });
+function run(list) {
+  let done = false;   // process.exit() below: a test can leave a timer of ai.js open
+  process.on("exit", (code) => { if (!done && code === 0) process.exitCode = 1; });   // a promise that never settles
+  list[process.argv[3]]().then(() => { done = true; process.exit(); }, (e) => { console.error(e); process.exit(1); });
+}
+if (require.main === module) run(tests);
+else module.exports = { ai, asked, clickListeners, everythingIsOff, page, plain, run, settle, sockets, start, until, STOPPED };

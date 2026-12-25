@@ -26,6 +26,7 @@ PORTAL = "https://ai.vanscoding.com/portal"   # 學生在這裡拿課堂金鑰
 KEY_NAME = "VCR_API_KEY"   # .env 的那一格
 TIME_LIMIT = 60.0          # 秒，一次呼叫最多等這麼久
 CHECK_SECONDS = 0.1        # 等待時，多久看一次網頁還在不在、有沒有超過時間
+MICROPHONE = threading.Lock()   # 語音輸入和即時字幕共用，所以兩個不會同時用麥克風，各自也一次一個
 
 # code: (HTTP 狀態, 給使用者看的說明)。只放三種功能都會用到的。一種功能自己的 code 寫在它的檔案。
 ERRORS = {
@@ -88,7 +89,7 @@ async def ask_router(request, in_progress: threading.Lock, access, path: str,
     """用 POST 問 router，回傳 read(回覆)。失敗時丟 AiError，網頁離開時丟 PageLeft。
     只有 router 拒絕金鑰或模型時，access 才換一個再送。其他的失敗不會自動重試。
 
-    in_progress：每一種功能自己的 Lock，所以同一種一次一個，第二個馬上得到 busy。
+    in_progress：每一種功能自己的 Lock，所以同一種一次一個，第二個馬上得到 busy。語音輸入的是 MICROPHONE。
     read：只收到 HTTP 200 的回覆。內容不對時，由它丟 AiError("failed")。它在別的 thread 執行。
     access：ai_access.Access。它加上金鑰和模型。only：ai_access.OnlyModel，「學生自選」時只能用這個模型。
     content：requests.post 的 json，或 data 和 files，不寫 model。"""

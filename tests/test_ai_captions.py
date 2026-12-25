@@ -36,7 +36,7 @@ def sound(seconds, loud=True):
 
 class Page:
     def __init__(self, port, origin=None):
-        self._socket = connect(f"ws://127.0.0.1:{port}{ENTRY}", origin=origin, close_timeout=1,
+        self._socket = connect(f"ws://127.0.0.1:{port}{ENTRY}", origin=origin, close_timeout=1, max_size=None,
                                proxy=None).__enter__()
 
     def send(self, **message):
@@ -399,7 +399,8 @@ def test_without_a_key_the_page_says_so(router, page):  # noqa: F811
 
 
 def test_the_page_of_this_computer_can_connect(router, page):  # noqa: F811
-    page(origin=f"http://127.0.0.1:{page.port}").starts()
+    one = page(origin=f"http://127.0.0.1:{page.port}").starts()
+    one.leaves()
     page().starts()   # a program without Origin: as for the other entries
 
 

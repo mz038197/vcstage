@@ -60,6 +60,7 @@
 //   - 到 60 秒自動停，並且馬上轉成文字。之後呼叫 stop() 仍然拿得到文字。
 //   - stop() 可以呼叫很多次，都是同一個結果。錄音停止後，麥克風就關掉。
 //   - 網頁要寫明「錄音會送到 AI 服務」。錄音時顯示「正在錄音」，finished 以後就不要再顯示。
+//   - 即時字幕進行中不能用，code 是 "busy"。
 //   - 沒有權限時 code 是 "microphone_blocked"，沒有麥克風時是 "no_microphone"，沒有聽到聲音時是 "no_sound"。
 //
 // 例子（同一個按鈕開始和停止）：
@@ -185,7 +186,7 @@ const ai = (() => {
   const STOP_LABEL = /停止(朗讀|播放|聲音|語音(?!輸入)|念|唸|介紹|(?!\p{L}))/u;
   document.addEventListener("click", (event) => {
     const button = buttonOf(event);
-    if (!button || listening) return;   // 「停止」 can also be the button of a 語音輸入
+    if (!button || listening || captioning.size) return;   // 「停止」 can also be the button of a 語音輸入 or a 即時字幕
     if (button.id === "stopButton" || STOP_LABEL.test(`${button.textContent} ${button.getAttribute("aria-label") ?? ""}`)) {
       speaking.forEach(({ preparing, startedBy, stop }) => {
         if (preparing && startedBy !== button) stop();
@@ -195,10 +196,35 @@ const ai = (() => {
 
   const RECORDING_LIMIT = 60000;   // ms
   let listening = false;           // from ai.listen() until its text or its error
+  const captioning = new Set();    // each 即時字幕 from ai.captions() until its end: { stop() }. At most one
 
-  async function openMicrophone() {
+  // 語音輸入 and 即時字幕 do not use the microphone together. In this page, listening and captioning say who has it. The
+  // shell does not know of a recording before it ends, so this lock of the browser is for the other tabs of VCStage.
+  // The browser frees it when the page goes away. It returns the function that frees it.
+  const MICROPHONE_WAIT = 1000;    // ms. The one before can be at its end
+
+  function refuseWhenMicrophoneIsUsed() {
+    if (listening || captioning.size) throw fail("上一個還沒做完，請等一下。", "busy");
+  }
+
+  function takeMicrophone() {
+    return new Promise((resolve, reject) => {
+      const waiting = new AbortController();
+      const timer = setTimeout(() => waiting.abort(), MICROPHONE_WAIT);
+      navigator.locks.request("vcstage-microphone", { signal: waiting.signal }, () => {
+        clearTimeout(timer);
+        return new Promise((free) => resolve(free));
+      }).catch((e) => {
+        clearTimeout(timer);
+        if (e.name === "AbortError") reject(fail("上一個還沒做完，請等一下。", "busy"));
+        else resolve(() => {});   // a page that may not use locks. The shell still looks
+      });
+    });
+  }
+
+  async function openMicrophone(use) {
     if (!window.isSecureContext) {   // http from another computer: the browser gives no microphone
-      throw fail("只有開這個專案的電腦可以用語音輸入。如果這就是那台電腦，請改用 127.0.0.1 的網址打開。", "not_this_computer");
+      throw fail(`只有開這個專案的電腦可以用${use}。如果這就是那台電腦，請改用 127.0.0.1 的網址打開。`, "not_this_computer");
     }
     try {
       return await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -222,15 +248,17 @@ const ai = (() => {
   }
 
   async function listen() {
-    if (listening) throw fail("上一個還沒做完，請等一下。", "busy");
+    refuseWhenMicrophoneIsUsed();
     listening = true;
     let microphone, timer;
+    let free = () => {};
     const close = () => {
       clearTimeout(timer);
       microphone?.getTracks().forEach((track) => track.stop());
     };
     try {
-      microphone = await openMicrophone();
+      if (navigator.locks) free = await takeMicrophone();
+      microphone = await openMicrophone("語音輸入");
       const recorder = new MediaRecorder(microphone);
       const parts = [];
       const recorded = new Promise((resolve, reject) => {
@@ -241,7 +269,7 @@ const ai = (() => {
       recorder.start();
       const text = recorded
         .then(() => transcribe(new Blob(parts, { type: recorder.mimeType })))
-        .finally(() => { listening = false; });
+        .finally(() => { listening = false; free(); });
       text.catch(() => {});   // after the automatic stop, the page can ask for the error later
       const stop = () => {
         if (recorder.state !== "inactive") recorder.stop();
@@ -252,6 +280,7 @@ const ai = (() => {
     } catch (e) {
       close();
       listening = false;
+      free();
       throw typeof e.code === "string" ? e   // the code of a browser error is a number
         : fail("這個瀏覽器不能錄音，請改用 Chrome。", "recording_failed");
     }
@@ -261,7 +290,6 @@ const ai = (() => {
   const SOUND_RATE = 24000;      // points in a second. The browser changes the sound of the microphone to this
   const SOUND_PART = 2400;       // points: 0.1 s in each message to the shell
   const SOUND_END_TIME = 500;    // ms. How long a stop waits for the last sound of the microphone
-  const captioning = new Set();  // each 即時字幕 from ai.captions() until its end: { stop() }
 
   // This runs in the sound thread of the browser. It makes PCM16, and after a message it gives its rest and then null.
   const SOUND_SENDER = `registerProcessor("vcstage-captions", class extends AudioWorkletProcessor {
@@ -311,7 +339,10 @@ const ai = (() => {
   }
 
   async function captions({ onText } = {}) {
+    refuseWhenMicrophoneIsUsed();
     let microphone, context, sound, socket, end;
+    let free = () => {};
+    let lost = null;   // the end when the microphone is gone. The words that VCStage still has come first
     let started = false, stopping = false, over = false;
     let words = { text: "", draft: "" };
     const finished = new Promise((resolve) => { end = resolve; });
@@ -324,6 +355,7 @@ const ai = (() => {
       over = true;
       captioning.delete(current);
       closeSound();
+      free();
       socket?.close();   // the shell then closes its connection to the router at once
       end({ code, message });
     };
@@ -348,6 +380,15 @@ const ai = (() => {
       words = { text, draft };
       onText?.({ text, draft });
     };
+    const loseMicrophone = () => {   // the browser says it when the microphone is unplugged, not after our own stop
+      if (over || stopping) return;
+      lost = { code: "microphone_lost", message: "麥克風中斷了，可能是拔掉了，所以即時字幕停止了。請接好麥克風，再按一次。" };
+      if (started) stop();
+      else failStart(fail(lost.message, lost.code));
+    };
+    let failStart;
+    const startFailed = new Promise((_, reject) => { failStart = reject; });
+    startFailed.catch(() => {});   // after the start, nobody waits for it
     const connect = () => new Promise((resolve, reject) => {
       socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ai/captions`);
       const lose = (code, message) => {
@@ -364,7 +405,8 @@ const ai = (() => {
         } else if (message.type === "words") {
           show(message.text, message.draft);
         } else if (message.type === "ended") {
-          lose(message.code, message.message);
+          if (lost) finish(lost.code, lost.message);
+          else lose(message.code, message.message);
         }
       };
       socket.onclose = () => {   // without "ended": VCStage stopped
@@ -372,13 +414,16 @@ const ai = (() => {
         try {
           if (words.draft) show(words.text + words.draft, "");   // it does not change any more
         } finally {
-          lose("network", NO_SHELL);
+          lose(lost?.code ?? "network", lost?.message ?? NO_SHELL);
         }
       };
     });
     const open = async () => {
-      microphone = await openMicrophone();
+      if (navigator.locks) free = await takeMicrophone();
+      if (over) return free();   // stopped while it waited
+      microphone = await openMicrophone("即時字幕");
       if (over) return closeSound();   // stopped while the browser asked the user
+      microphone.getTracks().forEach((track) => { track.onended = loseMicrophone; });
       context = new AudioContext({ sampleRate: SOUND_RATE });
       sound = await openSound(context, microphone, (part) => {
         if (socket.readyState === WebSocket.OPEN) socket.send(part);
@@ -388,7 +433,7 @@ const ai = (() => {
       if (!stopping) sound.start();
     };
     try {
-      await Promise.race([open(), finished]);   // a stop does not wait, and it is not a failure
+      await Promise.race([open(), finished, startFailed]);   // a stop does not wait, and it is not a failure
       return { finished, stop };
     } catch (e) {
       finish("failed", "");   // nobody gets this one: the page gets the error
