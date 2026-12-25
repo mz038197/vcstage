@@ -6,6 +6,7 @@ read_tools() 在連線以前檢查網頁的清單。它只讀檔案，不執行�
 網頁的功能由網頁執行，它的程式不送到這裡。PageRuns 請網頁執行，再等結果。
 ToolCalls 執行 AI 的呼叫，不管是哪一種工具：一次一個、照順序、同一個 call_id 只執行一次。
 同一個工具、同樣的值還沒做完時又被叫一次，就不再做，AI 馬上知道正在做。
+網頁的功能超過時間以後，做完以前也不再做同樣的呼叫。使用者插話時，那次回答裡的呼叫不做。
 一種工具只要做出 CallTool，它的 use() 回答和 my_tools.use_my_tool 一樣的物件。
 
 給 AI 的文字都在 text_for_ai()，沒有檔名、行號和程式的原文。完整的原因只給網頁。兩種都不寫進記錄。
@@ -271,7 +272,7 @@ class ToolCalls:
         self._send, self._tell = send, tell
         self._answers: asyncio.Queue[list[Call]] = asyncio.Queue()   # 每一次回答裡要做的呼叫
         self._unfinished: list[Call] = []   # 在做或在等，AI 還沒有結果
-        self._seen: set[str] = set()     # 執行過，或在等的 call_id
+        self._seen: set[str] = set()     # 處理過，或在等的 call_id
         self._next = NextAnswer(send)
         self._ended = False
 
@@ -288,7 +289,7 @@ class ToolCalls:
         self._next.take(event)
 
     def _accept(self, output: list, interrupted: bool) -> None:
-        calls, not_run = [], None
+        calls, last_not_run = [], None
         for item in output:
             if not isinstance(item, dict) or item.get("type") != "function_call":
                 continue
@@ -300,14 +301,14 @@ class ToolCalls:
             repeated = call.name in self._tools and any(map(call.repeats, self._unfinished))
             if interrupted or repeated:
                 self._give(call, DOING if repeated else INTERRUPTED)
-                not_run = call_id
+                last_not_run = call_id
             else:
                 self._unfinished.append(call)
                 calls.append(call)
         if calls:
             self._answers.put_nowait(calls)
-        elif not_run:   # 不等正在做的工具，AI 現在就可以說
-            self._next.want(not_run)
+        elif last_not_run:   # 不等正在做的工具，AI 現在就可以說
+            self._next.want(last_not_run)
 
     def _give(self, call: Call, output: str) -> None:
         self._send({"type": "conversation.item.create", "item": {
