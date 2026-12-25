@@ -281,14 +281,15 @@ const ai = (() => {
   let listening = false;           // from ai.listen() until its text or its error
   let captionsUsed = false;        // the page called ai.captions() or ai.stopCaptions()
   const captioning = new Set();    // each 即時字幕 from ai.captions() until its end: { stop() }. At most one
+  const calling = new Set();       // the same for 即時通話 and ai.call()
 
-  // 語音輸入 and 即時字幕 do not use the microphone together. In this page, listening and captioning say who has it. The
-  // shell does not know of a recording before it ends, so this lock of the browser is for the other tabs of VCStage.
+  // 語音輸入, 即時字幕 and 即時通話 do not use the microphone together. In this page, listening, captioning and calling say
+  // who has it. The shell does not know of a recording before it ends, so this lock of the browser is for the other tabs of VCStage.
   // The browser frees it when the page goes away. It returns the function that frees it.
   const MICROPHONE_WAIT = 1000;    // ms. The one before can be at its end
 
   function refuseWhenMicrophoneIsUsed() {
-    if (listening || captioning.size) throw fail("上一個還沒做完，請等一下。", "busy");
+    if (listening || captioning.size || calling.size) throw fail("上一個還沒做完，請等一下。", "busy");
   }
 
   function takeMicrophone() {
@@ -370,7 +371,7 @@ const ai = (() => {
     }
   }
 
-  // The sound of the microphone for a live function, such as 即時字幕. The shell has the same rate in shell/ai_live.py.
+  // The sound of the microphone for a live function: 即時字幕 or 即時通話. The shell has the same rate in shell/ai_live.py.
   const SOUND_RATE = 24000;      // points in a second. The browser changes the sound of the microphone to this
   const SOUND_PART = 2400;       // points: 0.1 s in each message to the shell
   const SOUND_END_TIME = 500;    // ms. How long a stop waits for the last sound of the microphone
@@ -423,12 +424,12 @@ const ai = (() => {
   }
 
   // The microphone of one live function, from its lock to its end. use: the Chinese name of the function. send(part) gets
-  // the sound. onLost({ code, message }) comes when the microphone is unplugged, not after our own end() or release().
+  // the sound. onLost({ code, message }) comes when the microphone is unplugged, not after our own end(), off() or release().
   // audio: what the function asks of the browser for this microphone.
   function liveMicrophone(use, { audio, send, onLost }) {
     let microphone, context, sound;
     let free = () => {};
-    let ending = false, released = false;
+    let ending = false, off = false, released = false;
     const close = () => {
       microphone?.getTracks().forEach((track) => track.stop());
       if (context && context.state !== "closed") context.close().catch(() => {});
@@ -445,12 +446,18 @@ const ai = (() => {
         if (released) return close();   // stopped while the browser asked the user
         microphone.getTracks().forEach((track) => { track.onended = lose; });
         context = new AudioContext({ sampleRate: SOUND_RATE });
-        sound = await openSound(context, microphone, send);
+        sound = await openSound(context, microphone, (part) => {
+          if (!off) send(part);
+        });
       },
       start: () => sound.start(),
       async end() {   // it returns when the last sound went out. The lock stays until release()
         ending = true;
         await sound.end();
+        close();
+      },
+      off() {   // at once: the last sound is lost. The lock stays until release()
+        ending = off = true;
         close();
       },
       release() {   // at once, also before open() is ready
@@ -602,6 +609,80 @@ const ai = (() => {
     captioning.forEach(({ stop }) => stop());
   };
 
+  // The sound of the AI, in the order in which it comes. It comes faster than it plays.
+  const PLAY_DELAY = 0.05;   // s. After a silence, the first sound waits this long, so the next one is there in time
+
+  function soundPlayer() {
+    const context = new AudioContext({ sampleRate: SOUND_RATE });
+    const items = new Map();   // each sentence of the AI that did not end yet: its pieces { source, from, to }
+    let free = 0;              // when the sound that waits is over, on the clock of context
+    const endOf = (pieces) => pieces.at(-1).to;
+    return {
+      play(item, sound) {   // sound: PCM16 in an ArrayBuffer
+        const points = Float32Array.from(new Int16Array(sound), (point) => point / 32768);
+        if (!points.length || context.state === "closed") return;
+        const now = context.currentTime;
+        items.forEach((pieces, other) => {
+          if (other !== item && endOf(pieces) <= now) items.delete(other);
+        });
+        const buffer = context.createBuffer(1, points.length, SOUND_RATE);
+        buffer.copyToChannel(points, 0);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(context.destination);
+        const from = free > now ? free : now + PLAY_DELAY;
+        free = from + buffer.duration;
+        source.start(from);
+        if (!items.has(item)) items.set(item, []);
+        items.get(item).push({ source, from, to: free });
+      },
+      drop() {   // at once. It returns { item, ms } for each sentence that the user did not hear to its end
+        const now = context.currentTime;
+        const cut = [];
+        items.forEach((pieces, item) => {
+          if (endOf(pieces) <= now) return;
+          const heard = pieces.reduce((sum, { from, to }) => sum + Math.max(0, Math.min(now, to) - from), 0);
+          cut.push({ item, ms: Math.round(heard * 1000) });
+          pieces.forEach(({ source }) => source.stop());
+        });
+        items.clear();
+        free = 0;
+        return cut;
+      },
+      close() {
+        if (context.state !== "closed") context.close().catch(() => {});
+      },
+    };
+  }
+
+  // 即時通話. The rules are in shell/ai_call.py: it also has the form of the messages.
+  async function call({ instructions, greeting, voice } = {}) {
+    let player = null;
+    let item = null;   // the sentence of the AI that the next sound belongs to
+    return live({
+      use: "即時通話",
+      path: "/api/ai/call",
+      running: calling,
+      settings: { instructions, greeting, voice },
+      stoppedText: "即時通話結束了。",
+      unusable: "call_failed",
+      audio: { echoCancellation: true },   // without it, the AI hears its own voice and interrupts itself
+      open: () => { player = soundPlayer(); },
+      take: (message, tell) => {
+        if (message.type === "speaking") item = message.item;
+        else if (message.type === "interrupted") player.drop().forEach((heard) => tell({ type: "heard", ...heard }));
+      },
+      hear: (sound) => player.play(item, sound),
+      beforeStop: async (microphone) => {
+        player.close();
+        microphone.off();
+      },
+      close: () => player?.close(),
+    });
+  }
+
+  const stopCall = () => calling.forEach(({ stop }) => stop());
+
   return {
     yesNo,
     choose,
@@ -611,5 +692,7 @@ const ai = (() => {
     listen,
     captions,
     stopCaptions,
+    call,
+    stopCall,
   };
 })();
