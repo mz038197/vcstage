@@ -27,9 +27,11 @@ def chat_path(root: Path) -> Path:
 
 
 class PeasChat:
-    def __init__(self, root: Path, client: ChatClient | None, practice: dict | None = None):
-        """client: None when PEAS cannot run here. practice: {file, name}, the agent of a project that has none, or None."""
-        self._root, self._client, self._practice = root, client, practice
+    def __init__(self, root: Path, client: ChatClient | None, practice: dict | None = None,
+                 closed: str = CLOSED):
+        """client: None when PEAS cannot run here, and closed says why. practice: {file, name}, the agent of a project that
+        has none, or None."""
+        self._root, self._client, self._practice, self._closed = root, client, practice, closed
 
     # --- the agents
 
@@ -84,7 +86,7 @@ class PeasChat:
 
     def client(self) -> ChatClient:
         if self._client is None:
-            raise ApiError(400, CLOSED, "source_closed")
+            raise ApiError(400, self._closed, "source_closed")
         return self._client
 
     def ids(self) -> Ids:
@@ -103,7 +105,7 @@ class PeasChat:
         empty = {"logged_in": False, "base_url": "", "email": "", "space_id": "", "app_id": "", "agent": "",
                  "partner": None, "no_agent": False, "list_error": None}
         if self._client is None:
-            return {**empty, "list_error": CLOSED}
+            return {**empty, "list_error": self._closed}
         partner = self.partner(self.agents())
         if partner is None:
             return {**empty, "no_agent": True}

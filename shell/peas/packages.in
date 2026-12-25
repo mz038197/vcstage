@@ -1,0 +1,6 @@
+# The packages of PEAS that VCStage names. publish/peas_packages.py makes packages.txt from this file.
+peas-agent-core @ https://github.com/mz038197/peas-agent-core/archive/1b143d07ad7cf5f0e980a1168c1ce1dd2e500247.zip
+peas-agent-mcp @ https://github.com/mz038197/peas-agent-mcp/archive/9dcf4d33747a758beb7b35cd38d3a54662003486.zip
+peas-agent-skills @ https://github.com/mz038197/peas-agent-skills/archive/4785635ddf4aaa28734379a2f3da9d263574c6f5.zip
+peas-agent-tools @ https://github.com/mz038197/peas-agent-tools/archive/b81e4eeccadcd87a9319cd7811d5d57ca0febd2a.zip
+hatchling

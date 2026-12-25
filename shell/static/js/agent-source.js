@@ -18,13 +18,14 @@ const agentTitle = () => sourceId() === "peas" ? "PEAS agent" : "Remote Agent";
 function sourceChoice(){
   const {id, problem, closed} = STATUS.source;
   const options = SOURCES.map(one => {
-    const why = closed[one.id] || "", wait = !!why || SOURCE_BUSY || SENDING;
+    const why = closed[one.id] || "", wait = !!why || SOURCE_BUSY || SENDING || waitsForInstall(one.id);
     return `<label class="source ${why ? "closed" : ""}"><input type="radio" name="agent-source" id="source-${one.id}" value="${one.id}"
       ${one.id === id && !problem ? "checked" : ""} ${wait ? "disabled" : ""} onchange="chooseSource(this.value)">
       <span><b>${one.name}</b><small>${one.about}</small>${why ? `<small class="why">${esc(why)}</small>` : ""}</span></label>`;
   }).join("");
   return `<fieldset class="sources"><legend>agent 在哪裡執行</legend>${options}</fieldset>
     <p class="small" id="source-wait" ${SENDING ? "" : "hidden"}>它正在回答。等它說完，或先按「停止」，才能換。</p>
+    ${installNote()}
     ${problem ? `<div class="note">${esc(problem)}</div>` : ""}
     ${SOURCE_MSG ? `<div class="msgline err" role="alert">${esc(SOURCE_MSG)}</div>` : ""}`;
 }
@@ -44,7 +45,8 @@ async function chooseSource(id){
 // During a reply nobody can change the source. dock.js calls this when that changes.
 function syncSourceButtons(){
   for (const one of document.querySelectorAll("#settings [name=agent-source]"))
-    one.disabled = SENDING || SOURCE_BUSY || !!STATUS?.source?.closed[one.value];
+    one.disabled = SENDING || SOURCE_BUSY || !!STATUS?.source?.closed[one.value] || waitsForInstall(one.value);
+  document.querySelectorAll("#b-peas-install").forEach(button => { button.disabled = SENDING || SOURCE_BUSY; });   // peas-install.js
   document.querySelectorAll("#source-wait").forEach(text => { text.hidden = !SENDING; });
 }
 
@@ -65,7 +67,7 @@ function followSource(){
 }
 
 // ---------- the steps of a source without the parts of Agent Builder
-const sourceIsClosed = () => !!STATUS.source.closed[sourceId()];
+const sourceIsClosed = () => !!STATUS.source.closed[sourceId()] || lacksPeas();   // peas-install.js
 
 function sourceStep(){
   return stepCard(1, "選擇 agent 來源", sourceChoice(), {ok: !sourceIsClosed()});
