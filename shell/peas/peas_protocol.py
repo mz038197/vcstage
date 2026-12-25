@@ -21,7 +21,8 @@ import re
 VERSION = 2   # change it with each change that the other side must know. An update of VCStage can bring a new program
 NONE = type(None)
 FIELDS = {
-    # chat_file: the program keeps the chat there. None: it keeps nothing. workspace: a folder that only PEAS uses. project: the folder of the student
+    # chat_file: the program keeps the chat there. None: it keeps nothing. workspace: a folder that only PEAS uses.
+    # project: the folder of the student
     "start": {"id": str, "chat_file": (str, NONE), "workspace": str, "project": str, "instructions": str, "message": str,
               "max_tool_rounds": int, "model": dict},   # model: {url, name, key}
     "stop": {"id": str},
