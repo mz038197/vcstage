@@ -12,8 +12,8 @@ from fake_router import router  # noqa: F401 (router is a fixture)
 from peas_project import peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_source import words
 
-from shell import agent_files, peas_client, router_link, server
-from shell.mitac import NotFoundError
+from shell import agent_files, peas_client, peas_tools, router_link, server
+from shell.mitac import MitacError, NotFoundError
 
 
 def test_after_a_restart_the_student_goes_on_with_the_chat(peas):
@@ -193,6 +193,17 @@ def test_only_one_reply_writes_a_chat_also_when_another_one_stops_waiting(peas, 
     assert len(peas.starts()) == 1
     peas.put("tool-done")
     assert words(third.end()) == "你說：再來"
+
+
+def test_a_message_that_did_not_get_to_the_program_does_not_hold_the_chat(peas, monkeypatch):
+    with monkeypatch.context() as during:
+        during.setattr(peas_tools, "servers", no_tools)
+        assert "不知道" in peas.error("你好")["error"]
+    assert words(peas.say("再來")) == "你說：再來"
+
+
+def no_tools(*_given):
+    raise MitacError("不知道")
 
 
 # --- 刪除

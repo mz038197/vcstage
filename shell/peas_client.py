@@ -230,6 +230,7 @@ class Run:
             time.sleep(WAIT_SECONDS)
             if self._stopped:
                 return
+        sent = False
         try:
             if self._chat.file:
                 peas_sessions.read_rows(self._chat.file)   # a broken file must not get to the program: it would lose a part of it
@@ -241,10 +242,11 @@ class Run:
                     return
                 self._program = program
             program.reply(self._start(), self.hear)
+            sent = True   # from here on, hear() gets the end
             if self._stopped:   # 停止 came between these lines, when the program did not know the reply yet
                 program.stop_reply(self._id)
         finally:
-            if self._program is None:   # nothing was sent
+            if not sent:
                 self._client.release(self._chat)
         while (item := self._items.get()) is not None:
             if isinstance(item, MitacError):
