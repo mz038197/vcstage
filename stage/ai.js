@@ -208,6 +208,7 @@ const ai = (() => {
   let stopEvent = null;              // the event of the newest stop. A page can start the next part in the same event
 
   async function speak(text, { voice, tone } = {}) {
+    if (calling.size) throw fail("上一個還沒做完，請等一下。", "busy");   // the voice of the 即時通話. The shell says it for the other tabs
     const stopped = new AbortController();
     let audio = null;
     let end;
@@ -262,6 +263,7 @@ const ai = (() => {
   // 「停止」 or 「停止朗讀」. The label 「停止計時」 is for something else. The button that started the 朗讀 does not count:
   // its onclick can start a new one. It does count when the same click stopped a 朗讀 first.
   // 「停止」 can also be the button of a 即時字幕, and that one stops no 朗讀. So this is only for a page without 即時字幕.
+  // A 即時通話 needs no such exception: no 朗讀 is prepared during a call, and this stops nothing else.
   const STOP_LABEL = /停止(朗讀|播放|聲音|語音(?!輸入)|念|唸|介紹|(?!\p{L}))/u;
   document.addEventListener("click", (event) => {
     const button = buttonOf(event);
@@ -656,26 +658,38 @@ const ai = (() => {
   }
 
   // 即時通話. The rules are in shell/ai_call.py: it also has the form of the messages.
-  async function call({ instructions, greeting, voice } = {}) {
+  async function call({ instructions, onWords, greeting, words, voice } = {}) {
+    let turns = [];   // all words of both sides: { who, text, done } for each turn
+    const show = (now) => {
+      turns = now;
+      onWords?.(now);
+    };
     let player = null;
     let item = null;   // the sentence of the AI that the next sound belongs to
     return live({
       use: "即時通話",
       path: "/api/ai/call",
       running: calling,
-      settings: { instructions, greeting, voice },
+      settings: { instructions, greeting, words, voice },
       stoppedText: "即時通話結束了。",
       unusable: "call_failed",
       audio: { echoCancellation: true },   // without it, the AI hears its own voice and interrupts itself
-      open: () => { player = soundPlayer(); },
+      open: () => {
+        stopSpeaking();   // two voices at the same time are hard to understand
+        player = soundPlayer();
+      },
       take: (message, tell) => {
-        if (message.type === "speaking") item = message.item;
+        if (message.type === "words") show(message.turns);
+        else if (message.type === "speaking") item = message.item;
         else if (message.type === "interrupted") player.drop().forEach((heard) => tell({ type: "heard", ...heard }));
       },
       hear: (sound) => player.play(item, sound),
       beforeStop: async (microphone) => {
         player.close();
         microphone.off();
+      },
+      cutOff: () => {
+        if (turns.some(({ done }) => !done)) show(turns.map((turn) => ({ ...turn, done: true })));   // no more words come
       },
       close: () => player?.close(),
     });

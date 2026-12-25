@@ -37,12 +37,20 @@ async def speak(request, access: Access, mock: bool) -> bytes:
         raise AiError("too_long", f"語氣的說明太長了，最多 {LIMIT} 字。")
     if voice not in VOICES:
         raise AiError("unknown_voice", f"沒有「{voice[:40]}」這個聲音。可以用：{'、'.join(VOICES)}。")
+    refuse_during_call()
     if mock:
         return fake_sound()
     sent = {"input": text, "voice": voice, "response_format": FORMAT}
     if tone.strip():
         sent["instructions"] = tone
-    return await ai.ask_router(request, IN_PROGRESS, access, "/audio/speech", read_sound, only=ONLY, json=sent)
+    sound = await ai.ask_router(request, IN_PROGRESS, access, "/audio/speech", read_sound, only=ONLY, json=sent)
+    refuse_during_call()   # 準備聲音的時候，別的分頁開始通話了
+    return sound
+
+
+def refuse_during_call() -> None:
+    if ai.CALLING.is_set():
+        raise AiError("busy")
 
 
 def read_sound(response) -> bytes:

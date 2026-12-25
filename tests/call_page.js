@@ -221,4 +221,5 @@ const tests = {
   },
 };
 
-run(tests);
+if (require.main === module) run(tests);
+else module.exports = { SHOPKEEPER, start, STOPPED };
