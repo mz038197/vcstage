@@ -158,9 +158,10 @@ def test_the_skill_says_when_to_use_a_call_and_when_to_ask_an_agent():
 
 def test_a_tool_that_deletes_is_not_for_a_call():
     rule = line_with(part_of(VOICE, "### 即時通話的工具"), "刪除或大量修改資料的工具，不給通話用")
-    assert all(reason in rule for reason in ("聽錯", "複誦", "VCStage 不檢查"))
+    assert all(reason in rule for reason in ("聽錯", "救不回來", "複誦", "VCStage 不檢查"))
     protected = text_of(SKILL / "SKILL.md").split("**保護學生的規則**")[1].split("\n### ")[0]
-    assert "即時通話" in line_with(protected, "刪除或大量修改資料的工具")   # README cannot take it away
+    kept = line_with(protected, "刪除或大量修改資料的工具")   # README cannot take it away
+    assert all(words in kept for words in ("即時通話", "聽錯", "救不回來", "VCStage 不檢查"))
 
 
 def test_the_skill_has_the_rules_of_a_call():
