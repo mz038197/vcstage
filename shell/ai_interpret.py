@@ -4,11 +4,13 @@
 網頁和 VCStage 之間是一條 WebSocket，VCStage 和 router 之間是另一條。網頁拿不到金鑰。
 聲音和文字只在記憶體，不存檔，也不寫進記錄。
 
-網頁送來：{"type": "start"}，然後是聲音，最後是 {"type": "stop"}。沒有人說話時也要一直送聲音，不然 AI 服務會把前後接在一起。
+網頁送來：{"type": "start"}，可以加上 to、sound 和 original，然後是聲音，最後是 {"type": "stop"}。
+沒有人說話時也要一直送聲音，不然 AI 服務會把前後接在一起。
 網頁收到：{"type": "started"}、譯文的聲音、{"type": "words", "text", "original"}，最後一定是 {"type": "ended", "code", "message"}。
-聲音都是 PCM16、24 kHz、單聲道。text 是到現在為止的全部譯文。沒有 started 就 ended，是還沒開始就失敗。
-結束的 code：stopped、time_limit_reached、no_words、class_ended、replaced，或失敗的 code。15 分鐘、3 分鐘沒有新的譯文和下課
-都由 router 判斷，這裡不計時。
+聲音都是 PCM16、24 kHz、單聲道。sound 是 false 時，網頁不會收到聲音。text 和 original 是到現在為止的全部譯文和原文，
+沒有打開原文時 original 是空的。沒有 started 就 ended，是還沒開始就失敗。
+結束的 code：stopped、time_limit_reached、no_words、class_ended、replaced，或失敗的 code（共用的在 ai.ERRORS，另外有 unknown_language）。
+15 分鐘、3 分鐘沒有新的譯文和下課都由 router 判斷，這裡不計時。
 """
 
 from __future__ import annotations
@@ -20,12 +22,16 @@ import time
 from starlette.websockets import WebSocket
 from websockets.exceptions import ConnectionClosed
 
-from . import ai
+from . import ai, taiwan
 from .ai import AiError
 from .ai_access import Access, FirstOf
 from .ai_live import CHECK_SECONDS, Entry, KeyRefused, Live, RouterLine, answers_to, first
 
-LANGUAGE = "en"   # 目標語言
+# 能翻成的語言，第一個是預設。代碼原樣送給 router。來自 AI 服務的文件（VC-600）
+LANGUAGES = {"en": "英文", "ja": "日文", "ko": "韓文", "zh": "中文", "es": "西班牙文", "fr": "法文", "de": "德文", "pt": "葡萄牙文",
+             "it": "義大利文", "ru": "俄文", "hi": "印地文", "id": "印尼文", "vi": "越南文"}
+CHINESE = "zh"
+SAME_LANGUAGE = {"zh-tw": CHINESE}   # AI 服務只認得 zh
 
 # 等待的上限。估計值。
 START_SECONDS = 15.0     # 從按開始到 router 說可以開始，也包括換金鑰和換模型
@@ -64,7 +70,9 @@ class Interpretation(Live):
         self._sound: asyncio.Queue[bytes | None] = asyncio.Queue()   # None：網頁按了停止
         self._stop_at: float | None = None
         self._started = False
-        self._text = ""
+        self._session: dict = {}             # 網頁說開始以後才有
+        self._has_sound, self._has_original, self._to_taiwan = True, False, False
+        self._heard = self._text = self._original = ""   # _heard：轉成台灣繁體以前的譯文
         self._for_page: asyncio.Queue[bytes | dict | None] = asyncio.Queue()   # 聲音或訊息。None：沒有了
         self._telling: asyncio.Task | None = None
 
@@ -97,6 +105,10 @@ class Interpretation(Live):
             if self._begun.is_set() == (kind == "start"):   # 第一個一定是 start，而且只有一個
                 raise AiError("bad_request")
             if kind == "start":
+                self._has_sound, self._has_original = read_sound(told.get("sound")), read_original(told.get("original"))
+                language = read_language(told.get("to"))
+                self._to_taiwan = language == CHINESE
+                self._session = session(language, self._has_original)
                 self._begun.set()
             elif is_sound:
                 if self._stop_at is None:
@@ -117,7 +129,9 @@ class Interpretation(Live):
     async def _work(self) -> tuple[str, str]:
         await self._begun.wait()
         await self._microphone.take()
-        await self._line.start(session(LANGUAGE))
+        if self._to_taiwan:
+            await asyncio.to_thread(taiwan.load)   # 第一次要讀檔案，所以不在 event loop
+        await self._line.start(self._session)
         self._started = True
         self._for_page.put_nowait({"type": "started"})
         return await first(self._read_router(), self._send_sound())
@@ -128,16 +142,23 @@ class Interpretation(Live):
                 kind, delta = event.get("type"), str(event.get("delta") or "")
                 if kind == "session.closed":   # 只有按了停止以後才會來，後面不會再有東西
                     break
-                if kind == "session.output_audio.delta" and delta:
+                if kind == "session.output_audio.delta" and delta and self._has_sound:
                     self._for_page.put_nowait(base64.b64decode(delta))
                 elif kind == "session.output_transcript.delta" and delta:
-                    self._text += delta
-                    self._for_page.put_nowait({"type": "words", "text": self._text, "original": ""})
+                    self._heard += delta   # 每次都轉全部，因為一個詞可以分成兩段來
+                    self._text = taiwan.traditional(self._heard) if self._to_taiwan else self._heard
+                    self._tell_words()
+                elif kind == "session.input_transcript.delta" and delta and self._has_original:
+                    self._original += delta
+                    self._tell_words()
         except AiError as error:
             if self._stop_at is None:
                 code = "key_rejected" if isinstance(error, KeyRefused) else error.code   # 已經開始了，所以不是課堂還沒開始
                 raise AiError(code, BROKEN.get(code, error.message)) from None
         return STOPPED   # 使用者已經按了停止，所以斷線不是失敗
+
+    def _tell_words(self) -> None:
+        self._for_page.put_nowait({"type": "words", "text": self._text, "original": self._original})
 
     async def _send_sound(self) -> tuple[str, str]:
         try:
@@ -149,9 +170,36 @@ class Interpretation(Live):
         await asyncio.Event().wait()   # _read_router 知道什麼時候結束，和原因
 
 
-def session(language: str) -> dict:
-    """router 的 null 是關掉原文。任何物件，也包括空的，都會打開它，而且要多付錢。"""
-    return {"audio": {"input": {"transcription": None}, "output": {"language": language}}}
+def read_language(to) -> str:
+    """網頁送來的 to：目標語言的代碼。"""
+    if to is None:
+        return next(iter(LANGUAGES))
+    language = SAME_LANGUAGE.get(to, to) if isinstance(to, str) else None
+    if language not in LANGUAGES:
+        can = "、".join(f"{code}（{name}）" for code, name in LANGUAGES.items())
+        raise AiError("unknown_language", f"不能翻成「{str(to)[:40]}」這個語言。to 可以寫：{can}。")
+    return language
+
+
+def read_sound(sound) -> bool:
+    if sound is None:
+        return True
+    if not isinstance(sound, bool):
+        raise AiError("bad_request", "sound 只能是 true（播出翻譯的聲音）或 false（只有文字）。")
+    return sound
+
+
+def read_original(original) -> bool:
+    if original is None:
+        return False
+    if not isinstance(original, bool):
+        raise AiError("bad_request", "original 只能是 true（也顯示原文）或 false（只有譯文）。")
+    return original
+
+
+def session(language: str, original: bool) -> dict:
+    """router 的 null 是關掉原文。任何物件，也包括空的，都會打開它，而且要多付錢。模型的名稱由 router 自己寫上。"""
+    return {"audio": {"input": {"transcription": {} if original else None}, "output": {"language": language}}}
 
 
 # --- router
@@ -174,7 +222,7 @@ ENTRY = Entry(
     path="/realtime/translations",
     models="/realtime/translations/models",
     only=FirstOf("openai"),   # router 只能用 OpenAI 的模型做即時口譯
-    begins=answers_to(settings_of),   # router 自己的設定和我們的一樣（英文、沒有原文），所以它的回答也算
+    begins=answers_to(settings_of),   # router 自己先設定英文、沒有原文。我們的也是這樣時，那個回答也算
     # 來源是 vans_coding_router 的 src/domain/realtime_translation_end.py 和 errors.py。其他的都是 failed，
     # 例如 realtime_translation_too_slow、realtime_translation_check_failed 和 realtime_translation_user_required
     router_codes={

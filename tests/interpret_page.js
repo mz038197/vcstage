@@ -33,9 +33,9 @@ const STOPPED = { code: "stopped", message: "即時口譯停止了。" };
 const microphoneIsOff = () => assert.equal(asked.at(-1).track.readyState, "ended");
 
 /** ai.interpret() with a user who allows the microphone and a VCStage that starts. */
-async function start() {
+async function start(options = {}) {
   const shown = [];
-  const starting = ai.interpret({ onText: (words) => shown.push(plain(words)) });
+  const starting = ai.interpret({ onText: (words) => shown.push(plain(words)), ...options });
   asked.at(-1).allow();
   const count = sockets.length;
   await until(() => sockets.length > count);
@@ -246,4 +246,4 @@ const tests = {
 };
 
 if (require.main === module) run(tests);
-else module.exports = { playing, second, start, STOPPED, stopWasSent, translates };
+else module.exports = { playing, second, speakers, start, STOPPED, stopWasSent, translates };
