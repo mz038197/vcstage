@@ -2,6 +2,7 @@
 
 read_tools() 在連線以前檢查網頁的清單。它只讀檔案，不執行工具。清單裡的文字是「我的工具」的英文名字。
 ToolCalls 執行 AI 的呼叫，不管是哪一種工具：一次一個、照順序、同一個 call_id 只執行一次。
+同一個工具、同樣的值還沒做完時又被叫一次，就不再做，AI 馬上知道正在做。
 一種工具只要做出 CallTool，它的 use() 回答和 my_tools.use_my_tool 一樣的物件。
 
 給 AI 的文字都在 text_for_ai()，沒有檔名、行號和程式的原文。完整的原因只給網頁。兩種都不寫進記錄。
@@ -27,6 +28,7 @@ NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")   # AI 服務收的工具名字
 
 FAILED = "沒有做成。它可能已經做了一部分，不要自己再試。請告訴使用者沒有做成。"
 CANNOT_USE = "這個工具現在不能用，所以沒有執行。請告訴使用者沒有做成。"
+DOING = "同樣的內容正在做，還沒做完，所以沒有再做一次。不要再呼叫，做完以後你會收到結果。"
 UNREADABLE = "要填的值讀不懂，所以沒有執行。請用 JSON 物件重新填值。"
 # 執行以前的檢查給的說明，AI 要照它問使用者或改值。這些說明沒有檔名和行號，所以原樣給 AI
 FOR_THE_AI = ("missing_values", "unknown_values", "wrong_type")
@@ -107,6 +109,23 @@ def wrong(message: str) -> AiError:
 # --- 執行
 
 
+@dataclass(frozen=True)
+class Call:
+    """AI 的一個呼叫。"""
+    call_id: str
+    name: str
+    values: dict | None   # None：讀不懂
+
+    def repeats(self, other: Call) -> bool:
+        """同一個工具，填的值也一樣。寫的順序不算，沒有填和空白也一樣，因為工具拿到的值相同。"""
+        return (self.values is not None and other.values is not None and self.name == other.name
+                and filled(self.values) == filled(other.values))
+
+
+def filled(values: dict) -> dict:
+    return {name: value for name, value in values.items() if not my_tools.is_blank(value)}
+
+
 class ToolCalls:
     """AI 的呼叫，從 router 的事件到結果。take() 收每一個事件，run() 執行，一直到通話結束。
     send(event)：給 router。tell(...)：給網頁。"""
@@ -114,47 +133,58 @@ class ToolCalls:
     def __init__(self, tools: Iterable[CallTool], send: Callable[[dict], None], tell: Callable[..., Awaitable[None]]):
         self._tools = {tool.name: tool for tool in tools}
         self._send, self._tell = send, tell
-        self._answers: asyncio.Queue[list[dict]] = asyncio.Queue()   # 每一次回答裡的呼叫
+        self._answers: asyncio.Queue[list[Call]] = asyncio.Queue()   # 每一次回答裡要做的呼叫
+        self._unfinished: list[Call] = []   # 在做或在等，AI 還沒有結果
         self._seen: set[str] = set()     # 執行過，或在等的 call_id
         self._next = NextAnswer(send)
 
     def take(self, event: dict) -> None:
         """中途就來的呼叫不算，因為這次回答還可能被取消。"""
-        interrupted = self._next.interrupted
-        self._next.take(event)
         response = event.get("response")
-        if event.get("type") != "response.done" or not isinstance(response, dict):
-            return
-        if response.get("status") != "completed" or interrupted:
-            return
-        calls = []
-        for item in response.get("output") or []:
+        if (event.get("type") == "response.done" and isinstance(response, dict)
+                and response.get("status") == "completed" and not self._next.interrupted):
+            self._accept(response.get("output") or [])
+        self._next.take(event)
+
+    def _accept(self, output: list) -> None:
+        calls, repeated = [], None
+        for item in output:
             if not isinstance(item, dict) or item.get("type") != "function_call":
                 continue
             call_id = item.get("call_id")
-            if isinstance(call_id, str) and call_id not in self._seen:
-                self._seen.add(call_id)
-                calls.append(item)
+            if not isinstance(call_id, str) or call_id in self._seen:
+                continue
+            self._seen.add(call_id)
+            call = Call(call_id, str(item.get("name")), read_values(item.get("arguments")))
+            if call.name in self._tools and any(map(call.repeats, self._unfinished)):
+                self._give(call, DOING)
+                repeated = call_id
+            else:
+                self._unfinished.append(call)
+                calls.append(call)
         if calls:
             self._answers.put_nowait(calls)
+        elif repeated:   # 不等正在做的工具，AI 現在就可以說
+            self._next.want(repeated)
+
+    def _give(self, call: Call, output: str) -> None:
+        self._send({"type": "conversation.item.create", "item": {
+            "type": "function_call_output", "call_id": call.call_id, "output": output}})
 
     async def run(self) -> None:
         while True:
             for call in await self._answers.get():
-                output = await self._use(str(call.get("name")), call.get("arguments"))
-                self._send({"type": "conversation.item.create", "item": {
-                    "type": "function_call_output", "call_id": call["call_id"], "output": output}})
-                last = call["call_id"]
+                self._give(call, await self._use(call.name, call.values))
+                self._unfinished.remove(call)
             if self._answers.empty():
-                self._next.want(last)
+                self._next.want(call.call_id)
 
-    async def _use(self, name: str, arguments) -> str:
+    async def _use(self, name: str, values: dict | None) -> str:
         """做一個呼叫，回傳給 AI 的文字。"""
         tool = self._tools.get(name)
         if tool is None:   # 專案裡有這個工具時也一樣，所以說明不提專案
             return f"這通電話沒有「{name[:64]}」這個工具，所以沒有執行。請不要再用這個名字。"
         await self._tell(type="tool", name=name, title=tool.title, state="started")
-        values = read_values(arguments)
         if values is None:
             answer = my_tools.refuse("invalid_request", f"AI 給「{tool.title}」填的值讀不懂，所以沒有執行。")
         else:

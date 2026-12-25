@@ -417,6 +417,105 @@ def test_a_request_that_openai_refuses_comes_again_after_the_open_answer(talk, s
     assert asked(there) == 2
 
 
+# --- the same call again, before the first one has its result
+
+
+DOING = "同樣的內容正在做，還沒做完，所以沒有再做一次。不要再呼叫，做完以後你會收到結果。"
+DONE = "做完了。結果：已登記：小明，雞蛋糕"
+
+
+def test_the_same_call_while_the_tool_runs_does_not_run_again(talk, slow):
+    one, there = talk("order_snack")
+    answers_with(there, ("call_1", "order_snack", MING))
+    slow.begins()
+    there.hears_user("user_1")   # 「好了嗎？」. The tool goes on
+    there.user_is_ready("user_1", None)
+    answers_with(there, ("call_2", "order_snack", {"snack": "雞蛋糕", "name": "小明"}))   # another order of the names
+    there.wait_for(lambda: asked(there))   # the AI can say it at once, before the tool ends
+    assert results(there) == [("call_2", DOING)] and slow.rows() == []
+    slow.goes_on()
+    there.wait_for(lambda: asked(there) == 2)
+    quiet(there)
+    assert results(there) == [("call_2", DOING), ("call_1", DONE)] and slow.rows() == [("小明", "雞蛋糕")]
+    states = [one.gets() for _ in range(3)]
+    assert [told.get("state") for told in states if told["type"] == "tool"] == ["started", "done"]   # only one run
+
+
+def test_the_same_tool_with_other_values_runs_after_the_first_one(talk, slow):
+    _one, there = talk("order_snack")
+    answers_with(there, ("call_1", "order_snack", MING))
+    slow.begins()
+    answers_with(there, ("call_2", "order_snack", MING), ("call_3", "order_snack", {**MING, "snack": "布丁"}))
+    there.wait_for(lambda: results(there))
+    slow.goes_on()
+    there.wait_for(lambda: asked(there))
+    quiet(there)
+    assert slow.rows() == [("小明", "雞蛋糕"), ("小明", "布丁")] and asked(there) == 1
+    assert [call_id for call_id, _text in results(there)] == ["call_2", "call_1", "call_3"]
+
+
+def test_the_same_call_twice_in_one_answer_runs_once(talk, project):
+    _one, there = talk("order_snack")
+    answers_with(there, ("call_1", "order_snack", MING), ("call_2", "order_snack", MING))
+    there.wait_for(lambda: asked(there))
+    quiet(there)
+    assert project.rows() == [("小明", "雞蛋糕")] and asked(there) == 1
+    assert sorted(results(there)) == [("call_1", DONE), ("call_2", DOING)]
+
+
+def test_the_same_call_as_one_that_waits_does_not_run_again(talk, slow):
+    _one, there = talk("order_snack")
+    hua = {"name": "小華", "snack": "布丁"}
+    answers_with(there, ("call_1", "order_snack", MING), ("call_2", "order_snack", hua))
+    slow.begins()
+    answers_with(there, ("call_3", "order_snack", hua))
+    there.wait_for(lambda: results(there) == [("call_3", DOING)])
+    slow.goes_on()
+    there.wait_for(lambda: len(results(there)) == 3)
+    quiet(there)
+    assert slow.rows() == [("小明", "雞蛋糕"), ("小華", "布丁")]
+
+
+def test_a_value_that_is_left_out_is_the_same_as_an_empty_one(talk, project):
+    project.write(count="def count(what: str, note: str = ''):\n    return what\n")
+    _one, there = talk("count")
+    answers_with(there, ("call_1", "count", {"what": "a"}), ("call_2", "count", {"what": "a", "note": None}))
+    there.wait_for(lambda: asked(there))
+    assert sorted(results(there)) == [("call_1", "做完了。結果：a"), ("call_2", DOING)]
+
+
+def test_the_same_call_after_the_first_one_ended_runs_again(talk, project):
+    _one, there = talk("order_snack")
+    for count in (1, 2):
+        answers_with(there, (f"call_{count}", "order_snack", MING))
+        there.wait_for(lambda: asked(there) == count)
+    assert project.rows() == [("小明", "雞蛋糕")] * 2
+    assert results(there) == [("call_1", DONE), ("call_2", DONE)]
+
+
+def test_after_the_time_limit_the_tool_is_stopped_so_the_same_call_runs_again(talk, project, monkeypatch):
+    monkeypatch.setattr(my_tools, "RUN_SECONDS", 3)
+    project.write(slow_one="""\
+def slow_one():
+    import time
+    from pathlib import Path
+    begun = Path("begun")
+    if begun.exists():
+        return "第二次"
+    begun.touch()
+    time.sleep(5)
+    Path("still_ran").touch()
+""")
+    _one, there = talk("slow_one")
+    answers_with(there, ("call_1", "slow_one", {}))
+    there.wait_for(lambda: asked(there))
+    answers_with(there, ("call_2", "slow_one", {}))
+    there.wait_for(lambda: asked(there) == 2)
+    assert results(there) == [("call_1", FAILED), ("call_2", "做完了。結果：第二次")]
+    time.sleep(3)   # longer than the first run had left
+    assert not (project.root / "still_ran").exists()
+
+
 # --- the data on the page, and what stays
 
 
