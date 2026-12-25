@@ -421,6 +421,21 @@ def test_there_is_no_question_when_each_agent_works_with_peas(classroom, window)
     assert change(classroom).status_code == 200
 
 
+def test_an_agent_of_the_list_with_an_agent_file_of_its_name_is_not_in_the_question(classroom, window):  # noqa: F811
+    """A page asks by the name, and with PEAS it gets the agent of the file. The numbers of the platform do not count there."""
+    Peas(classroom, window).page("shop.html", 'agent.ask("賣", {agent: "海盜店長"})')
+    classroom.write_agent("pirate", agent_files.Settings("海盜店長", "賣點心", "你是一位海盜。"))
+    classroom.write_agent("teacher", agent_files.Settings("出題老師", "出題", "你是一位老師。"))
+    assert change(classroom).status_code == 200
+
+
+def test_an_agent_file_that_does_not_work_or_has_another_name_leaves_the_agent_in_the_question(classroom, window):  # noqa: F811
+    classroom.write_agent("teacher", agent_files.Settings("出題老師二號", "出題", "你是一位老師。"))
+    (classroom.root / "agents" / "pirate.md").write_text("---\n名字：海盜店長\n---\n", encoding="utf-8")   # no 用途
+    names = [one["name"] for one in change(classroom).json()["agents"]]
+    assert {"海盜店長", "出題老師"} <= set(names) and "出題老師二號" not in names
+
+
 def test_the_agent_of_an_old_project_is_in_the_question(classroom, window, monkeypatch):  # noqa: F811
     server.AGENTS_FILE.unlink()
     monkeypatch.setenv("MITAC_SPACE_ID", "2")
@@ -439,6 +454,8 @@ def test_an_agent_of_the_space_that_the_student_talks_to_is_in_the_question(clas
     monkeypatch.setenv("MITAC_EMAIL", "student@example.com")
     agent_files.write_chat(server.this_place(), 2, 900, 901, "組員的 agent", from_space=True)
     assert [one["name"] for one in change(classroom).json()["agents"]] == ["組員的 agent"]
+    classroom.write_agent("mate", agent_files.Settings("組員的 agent", "幫忙", "你是一位組員。"))
+    assert change(classroom).status_code == 200   # the project has an Agent 設定 with this name
 
 
 def test_a_broken_list_is_a_question_too(classroom):  # noqa: F811
