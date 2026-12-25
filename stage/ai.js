@@ -209,7 +209,8 @@ const ai = (() => {
   let stopEvent = null;              // the event of the newest stop. A page can start the next part in the same event
 
   async function speak(text, { voice, tone } = {}) {
-    if (calling.size) throw fail("上一個還沒做完，請等一下。", "busy");   // the voice of the 即時通話. The shell says it for the other tabs
+    // The voice of the 即時通話, or a 即時口譯 that would translate this one. The shell says it for the other tabs
+    if (calling.size || interpreting.size) throw fail("上一個還沒做完，請等一下。", "busy");
     const stopped = new AbortController();
     let audio = null;
     let end;
@@ -264,7 +265,7 @@ const ai = (() => {
   // 「停止」 or 「停止朗讀」. The label 「停止計時」 is for something else. The button that started the 朗讀 does not count:
   // its onclick can start a new one. It does count when the same click stopped a 朗讀 first.
   // 「停止」 can also be the button of a 即時字幕, and that one stops no 朗讀. So this is only for a page without 即時字幕.
-  // A 即時通話 needs no such exception: no 朗讀 is prepared during a call, and this stops nothing else.
+  // A 即時通話 or a 即時口譯 needs no such exception: no 朗讀 is prepared during it, and this stops nothing else.
   const STOP_LABEL = /停止(朗讀|播放|聲音|語音(?!輸入)|念|唸|介紹|(?!\p{L}))/u;
   document.addEventListener("click", (event) => {
     const button = buttonOf(event);
@@ -736,6 +737,7 @@ const ai = (() => {
       stoppedText: "即時口譯停止了。",
       unusable: "interpret_failed",
       open: () => {
+        stopSpeaking();   // the microphone would hear it, and it would be translated
         if (sound !== false) player = soundPlayer();
       },
       take: ({ type, text, original }) => {

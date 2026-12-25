@@ -44,11 +44,12 @@ async def speak(request, access: Access, mock: bool) -> bytes:
     if tone.strip():
         sent["instructions"] = tone
     sound = await ai.ask_router(request, IN_PROGRESS, access, "/audio/speech", read_sound, only=ONLY, json=sent)
-    refuse_during_call()   # 準備聲音的時候，別的分頁開始通話了
+    refuse_during_call()   # 準備聲音的時候，別的分頁開始通話或口譯了
     return sound
 
 
 def refuse_during_call() -> None:
+    """即時口譯進行中也一樣。"""
     if ai.CALLING.is_set():
         raise AiError("busy")
 
