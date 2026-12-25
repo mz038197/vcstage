@@ -4,6 +4,10 @@ As in vans_coding_router, it accepts the connection first and looks at the key a
 A refusal is one error event, and then the close with 1008 and the code as its reason: _close_realtime in
 src/presentation/fastapi/routers/api_router.py there. The events of the session have the form of the OpenAI Realtime API.
 
+Before it relays anything, that router sends a session.update of its own to OpenAI, which only names the model
+(_pump_client_to_upstream in src/infrastructure/gateways/realtime_proxy.py). It relays each answer. So the first
+session.updated is not the answer to the settings of VCStage.
+
 The test says the words: words(), final(). The router answers session.update and commit by itself, also when it says no words.
 """
 
@@ -30,7 +34,9 @@ class Realtime:
         self.connections: list[Connection] = []
         self.refuses = None       # a code: the router refuses each new connection with it, before the start
         self.redirects = None     # an address: the router answers the upgrade with a redirect
-        self.starts = True        # False: the router says nothing after session.update
+        self.names_model = True   # False: a router that sends no session.update of its own
+        self.starts = True        # False: no answer to the session.update of VCStage
+        self.refuses_settings = None   # a code: OpenAI refuses the session.update of VCStage, and the connection stays open
         self.reads = True         # False: the router hangs after the start
         self.go_on = threading.Event()   # it ends the hanging
         self.own_words = own_words   # the message of a refusal: no page may get it
@@ -70,7 +76,7 @@ class Realtime:
         if self.reads:
             connection.read(self)
         else:   # a router that hangs: it answers the start, and then it takes nothing more
-            connection.answer_the_start()
+            connection.answer_the_start(self)
             self.go_on.wait(20)
             connection.drops()
             connection.closed.set()
@@ -139,21 +145,31 @@ class Connection:
 
     # --- what the router does by itself
 
-    def answer_the_start(self):
+    def name_the_model(self, realtime):
+        """OpenAI answers the session.update of the router itself."""
+        self.says("session.created", session={"type": "transcription"})
+        if realtime.names_model:
+            self.says("session.updated", session={"type": "transcription", "audio": {"input": {
+                "transcription": {"model": "fake-captions"}, "turn_detection": {"type": "server_vad"}}}})
+
+    def answer_the_start(self, realtime):
+        self.name_the_model(realtime)
         update = json.loads(self._http.recv())
         self._keep(update)
         self.says("session.updated", session=update["session"])
 
     def read(self, realtime):
         try:
+            self.name_the_model(realtime)
             for message in self._http:
                 event = json.loads(message)
                 if event["type"] == "input_audio_buffer.commit":
                     self._commit(event)
                     continue
                 self._keep(event)
-                if event["type"] == "session.update" and realtime.starts:
-                    self.says("session.created", session={"type": "transcription"})
+                if event["type"] == "session.update" and realtime.refuses_settings:
+                    self.error(realtime.refuses_settings, realtime.own_words)
+                elif event["type"] == "session.update" and realtime.starts:
                     self.says("session.updated", session=event["session"])
         except ConnectionClosed:
             pass

@@ -62,6 +62,10 @@ CLOSE_SECONDS = 0.5      # 關掉 router 的連線時，等它回答。要比 VC
 FREE_SECONDS = 1.0       # 麥克風有人用時，等這麼久才說 busy，因為前一個可能正在結束
 CHECK_SECONDS = 0.1      # 多久看一次時間
 
+# 一次最多送這麼長的聲音給 router。網頁送得比說話快時，時鐘擋不住費用。
+# 開始以前等著的聲音也算進去，所以正常的網頁一定先到 LIMIT_SECONDS。
+MOST_SOUND_SECONDS = LIMIT_SECONDS + START_SECONDS
+
 AGAIN = "再按一次就可以重新開始。"
 STOPPED = "stopped", "即時字幕停止了。"
 TIME_LIMIT = "time_limit_reached", f"即時字幕一次最多 {LIMIT_SECONDS // 60} 分鐘，時間到了，所以停止了。{AGAIN}"
@@ -143,6 +147,7 @@ class Captions:
         self._started_at: float | None = None
         self._new_words_at = 0.0
         self._stop_at: float | None = None
+        self._sent = 0                       # 送了多長的聲音，用點算
         self._commits = 0                    # 送了幾段。每一段都會有文字，或失敗
         self._all_sent = False               # 最後一段也送了
         self._all_said = asyncio.Event()     # 最後一段的文字也來了
@@ -262,6 +267,9 @@ class Captions:
         return STOPPED
 
     async def _append(self, sound: bytes) -> None:
+        self._sent += len(sound) // 2
+        if self._sent > RATE * MOST_SOUND_SECONDS:
+            raise AiError(*TIME_LIMIT)
         await self._line.send({"type": "input_audio_buffer.append", "audio": base64.b64encode(sound).decode()})
 
     async def _commit(self) -> None:
@@ -313,6 +321,13 @@ def session(languages: list[str], keywords: list[str]) -> dict:
         "transcription": {"languages": languages, **({"keywords": keywords} if keywords else {})},
         "turn_detection": None,   # gpt-live-transcribe 不會找停頓，所以每個模型都由 Parts 來找
     }}}
+
+
+def languages_of(session) -> list | None:
+    """session() 寫的語言，或 router 回答的設定裡的。沒有時是 None。"""
+    for name in ("audio", "input", "transcription", "languages"):
+        session = session.get(name) if isinstance(session, dict) else None
+    return session
 
 
 def json_object(text) -> dict:
@@ -482,12 +497,17 @@ class RouterLine:
         try:
             with suppress(ConnectionClosed):   # router 可能已經拒絕並關閉。原因還沒讀，在下面的 recv()
                 await self.send({"type": "session.update", "session": session})
+            accepted = 0
             while True:   # router 先接受連線，再檢查金鑰和模型，所以連上了還不是開始
                 event = json_object(await connection.recv())
                 if event.get("type") == "error":
                     raise refused(event)
                 if event.get("type") == "session.updated":
-                    return
+                    # router 會先送自己的設定（只有模型的名稱），也會轉來它的回答，所以第一個通常不是我們的。
+                    # 不只看語言，因為 AI 服務可能用別的寫法回答。
+                    accepted += 1
+                    if accepted == 2 or languages_of(event.get("session")) == languages_of(session):
+                        return
         except BaseException:
             await shut(connection)
             raise

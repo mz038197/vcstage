@@ -121,6 +121,21 @@ def test_the_limit_holds_when_the_page_takes_no_words(router, page, time_passes)
     one.is_lost()
 
 
+def test_a_page_that_sends_the_sound_too_fast_cannot_send_more_than_the_limit(router, page):  # noqa: F811
+    one = page().starts()
+    there = router.realtime.connection()
+    for parts in range(1, 62):   # 15 minutes, and the 15 seconds that can wait during the start
+        one._socket.send(sound(15))
+        there.committed(parts)
+    assert not there.closed.wait(0.3)
+    one.speaks(0.1)
+    words, end = one.ends()
+    assert (words, end["code"]) == ([], "time_limit_reached") and "15 分鐘" in end["message"]
+    assert there.closed.wait(2)
+    assert len(there.sound) == len(sound(15 * MINUTE + 15))
+    page().starts()
+
+
 # --- one at a time, and not with 語音輸入
 
 

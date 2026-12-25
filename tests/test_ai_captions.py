@@ -22,7 +22,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 from websockets.sync.client import connect
 from window_project import folder  # noqa: F401 (a fixture)
 
-from shell import ai_captions, server
+from shell import ai, ai_captions, server
 
 ENTRY = "/api/ai/captions"
 STOPPED = {"type": "ended", "code": "stopped", "message": "即時字幕停止了。"}
@@ -318,6 +318,34 @@ def test_connected_is_not_started_the_router_can_still_refuse(router, page, rout
     words, end = one.ends()
     assert (words, end["code"]) == ([], code) and end["message"]
     assert ROUTER_TEXT not in str(end)
+
+
+@pytest.mark.parametrize("answer", [{"type": "transcription"}, None])
+def test_it_starts_only_when_the_settings_of_vcstage_are_accepted(router, page, answer):  # noqa: F811
+    router.realtime.starts = False
+    one = page()
+    one.send(type="start")
+    there = router.realtime.connection()
+    there.wait_for(lambda: there.sent("session.update"))
+    with pytest.raises(TimeoutError):   # OpenAI accepted only the name of the model
+        one.gets(0.5)
+    there.says("session.updated", session=answer or there.sent("session.update")[0]["session"])
+    assert one.gets() == {"type": "started"}
+
+
+def test_it_also_starts_with_a_router_that_sends_no_settings_of_its_own(router, page):  # noqa: F811
+    router.realtime.names_model = False
+    page().starts()
+
+
+def test_refused_settings_are_a_failure_before_the_start(router, page):  # noqa: F811
+    router.realtime.refuses_settings = "invalid_value"
+    one = page()
+    one.send(type="start")
+    words, end = one.ends()
+    assert (words, end) == ([], {"type": "ended", "code": "failed", "message": ai.ERRORS["failed"][1]})
+    assert router.realtime.connection().closed.wait(2)
+    assert len(router.realtime.connections) == 1
 
 
 def test_a_start_without_an_answer_has_a_limit(router, page, monkeypatch):  # noqa: F811
