@@ -2,14 +2,19 @@
 tests go through the HTTP entries of VCStage and the 確認視窗. The tool port is the real one, and fake_peas.py calls it."""
 
 import json
+import subprocess
+from pathlib import Path
 
 import pytest
 from fake_router import router  # noqa: F401 (a fixture)
 from peas_project import peas  # noqa: F401 (a fixture)
-from test_agent_source import words
+from test_agent_list import project  # noqa: F401 (a fixture)
+from test_agent_source import CAPTAIN, classroom, real, words  # noqa: F401 (fixtures)
+from window_project import Project
 
 from shell import server
 
+REPO = Path(__file__).resolve().parent.parent
 SNACK = '''from shell import tool
 
 
@@ -94,3 +99,98 @@ def test_the_code_goes_only_through_stdin(tools, caplog, capfd):
 def test_the_light_of_vanspod_does_not_count_a_peas_agent(tools):
     tools.say("清單")
     assert server.STATE.tool_port.reached is False
+
+
+# --- the switch in the window of an agent
+
+
+@pytest.fixture
+def window(tools, monkeypatch):
+    for name in ("agents", "peas_agents", "commands", "agent_window"):
+        monkeypatch.setattr(server.STATE, name, None)
+    port = server.start_agent_window(8790)
+    assert port, server.STATE.agent_window_problem
+    yield Project(tools.root, port)
+    port.stop()
+
+
+def switch(window, file):
+    [group] = window.plan("agent", file)["agent"]["tools"]["groups"]
+    [tick] = group["ticks"]
+    assert (group["name"], tick["id"]) == ("我的工具", "my_tools")
+    return tick["on"]
+
+
+def turn(window, file, on):
+    return window.answer(window.plan("agent", file), "save", changes={"tools": {"my_tools": on}})
+
+
+def choices(project, file="captain"):  # noqa: F811
+    return project.root / "agents" / f"{file}.peas.json"
+
+
+def test_the_switch_counts_from_the_next_message_and_only_for_its_agent(tools, window):
+    assert switch(window, "captain") is True and not choices(tools).exists()
+    tools.say("清單")
+    assert turn(window, "captain", False)["ok"]
+    assert (switch(window, "captain"), switch(window, "cook")) == (False, True)
+    assert words(tools.say("清單")) == "沒有 list_my_tools"
+    assert server.STATE.tool_port.code not in str(tools.starts()[-1])
+    tools.talk_to("廚師")
+    assert "登記點心" in words(tools.say("清單"))
+    tools.talk_to("船長")
+    assert turn(window, "captain", True)["ok"]
+    assert "登記點心" in words(tools.say("清單"))
+
+
+def test_the_choice_is_in_git_next_to_the_agent_and_other_choices_stay(tools, window):
+    choices(tools).write_text('{"model": "a-model", "later": [1]}', encoding="utf-8")
+    assert turn(window, "captain", False)["ok"]
+    assert json.loads(choices(tools).read_text(encoding="utf-8")) == {"model": "a-model", "later": [1], "my_tools": False}
+    ignored = subprocess.run(["git", "check-ignore", "--no-index", "agents/captain.peas.json"], cwd=REPO, capture_output=True)
+    assert ignored.returncode == 1
+
+
+@pytest.mark.parametrize("text", ["{broken", "[]", '{"my_tools": "no"}', "<<<<<<< HEAD\n{}"])
+def test_choices_that_nobody_can_read_give_no_tools_and_stay_as_they_are(tools, window, text):
+    choices(tools).write_text(text, encoding="utf-8")
+    events = tools.say("清單")
+    assert "agents/captain.peas.json" in events[0]["notice"] and "Coding Agent" in events[0]["notice"]
+    assert words(events) == "沒有 list_my_tools"
+    shown = window.plan("agent", "captain")["agent"]["tools"]
+    assert shown["groups"] is None and "agents/captain.peas.json" in shown["note"]
+    result = turn(window, "captain", True)
+    assert not result["ok"] and "agents/captain.peas.json" in result["message"]
+    assert choices(tools).read_text(encoding="utf-8") == text
+
+
+@pytest.mark.parametrize("changes", [None, {}, {"tools": {}}, {"tools": {"my_tools": 1}}, {"tools": {"other": True}},
+                                     {"other": 1}, {"tools": []}])
+def test_a_choice_that_the_window_does_not_have_changes_nothing(tools, window, changes):
+    result = window.answer(window.plan("agent", "captain"), "save", changes=changes)
+    assert not result["ok"] and not choices(tools).exists()
+
+
+def test_a_deleted_agent_gets_no_choices(tools, window):
+    plan = window.plan("agent", "captain")
+    (tools.root / "agents" / "captain.md").unlink()
+    assert not window.answer(plan, "save", changes={"tools": {"my_tools": False}})["ok"]
+    assert not choices(tools).exists()
+
+
+def test_the_window_says_when_the_tools_do_not_connect(tools, window, monkeypatch):
+    monkeypatch.setattr(server.STATE, "tool_port", None)
+    monkeypatch.setattr(server.STATE, "tool_port_problem", "連接埠沒有回應。")
+    [group] = window.plan("agent", "captain")["agent"]["tools"]["groups"]
+    assert "連接埠沒有回應。" in group["note"] and "uv run app" in group["note"]
+    assert turn(window, "captain", False)["ok"]
+    assert "notice" not in str(tools.say("清單"))   # nothing is missing for an agent that does not use them
+
+
+def test_the_practice_agent_of_the_mock_mode_has_the_switch_too(classroom):  # noqa: F811
+    classroom.write_agent("captain", CAPTAIN)
+    classroom.choose("peas")
+    uses = {"activity": "tool", "tool": "list_my_tools", "text": "正在看我的工具"}
+    assert uses in classroom.say("你好")
+    choices(classroom).write_text('{"my_tools": false}', encoding="utf-8")
+    assert uses not in classroom.say("你好")

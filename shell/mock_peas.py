@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Callable
 
-from . import agent_files
+from . import agent_files, peas_tools
 from .mitac import ReplyStream, tool_item
 from .mock import MockSessions
 from .tool_connection import LIST_TOOL
@@ -37,4 +37,10 @@ class MockPeas(MockSessions):
         about = f"我的用途是「{settings.purpose}」，個性是「{settings.personality.split(chr(10))[0][:60]}」。" if settings else ""
         reply = f"你好！我是「{name}」，在這台電腦執行。{about}（現在是模擬模式，所以我只會說這些。）"
         return ReplyStream(self._reply(self._session(place, file, session_id), reply, text, stopped, after_stop,
-                                       tool=tool_item(LIST_TOOL)), stopped.set)
+                                       tool=tool_item(LIST_TOOL) if self._uses_my_tools(file) else None), stopped.set)
+
+    def _uses_my_tools(self, file: str) -> bool:
+        try:
+            return peas_tools.read(self._root(), file)["my_tools"]
+        except peas_tools.BadChoices:
+            return False

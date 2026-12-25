@@ -71,6 +71,14 @@ const DELETE = base("peas_delete", { do: "delete", kind: "delete", pages: ["航�
 const DONE = { ok: true, file: "captain", name: "船長", agent_id: null, app_id: "captain", notes: [] };
 const FAILED = { ok: false, details: null, retry: true, file: null };
 
+const AGENT = { name: "船長", purpose: "開船", agent_id: null, file: "captain", agent_state: "ok", unhealthy: null, fix: null, next: null, about: null,
+  notes: [], details: null, to_copy: null, rename: null, pages: [], unnamed_pages: [], maybe_pages: [], unloaded_files: [], use_text: null,
+  type: "llm", members: null, model: null, unknown_save: null, mine: [] };
+const tools = (on, ...more) => base("agent", { do: "agent", kind: "look", agent: { ...AGENT, tools: { peas: true, note: null,
+  groups: [{ name: "我的工具", note: null, ticks: [{ id: "my_tools", name: "可以用我的工具", about: "全部一起打開或關掉。", on }, ...more] }] } } });
+const tick = () => page.win.all.find(one => one.tag === "input");
+const flip = on => { tick().checked = on; tick().onchange?.(); tick().events.change?.(); };
+
 const tests = {
   async create_has_only_the_three_texts(){
     plan = CREATE;
@@ -171,6 +179,102 @@ const tests = {
     await press("建立");
     assert.deepEqual(sent.map(one => one.plan_id), ["p1", "p2"]);
     assert.match(text(), /建好了/);
+  },
+
+  async my_tools_is_one_switch(){
+    plan = tools(true);
+    await open("#do=agent&file=captain");
+    assert.match(text(), /我的工具可以用我的工具.*一起打開或關掉/);
+    assert.equal(page.win.all.filter(one => one.tag === "input").length, 1);
+    noAgentBuilder();
+    assert.equal(button("儲存").disabled, true);
+    flip(false);
+    assert.match(text(), /有修改，還沒儲存/);
+    results.push({ ...DONE, kind: "look" });
+    plan = tools(false);
+    await press("儲存");
+    assert.deepEqual([sent[0].choice, sent[0].changes], ["save", { tools: { my_tools: false } }]);
+    assert.match(text(), /存好了/);
+    assert.ok(tick().checked === false && button("儲存").disabled);
+  },
+
+  async a_save_that_did_not_work_keeps_the_switch(){
+    plan = tools(true);
+    await open("#do=agent&file=captain");
+    flip(false);
+    results.push({ ...FAILED, code: "not_written", message: "沒有儲存。", kind: "look" });
+    await press("儲存");
+    assert.ok(text().includes("沒有儲存。") && tick().checked === false);
+    results.push({ ...DONE, kind: "look" });
+    plan = tools(false);
+    await press("再試一次");
+    assert.match(text(), /存好了/);
+  },
+
+  async a_window_that_was_open_too_long_still_saves_the_switch(){
+    plan = tools(true);
+    await open("#do=agent&file=captain");
+    flip(false);
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false }, { ...DONE, kind: "look" });
+    plan = { ...tools(true), plan_id: "p2" };
+    await press("儲存");
+    assert.deepEqual(sent.map(one => [one.plan_id, one.changes.tools.my_tools]), [["p1", false], ["p2", false]]);
+  },
+
+  async a_switch_that_somebody_else_turned_too_is_not_saved_again(){
+    plan = tools(true);
+    await open("#do=agent&file=captain");
+    flip(false);
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false });
+    plan = tools(false);
+    await press("儲存");
+    assert.equal(sent.length, 1);
+    assert.match(text(), /已經是這樣了/);
+    noAgentBuilder();
+  },
+
+  // Another tab changed the agent 來源 while this window was open.
+  async a_window_of_the_other_source_shows_the_tools_of_that_source(){
+    const there = { ...AGENT, agent_id: 5, tools: { note: null, details: null, groups: [{ mcp_id: 1, name: "vans-mcp", ticked: ["send_mail"],
+      tools: [{ name: "send_mail", about: "" }], note: null, authorize: false, careful: false, details: null }] } };
+    for (const [first, then, shows] of [[tools(true), base("agent", { source: undefined, agent: there }), /vans-mcp.*send_mail/],
+                                        [base("agent", { source: undefined, agent: there }), tools(true), /可以用我的工具/]]){
+      plan = first;
+      await open("#do=agent&file=captain");
+      flip(!tick().checked);
+      results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false });
+      plan = then;
+      const before = sent.length;
+      await press("儲存");
+      assert.equal(sent.length, before + 1);   // not sent to the other source
+      assert.match(text(), shows);
+    }
+  },
+
+  // With more settings or groups, the student can change one, and somebody else another one.
+  async a_choice_between_two_versions_names_both(){
+    plan = tools(true, { id: "other", name: "別的", about: "", on: false });
+    await open("#do=agent&file=captain");
+    flip(false);
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false }, { ...DONE, kind: "look" });
+    plan = { ...tools(true, { id: "other", name: "別的", about: "", on: true }), plan_id: "p2" };
+    await press("儲存");
+    assert.match(text(), /剛剛有人改過.*可以用我的工具：關.*別的：開.*可以用我的工具：開.*別的：開/s);
+    noAgentBuilder();
+    await press("用我改的");
+    assert.deepEqual(sent[1].changes, { tools: { my_tools: false } });
+  },
+
+  async tools_that_do_not_connect_and_choices_that_nobody_can_read_say_so(){
+    plan = tools(true);
+    plan.agent.tools.groups[0].note = "這次接不上「我的工具」。請再執行 uv run app。";
+    await open("#do=agent&file=captain");
+    assert.match(text(), /接不上「我的工具」/);
+    plan = tools(true);
+    plan.agent.tools = { peas: true, groups: null, note: "agents/captain.peas.json 不是正確的 JSON。" };
+    await open("#do=agent&file=captain");
+    assert.match(text(), /不是正確的 JSON/);
+    assert.equal(button("儲存"), undefined);
   },
 
   async the_window_of_an_agent_has_no_number_and_no_space(){

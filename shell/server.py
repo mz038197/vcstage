@@ -348,7 +348,12 @@ def peas(make):
 
 
 def make_real_peas(root) -> peas_client.RealPeas:
-    return peas_client.RealPeas(root, lambda: (STATE.tool_port, STATE.tool_port_problem))
+    return peas_client.RealPeas(root, my_tools_port)
+
+
+def my_tools_port() -> tuple:
+    """The open tool port of now, or None and why it did not open."""
+    return STATE.tool_port, STATE.tool_port_problem
 
 
 def close_peas() -> None:
@@ -1023,7 +1028,7 @@ def make_peas_agents() -> peas_agents.PeasAgents:
             yield
     return peas_agents.PeasAgents(
         AGENTS_FILE.parent, pages_now, partner, delete_chats, no_reply_of, why_peas_is_closed,
-        is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]))
+        is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]), my_tools_port=my_tools_port)
 
 
 def copy_for_mock() -> None:

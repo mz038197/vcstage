@@ -5,7 +5,7 @@ PeasAgents has the same functions as ProjectAgents, and its plans have the same 
 The plan has source: "peas", because some of its texts are different. It never asks or changes Agent Builder.
 
     agents/<file>.md          the Agent 設定, for both sources. Its format does not change for PEAS
-    agents/<file>.peas.json   what only PEAS keeps of the agent (EXTRA). 刪除 takes it away too, so that a new agent with
+    agents/<file>.peas.json   what only PEAS keeps of the agent (peas_choices.py). 刪除 takes it away too, so that a new agent with
                               the same file name does not get the choices of the old one
 
 刪除 changes nothing when it cannot do everything: see delete().
@@ -22,24 +22,20 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import agent_files, agent_list, agent_names, agent_state, my_tools
+from . import agent_files, agent_list, agent_names, agent_state, my_tools, peas_choices, peas_tools
 from .agent_files import AgentFile
 from .agent_work import Desk, Plan, Stop, check_file_name, no_such_file, not_written, settings_from
 from .mitac import MitacError
 from .page_agents import Found, to_change
 from .peas_chat import PLACE
+from .peas_choices import path as extra_path
 from .project_agents_list import Row, row_of, with_pages
 
-EXTRA = ".peas.json"
 PLAN_SECONDS = 600   # as for the plans of ProjectAgents
 NO_SEND = "選 PEAS 時不用送出。檔案存好以後，下一則訊息就用新的內容。"
 ONLY_AGENT_BUILDER = "這個專案的 agent 來源是 PEAS，沒有 Space，所以不能這樣做。要用 Space 裡的 agent，請先在「連線設定」第 1 步換回 Agent Builder。"
 CHANGED = "Agent 設定剛剛改過了，所以沒有刪除。請再看一次。"
 CHATS_STAY = "刪不了它的對話，所以什麼都沒有刪。請等一下再按一次。"
-
-
-def extra_path(root: Path, file: str) -> Path:
-    return root / "agents" / (file + EXTRA)
 
 
 # --- the agents
@@ -103,12 +99,14 @@ class PeasAgents:
     pages: which page asks which agent now. partner: the file of the 聊天對象, or None.
     delete_chats(file): all chats of the agent on this computer, or none and an error.
     no_reply(file): nobody answers for this agent while it is open, or a Stop.
-    closed: why PEAS does not work here, or None. is_busy: does a work of Agent Builder still run?"""
+    closed: why PEAS does not work here, or None. is_busy: does a work of Agent Builder still run?
+    my_tools_port: the open tool port, or why there is none."""
 
     def __init__(self, root: Path, pages: Callable[[], Found], partner: Callable[[], str | None],
                  delete_chats: Callable[[str], None], no_reply: Callable[[str], ContextManager],
                  closed: Callable[[], str | None] = lambda: None, is_busy: Callable[[], bool] = lambda: False,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, my_tools_port: peas_tools.MyToolsPort = lambda: (None, "")):
+        self._my_tools_port = my_tools_port
         self._root, self._pages, self._partner, self._delete_chats = root, pages, partner, delete_chats
         self._no_reply, self._closed, self._is_busy, self._clock = no_reply, closed, is_busy, clock
         self._lock = threading.Lock()   # held for the whole work
@@ -215,7 +213,27 @@ class PeasAgents:
             "use_text": None if is_broken else f"請讓我的網頁用「{row.name}」。先問我要放在哪一頁。",
             "mine": [{"text": one["text"], "ask": {"do": one["do"], "file": file}} for one in listed["buttons"]],
             # The right side of the window. type "llm" opens it, for the settings that agent.js knows (SETTINGS).
-            "type": None, "members": None, "tools": None, "model": None, "unknown_save": None}}, {})
+            "type": None if is_broken else "llm", "members": None, "model": None, "unknown_save": None,
+            "tools": None if is_broken else peas_tools.shown(self._root, file, self._my_tools_port),
+            }}, {} if is_broken else {"save": PeasAgents.save_choices})
+
+    def save_choices(self, plan: Plan, given: dict) -> dict:
+        """儲存 in the window of an agent. given["changes"]: a part for each setting of the window that the student changed."""
+        self._file(plan.file)   # it can be gone
+        parts, new = given.get("changes"), {}
+        for key, part in (parts if isinstance(parts, dict) else {}).items():
+            choices = CHOICES[key](part) if key in CHOICES else None
+            if not choices:
+                raise Stop("wrong_choice")
+            new.update(choices)
+        if not new:
+            raise Stop("wrong_choice")
+        try:
+            peas_tools.read(self._root, plan.file)   # a broken choice is not written over
+            peas_choices.change(self._root, plan.file, new)
+        except peas_choices.BadChoices as bad:
+            raise Stop("not_written", f"沒有儲存。{bad}")
+        return self._result(plan.file, plan.name)
 
     # --- 建立
 
@@ -337,6 +355,8 @@ def put_back(moved: list[tuple[Path, Path]]) -> None:
                                   "它在 .vcstage/deleted-agents/，請 Coding Agent 把它放回 agents/。")
 
 
+# A setting of the window: from what the window sends to the keys of peas_choices.py. None: not a choice of the window
+CHOICES: dict[str, Callable[[object], dict | None]] = {"tools": peas_tools.choices_of}
 PLANS: dict[str, Callable[[PeasAgents, str | None], Plan]] = {
     "agent": PeasAgents.plan_agent, "create": PeasAgents.plan_create, "edit": PeasAgents.plan_edit,
     "delete": PeasAgents.plan_delete}

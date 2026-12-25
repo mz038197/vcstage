@@ -296,6 +296,7 @@ const tests = {
     Object.assign(server, { source: "peas", link: "none", connection: "unlinked", noChats: true });
     await open();
     assert.equal(run("connState()"), "unlinked");
+    assert.doesNotMatch(step(3), /我的工具/);   // it connects by itself (docs/adr/0014)
     assert.equal(boxes["conn-text"].textContent, "還沒連結");
     assert.match(boxes.messages.innerHTML, /還沒連結 vans-mcp.*在第 3 步按「連結」.*打開連線設定/);
     assert.match(words(4), /先完成第 3 步/);
@@ -328,6 +329,18 @@ const tests = {
     await choose("agent_builder");
     assert.match(run(`errorHint("network")`), /學校的伺服器/);
     assert.equal(boxes["conn-text"].textContent, "無法確認 agent");
+  },
+
+  // peas_tools.py: the agent cannot use a group of tools, and the reply goes on.
+  async a_notice_stays_over_the_answer(){
+    Object.assign(server, { source: "peas", link: "ok" });
+    await open();
+    run(`streamChat = async (_body, hear) => { hear({notice: "接不上「<b>我的工具</b>」。"}); hear({activity: "tool", tool: "use_my_tool", text: "正在使用：登記點心"}); during = renderChatLog();
+      hear({delta: "我還在"}); hear({done: true}); }; during = "";`);
+    boxes.dmsg.value = "你好";
+    await run("sendChat()");
+    assert.match(run("during"), /接不上「&lt;b&gt;我的工具&lt;\/b&gt;」.*正在使用：登記點心/s);
+    assert.match(boxes.messages.innerHTML, /class="note"[^>]*>接不上「&lt;b&gt;.*我還在/s);
   },
 
   async a_broken_choice_has_a_note_and_no_mark(){
