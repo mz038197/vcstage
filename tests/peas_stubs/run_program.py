@@ -59,10 +59,12 @@ class Agent:
         with (CONTROL / "made.jsonl").open("a", encoding="utf-8") as file:
             file.write(json.dumps(given) + "\n")
         made = cls()
-        made.file = Path(given["session_file"])
+        made.file = given["session_file"] and Path(given["session_file"])
         return made
 
     def keep(self, *rows):
+        if self.file is None:
+            return
         self.file.parent.mkdir(parents=True, exist_ok=True)
         with self.file.open("a", encoding="utf-8") as file:
             if not file.tell():

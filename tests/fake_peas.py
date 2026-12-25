@@ -99,7 +99,8 @@ def answer(start, reply):
             reason = protocol.STOPPED
             break
         done.append([word, *more])
-    keep(Path(start["chat_file"]), rows_of(start["message"], done, reason))
+    if start["chat_file"] is not None:
+        keep(Path(start["chat_file"]), rows_of(start["message"], done, reason))
     if start["message"] == "存好就結束":   # it ends between the save and its last word to VCStage
         os._exit(7)
     return reason

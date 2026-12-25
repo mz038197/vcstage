@@ -13,6 +13,7 @@ from peas_project import peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_source import words
 
 from shell import agent_files, peas_client, router_link, server
+from shell.mitac import NotFoundError
 
 
 def test_after_a_restart_the_student_goes_on_with_the_chat(peas):
@@ -271,6 +272,36 @@ def test_agents_with_similar_names_have_their_own_chats(peas):
     peas.write_agent("cook_2", agent_files.Settings("廚師 2", "做菜", "你很會做菜。"))   # a new one with the old name
     peas.turns_to("cook_2", "廚師 2")
     assert peas.sessions() == []
+
+
+# --- a question that nobody keeps
+
+
+def test_the_test_of_step_4_has_no_file_at_any_moment(peas):
+    peas.script(問=[["text", "開頭"], ["wait", "go"]])
+    peas.say("你好")
+    before = files_of(peas)
+    talk = peas.begins("問", test=True)
+    peas.got("問")
+    assert files_of(peas) == before and peas.sessions() == ["你好"]
+    peas.put("go")
+    assert talk.end()[-1] == {"done": True}
+    kept, not_kept = peas.starts()
+    assert kept["chat_file"] and not_kept["chat_file"] is None
+    assert files_of(peas) == before and peas.sessions() == ["你好"]
+
+
+def test_the_question_of_a_page_is_not_kept(peas):
+    """VC-572: page_question.py asks the client with an id of its own."""
+    client = server.chat_source().client()
+    peas.say("你好")
+    before = files_of(peas)
+    id = client.create_session("peas", "cook", "網頁提問", session_id="page-0123456789ab")
+    assert list(client.run_sse("peas", "cook", id, "問題")) == [{"delta": "你說："}, {"delta": "問題"}]
+    assert client.list_sessions("peas", "cook") == [] and files_of(peas) == before
+    client.delete_session("peas", "cook", id)
+    with pytest.raises(NotFoundError):
+        client.session_history("peas", "cook", id)
 
 
 def files_of(peas):

@@ -34,7 +34,7 @@ def load():
                         "dream": {"enabled": False}},
                 workspace=start["workspace"], project_root=start["project"], host_context=start["instructions"],
                 builtin_tools=[], max_tool_rounds=start["max_tool_rounds"],
-                long_term_memory=False, session_file=start["chat_file"])
+                long_term_memory=False, session_file=start["chat_file"], save_session=start["chat_file"] is not None)
             agent.chat(start["message"], on_token=reply.text, on_reasoning=lambda _text: reply.thinking(),
                        on_tool_event=on_tool, stop=stop)
         except openai.APIStatusError as error:

@@ -63,7 +63,7 @@ class Chat:
     """A Session that somebody used since the start of VCStage. All the others are only in their files."""
     id: str
     ids: tuple
-    file: Path
+    file: Path | None   # None: it is not kept and not listed
     writer: Run | None = None   # the program has this reply. After 停止 it can still run. Only one: it writes the file
     deleted: bool = False
 
@@ -87,11 +87,17 @@ class RealPeas:
     def session_history(self, place, file, session_id: str) -> list[dict]:
         with self._lock:
             chat = self._chat(place, file, session_id)
-        return peas_sessions.messages(chat.file)
+        return peas_sessions.messages(chat.file) if chat.file else []
 
     def create_session(self, place, file, name: str, session_id: str | None = None) -> str:
-        root, id = self._root(), session_id or uuid.uuid4().hex
+        """session_id: for one question that leaves nothing behind. This Session is only in the memory, until delete_session."""
+        root = self._root()
         linked(root)
+        if session_id:
+            with self._lock:
+                self._chats[session_id] = Chat(session_id, (place, file), None)
+            return session_id
+        id = uuid.uuid4().hex
         try:
             peas_sessions.create(chats_folder(root, file) / f"{id}.jsonl", name)
         except OSError as error:
@@ -141,6 +147,9 @@ class RealPeas:
     # ---
 
     def _chat(self, place, file, session_id: str) -> Chat:
+        chat = self._chats.get(session_id)
+        if chat and chat.file is None and chat.ids == (place, file):
+            return chat
         path = peas_sessions.chat_file(chats_folder(self._root(), file), session_id)
         if path is None:   # also after another program deleted it
             raise NotFoundError(NO_CHAT)
@@ -170,6 +179,8 @@ class RealPeas:
 
     def _remove(self, chat: Chat) -> None:
         """A reply that still runs writes the file at its end. Until then the Session is only hidden, and release() removes it."""
+        if chat.file is None:
+            return
         if chat.writer:
             peas_sessions.hide(chat.file)
             self._hidden.add(chat.file)
@@ -219,7 +230,8 @@ class Run:
             if self._stopped:
                 return
         try:
-            peas_sessions.read_rows(self._chat.file)   # a broken file must not get to the program: it would lose a part of it
+            if self._chat.file:
+                peas_sessions.read_rows(self._chat.file)   # a broken file must not get to the program: it would lose a part of it
             program = self._client.program(self._root)
             with self._lock:
                 if self._stopped:
@@ -245,7 +257,7 @@ class Run:
 
     def _start(self) -> dict:
         python = Path(self._program.command[0])
-        return {"id": self._id, "chat_file": str(self._chat.file), "project": str(self._root),
+        return {"id": self._id, "chat_file": self._chat.file and str(self._chat.file), "project": str(self._root),
                 "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
                 "instructions": self._instructions, "message": self._sent_text, "max_tool_rounds": MAX_TOOL_ROUNDS,
                 "model": {"url": ai.ROUTER, "name": router_models.AUTO, "key": self._key}}
@@ -284,7 +296,8 @@ class Run:
             self._used_tool = True
             self._say(LIMIT_NOTE)
             with suppress(MitacError, OSError):   # it is only missing when the student opens this Session again
-                peas_sessions.add_note(self._chat.file, LIMIT_NOTE)
+                if self._chat.file:
+                    peas_sessions.add_note(self._chat.file, LIMIT_NOTE)
         self._finish(None)
 
     def _finish(self, last: MitacError | None) -> None:

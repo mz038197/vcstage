@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 from contextlib import suppress
 from pathlib import Path
 
@@ -50,7 +49,7 @@ def is_good(data: dict) -> bool:
 
 
 def create(file: Path, name: str) -> None:
-    write_json(about(file), {"name": name, "created": time.time()})
+    write_json(about(file), {"name": name})
 
 
 def hide(file: Path) -> None:
@@ -107,16 +106,19 @@ def updated(file: Path) -> float:
 
 def messages(file: Path) -> list[dict]:
     """The 對話記錄, as mitac.chat_history(): [{"role": "user" | "agent", "text"}]. One reply is one message."""
-    known, turns = read_about(file) or {}, []   # turns: (the text of the student, the texts of the agent)
+    known: dict = read_about(file) or {}
+    turns: list[tuple[str, list[str]]] = []   # turns: (the text of the student, the texts of the agent)
     for row in read_rows(file):
         if row.get("role") == "user":
             turns.append((without_note(row["content"]), []))
         elif row.get("role") == "assistant" and row["content"] and turns:
             turns[-1][1].append(row["content"])
-    out = []
+    notes, out = known.get("notes", {}), []
     for number, (asked, said) in enumerate(turns, start=1):
-        said += filter(None, [known.get("notes", {}).get(str(number))])
-        out += [{"role": role, "text": text} for role, text in (("user", asked.strip()), ("agent", "\n\n".join(said).strip())) if text]
+        if str(number) in notes:
+            said.append(notes[str(number)])
+        both = ("user", asked.strip()), ("agent", "\n\n".join(said).strip())
+        out += [{"role": role, "text": text} for role, text in both if text]
     return out
 
 
@@ -151,7 +153,9 @@ def is_first(row) -> bool:
 
 
 def is_message(row) -> bool:
-    if not isinstance(row, dict) or row.get("role") not in ("user", "assistant", "tool") or not isinstance(row.get("content"), str):
+    if not isinstance(row, dict) or row.get("role") not in ("user", "assistant", "tool"):
+        return False
+    if not isinstance(row.get("content"), str):
         return False
     calls = row.get("tool_calls") or []
     return isinstance(calls, list) and all(isinstance(call, dict) and isinstance(call.get("args"), dict) for call in calls)

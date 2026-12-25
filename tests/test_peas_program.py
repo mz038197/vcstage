@@ -32,6 +32,14 @@ def test_the_agent_gets_all_from_vcstage(program, router):
     assert vcstage in Path(made["session_file"]).parents and KEY not in str(made)
 
 
+def test_the_agent_keeps_no_file_of_the_test_in_step_4(program):
+    program.say("你好", test=True)
+    program.say("你好")
+    test, chat = program._notes("made.jsonl")
+    assert (test["session_file"], test["save_session"], test["long_term_memory"]) == (None, False, False)
+    assert chat["session_file"] and chat["save_session"] is True
+
+
 def test_a_stop_gets_to_the_agent(program):
     talk = program.begins("stop")
     program.got_made()
