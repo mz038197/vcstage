@@ -27,8 +27,20 @@ page.AudioContext = class extends Microphone {
 const playing = () => speakers.filter(({ state }) => state === "running").flatMap(({ sounds }) => sounds).filter((sound) => sound.playing);
 
 const pcm = (...points) => new Int16Array(points).buffer;
-const second = () => new Int16Array(24000).buffer;
+const spoken = (seconds, height = 8192) => new Int16Array(Math.round(seconds * 24000)).fill(height).buffer;
+const quiet = (seconds) => spoken(seconds, 0);
+const second = () => spoken(1);
 const translates = (socket, sound) => socket.onmessage({ data: sound });
+/** The AI service gives the sound in parts of 0.2 s. live: as fast as it plays. Not live: all at once, as after a stop. */
+function hears(socket, sound, { live = true } = {}) {
+  for (let from = 0; from < sound.byteLength; from += 9600) {
+    if (live) now += 0.2;
+    translates(socket, sound.slice(from, from + 9600));
+  }
+}
+const soundEnds = () => Math.max(...speakers.at(-1).sounds.map(({ at, buffer }) => at + buffer.duration));
+const wordsPlayed = () => speakers.at(-1).sounds.flatMap(({ buffer }) => buffer.points).filter((point) => point !== 0).length / 24000;
+const isAbout = (seconds, expected) => assert.ok(Math.abs(seconds - expected) < 0.01, `${seconds} s, not ${expected} s`);
 const STOPPED = { code: "stopped", message: "即時口譯停止了。" };
 const microphoneIsOff = () => assert.equal(asked.at(-1).track.readyState, "ended");
 
@@ -110,6 +122,49 @@ const tests = {
     assert.deepEqual(plain(await interpreting.finished), STOPPED);
     everythingIsOff();
     assert.equal(socket.messages.length, 2);   // one start and one stop
+  },
+
+  // Measured with the real router (VC-600): 13 s of sound came as fast as it plays. After the stop, 22 s came at once.
+  async after_a_stop_the_last_translation_plays_whole_and_the_long_silence_does_not() {
+    for (const last of [[spoken(4), quiet(18)], [quiet(9), spoken(4), quiet(9)], [quiet(18), spoken(4)]]) {
+      const { interpreting, socket } = await start();
+      hears(socket, spoken(13));
+      interpreting.stop();
+      await stopWasSent(socket);
+      last.forEach((sound) => hears(socket, sound, { live: false }));
+      socket.says({ type: "ended", ...STOPPED });
+      isAbout(wordsPlayed(), 17);
+      assert.ok(soundEnds() - now < 4 + 1.5, `it plays for ${soundEnds() - now} s more`);
+      playing().forEach((sound) => sound.ends());
+      await interpreting.finished;
+    }
+  },
+
+  async after_a_break_of_the_network_the_translation_is_not_late_for_ever() {   // the AI service sends silence all the time
+    const { socket } = await start();
+    hears(socket, spoken(2));
+    now += 5;
+    hears(socket, quiet(5), { live: false });
+    hears(socket, quiet(2));
+    hears(socket, spoken(1));
+    assert.ok(soundEnds() - now < 1, `it is ${soundEnds() - now} s late`);
+    isAbout(wordsPlayed(), 3);
+  },
+
+  async sound_that_comes_in_time_plays_as_it_is() {   // its silence too: it keeps the next words from a gap
+    const { socket } = await start();
+    for (const sound of [spoken(1), quiet(3), spoken(1), quiet(20), spoken(1)]) hears(socket, sound);
+    const { sounds } = speakers[0];
+    isAbout(sounds.reduce((sum, { buffer }) => sum + buffer.duration, 0), 26);
+    isAbout(soundEnds() - sounds[0].at, 26);
+  },
+
+  async a_short_pause_and_soft_words_stay_when_much_sound_waits() {
+    const { socket } = await start();
+    for (const sound of [spoken(3), quiet(0.4), spoken(1, 200), quiet(0.4), spoken(1, -200)]) hears(socket, sound, { live: false });
+    isAbout(soundEnds() - speakers[0].sounds[0].at, 5.8);
+    hears(socket, spoken(10, 30), { live: false });   // so soft that nobody hears it
+    isAbout(soundEnds() - speakers[0].sounds[0].at, 6.3);
   },
 
   async without_a_translation_it_ends_when_vcstage_says_so() {

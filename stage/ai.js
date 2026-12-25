@@ -300,6 +300,7 @@
 //     從這時起，網頁不可以再顯示「正在口譯」。沒有聲音要播時，會直接結束，可能只有 finished。
 //   - 一次只翻一個方向。兩個人說不同的語言時，放兩個按鈕，一個方向一個。要換方向或換語言，先停止，再開始。
 //   - 第一次停止：麥克風關掉，最後一句還會翻譯，聲音播完才結束。等最後一句最多等 8 秒。
+//     還沒播的聲音太多時，會跳過長的安靜，但是不會跳過說的話。
 //   - 再停止一次：馬上安靜，也馬上結束，還沒來的譯文就沒有了。用 stop() 或 ai.stopInterpreting() 都一樣。
 //   - 會自己停：一次最多 15 分鐘、連續 3 分鐘沒有新的譯文，或下課。斷線或出錯時也會停，不會自動重連。
 //     已經收到的聲音會播完，已經出現的譯文會留著。網頁不可以自己再開始，要由使用者再按一次。
@@ -849,18 +850,37 @@ const ai = (() => {
   // The sound of the AI, or of a translation, in the order in which it comes. It can come faster than it plays.
   const PLAY_DELAY = 0.05;   // s. After a silence, the first sound waits this long, so the next one is there in time
 
-  function soundPlayer() {
+  // The AI service sends a translation with its silence, also when nobody speaks. After a stop, it sends many seconds of it at
+  // once. And without these limits, a break of the network would make each later translation late.
+  const QUIET = 0.003;        // of 1. No point of silence is louder. Soft words are
+  const LONGEST_PAUSE = 0.5;  // s. When too much sound waits, the rest of a longer silence does not play
+  const MOST_WAITING = 0.5;   // s. With less sound than this, all silence plays: it keeps the next words from a gap
+
+  // shortensSilence: only for sound that comes without items, because the time of an item is then not the time in its sound.
+  function soundPlayer({ shortensSilence = false } = {}) {
     const context = new AudioContext({ sampleRate: SOUND_RATE });
     const items = new Map();   // each sentence of the AI that did not end yet: its pieces { source, from, to }
+    let silence = 0;           // points of silence since the last sound that is not quiet
     let free = 0;              // when the sound that waits is over, on the clock of context
     const playing = new Set();   // the sources that did not end yet
     let allPlayed = () => {};
     const endOf = (pieces) => pieces.at(-1).to;
     return {
       play(item, sound) {   // sound: PCM16 in an ArrayBuffer
-        const points = Float32Array.from(new Int16Array(sound), (point) => point / 32768);
-        if (!points.length || context.state === "closed") return;
+        let points = Float32Array.from(new Int16Array(sound), (point) => point / 32768);
+        if (context.state === "closed") return;
         const now = context.currentTime;
+        const from = free > now ? free : now + PLAY_DELAY;
+        if (shortensSilence) {
+          let waiting = (from - now) * SOUND_RATE;
+          points = points.filter((point) => {
+            silence = Math.abs(point) > QUIET ? 0 : silence + 1;
+            if (silence > LONGEST_PAUSE * SOUND_RATE && waiting > MOST_WAITING * SOUND_RATE) return false;
+            waiting += 1;
+            return true;
+          });
+        }
+        if (!points.length) return;
         items.forEach((pieces, other) => {
           if (other !== item && endOf(pieces) <= now) items.delete(other);
         });
@@ -869,7 +889,6 @@ const ai = (() => {
         const source = context.createBufferSource();
         source.buffer = buffer;
         source.connect(context.destination);
-        const from = free > now ? free : now + PLAY_DELAY;
         free = from + buffer.duration;
         source.onended = () => {
           playing.delete(source);
@@ -1010,7 +1029,7 @@ const ai = (() => {
       unusable: "interpret_failed",
       open: () => {
         stopSpeaking();   // the microphone would hear it, and it would be translated
-        if (sound !== false) player = soundPlayer();
+        if (sound !== false) player = soundPlayer({ shortensSilence: true });
       },
       take: ({ type, text, original }) => {
         if (type === "words") onText?.({ text, original });
