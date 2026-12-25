@@ -115,7 +115,7 @@ def window(tools, monkeypatch):
 
 
 def switch(window, file):
-    [group] = window.plan("agent", file)["agent"]["tools"]["groups"]
+    group = window.plan("agent", file)["agent"]["tools"]["groups"][0]
     [tick] = group["ticks"]
     assert (group["name"], tick["id"]) == ("我的工具", "my_tools")
     return tick["on"]
@@ -209,7 +209,7 @@ def test_a_deleted_agent_gets_no_choices(tools, window):
 def test_the_window_says_when_the_tools_do_not_connect(tools, window, monkeypatch):
     monkeypatch.setattr(server.STATE, "tool_port", None)
     monkeypatch.setattr(server.STATE, "tool_port_problem", "連接埠沒有回應。")
-    [group] = window.plan("agent", "captain")["agent"]["tools"]["groups"]
+    group = window.plan("agent", "captain")["agent"]["tools"]["groups"][0]
     assert "連接埠沒有回應。" in group["note"] and "uv run app" in group["note"]
     assert turn(window, "captain", False)["ok"]
     assert "notice" not in str(tools.say("清單"))   # nothing is missing for an agent that does not use them

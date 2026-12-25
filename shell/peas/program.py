@@ -12,7 +12,20 @@ sys.path.append(str(Path(__file__).resolve().parent))   # python -I leaves this 
 
 import peas_files  # noqa: E402
 import peas_protocol as protocol  # noqa: E402
+import peas_results  # noqa: E402
 from peas_serve import Failed, Reply, serve  # noqa: E402
+
+
+class Tool:
+    """A tool of an MCP server in agent.runtime.tools. peas-agent-core has no place of its own where a host can change an answer,
+    and VCStage pins its version. The model already knows the tool, and peas-agent-core only calls invoke() here."""
+
+    def __init__(self, tool, start: dict, server: str, reply: Reply):
+        self.name, self._tool, self._start, self._server, self._reply = tool.name, tool, start, server, reply
+
+    def invoke(self, args: dict) -> str:
+        text = str(self._tool.invoke(peas_results.arguments(self.name, args)))
+        return peas_results.after(self._start, self._server, self.name, text, self._reply)
 
 
 def load():
@@ -41,6 +54,12 @@ def load():
                 mcp_servers=start["mcp_servers"])
             for server, why in agent.mcp_failed.items():
                 reply.no_server(server, why)
+            for server, tools in agent.mcp_missing.items():
+                reply.no_tools(server, tools)
+            for server, given in start["mcp_servers"].items():
+                for name in given["tools"]:
+                    if name in agent.runtime.tools:
+                        agent.runtime.tools[name] = Tool(agent.runtime.tools[name], start, server, reply)
             agent.chat(start["message"], on_token=reply.text, on_reasoning=lambda _text: reply.thinking(),
                        on_tool_event=on_tool, stop=stop)
         except openai.APIStatusError as error:

@@ -7,7 +7,7 @@ One JSON object is one line, and b"\\n" ends it. "kind" says what it is. A field
 
     to the program    start {...}, stop {id}
     to VCStage        first ready {protocol} or cannot_start {error_type}, then for each start:
-                      no_server, text, thinking and tool in any number, and one end {reason} or error {category, status, code, error_type}
+                      no_server, no_tools, connect, text, thinking and tool in any number, and one end {reason} or error {category, status, code, error_type}
 
 id names one reply. Several replies can run at the same time. An error never has the words of an exception, because these can
 have anything in them: VCStage makes the text for the student from the category, the status and the code.
@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 
-VERSION = 4   # change it with each change that the other side must know. An update of VCStage can bring a new program
+VERSION = 5   # change it with each change that the other side must know. An update of VCStage can bring a new program
 NONE = type(None)
 FIELDS = {
     # chat_file: the program keeps the chat there. None: it keeps nothing. workspace: a folder that only PEAS uses.
@@ -37,9 +37,14 @@ FIELDS = {
     "tool": {"id": str, "call": str, "phase": str, "tool": str, "status": (str, NONE), "tool_name": (str, NONE)},
     # An MCP server of the start that the agent cannot use. The reply goes on. why: a text of peas-agent-mcp, never of a server
     "no_server": {"id": str, "server": str, "why": str},
+    # Names of the list "tools" that the server does not have
+    "no_tools": {"id": str, "server": str, "tools": list},
+    # A tool gave this address, where the student links Google or Discord. VCStage checks it: a server wrote it
+    "connect": {"id": str, "url": str},
     "end": {"id": str, "reason": str},
     "error": {"id": str, "category": str, "status": (int, NONE), "code": (str, NONE), "error_type": str},
 }
+VANS_MCP = "vans-mcp"   # its name in mcp_servers. The program looks at the answers of its tools (peas_results.py)
 MODEL = {"url": str, "name": str, "key": str}
 MCP_SERVER = {"url": str, "headers": dict, "tools": list}
 DONE, STOPPED, ROUND_LIMIT = "done", "stopped", "round_limit"   # reason

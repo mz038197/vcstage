@@ -101,14 +101,15 @@ class PeasAgents:
     no_reply(file): nobody answers for this agent while it is open, or a Stop.
     open_models: the models of this class session (peas_model.open_with_link), or a MitacError.
     closed: why PEAS does not work here, or None. is_busy: does a work of Agent Builder still run?
-    my_tools_port: the open tool port, or why there is none."""
+    my_tools_port: the open tool port, or why there is none. link_problem: why the linked key does not work, or None."""
 
     def __init__(self, root: Path, pages: Callable[[], Found], partner: Callable[[], str | None],
                  delete_chats: Callable[[str], None], no_reply: Callable[[str], ContextManager],
                  open_models: Callable[[], list[str]], closed: Callable[[], str | None] = lambda: None,
                  is_busy: Callable[[], bool] = lambda: False,
-                 clock: Callable[[], float] = time.monotonic, my_tools_port: peas_tools.MyToolsPort = lambda: (None, "")):
-        self._my_tools_port = my_tools_port
+                 clock: Callable[[], float] = time.monotonic, my_tools_port: peas_tools.MyToolsPort = lambda: (None, ""),
+                 link_problem: Callable[[], str | None] = lambda: None):
+        self._my_tools_port, self._link_problem = my_tools_port, link_problem
         self._root, self._pages, self._partner, self._delete_chats = root, pages, partner, delete_chats
         self._open_models = open_models
         self._no_reply, self._closed, self._is_busy, self._clock = no_reply, closed, is_busy, clock
@@ -218,7 +219,7 @@ class PeasAgents:
             "mine": [{"text": one["text"], "ask": {"do": one["do"], "file": file}} for one in listed["buttons"]],
             # The right side of the window. type "llm" opens it, for the settings that agent.js knows (SETTINGS).
             "type": None if is_broken else "llm", "members": None, "model": model, "unknown_save": None,
-            "tools": None if is_broken else peas_tools.shown(self._root, file, self._my_tools_port)}},
+            "tools": None if is_broken else peas_tools.shown(self._root, file, self._my_tools_port, self._link_problem())}},
             {} if is_broken else {"save": PeasAgents.save_choices}, model=model)
 
     def save_choices(self, plan: Plan, given: dict) -> dict:

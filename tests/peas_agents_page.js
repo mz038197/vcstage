@@ -345,6 +345,28 @@ const tests = {
     assert.deepEqual(sent[1].changes, { tools: { my_tools: false } });
   },
 
+  // docs/adr/0014: a ticked tool runs without a question, so the student reads the warning before 儲存.
+  async a_tick_with_a_warning_shows_it_also_together_with_other_ticks(){
+    const one = (id, warning, on = false) => ({ id, name: id, about: "", warning, on });
+    plan = tools(true, one("search", null), one("mail", "寄出去就收不回來。"), one("see", "日曆會送給模型。"), one("find", "日曆會送給模型。"), one("old", "早就勾了。", true));
+    await open("#do=agent&file=captain");
+    const box = name => page.win.all.filter(it => it.tag === "input")[["my_tools", "search", "mail", "see", "find", "old"].indexOf(name)];
+    const set = (name, on) => { box(name).checked = on; box(name).onchange(); };
+    const warnings = () => page.win.all.filter(it => it.attributes.class === "careful" && !it.hidden).map(it => it.textContent);
+    assert.deepEqual(warnings(), []);
+    set("search", true);
+    assert.deepEqual(warnings(), []);
+    set("mail", true); set("see", true); set("find", true);
+    assert.deepEqual(warnings(), ["寄出去就收不回來。", "日曆會送給模型。"]);   // each one time
+    set("mail", false); set("old", false); set("old", true);
+    assert.deepEqual(warnings(), ["日曆會送給模型。"]);
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false }, { ...FAILED, code: "not_written", message: "沒有儲存。", kind: "look" });
+    plan = { ...plan, plan_id: "p2" };
+    await press("儲存");
+    assert.deepEqual(sent.at(-1).changes, { tools: { search: true, see: true, find: true } });
+    assert.deepEqual(warnings(), ["日曆會送給模型。"]);   // the ticks came back into a newer window, all at once
+  },
+
   async tools_that_do_not_connect_and_choices_that_nobody_can_read_say_so(){
     plan = tools(true);
     plan.agent.tools.groups[0].note = "這次接不上「我的工具」。請再執行 uv run app。";

@@ -356,6 +356,15 @@ const tests = {
     assert.deepEqual([...run("opened")], ["agent", "captain"]);
   },
 
+  async a_notice_can_have_an_address_to_open(){
+    Object.assign(server, { source: "peas", link: "ok" });
+    await open();
+    run(`streamChat = async (_body, hear) => { hear({notice: "請連結 Google。", link: "https://mcp.example/connect?a=1&b=\\"x"}); hear({delta: "好"}); hear({done: true}); }`);
+    boxes.dmsg.value = "你好";
+    await run("sendChat()");
+    assert.match(boxes.messages.innerHTML, /請連結 Google。.*<a href="https:\/\/mcp\.example\/connect\?a=1&amp;b=&quot;x" target="_blank" rel="noopener noreferrer">/s);
+  },
+
   async a_broken_choice_has_a_note_and_no_mark(){
     server.problem = "看不懂 agent-source.json。";
     await open();

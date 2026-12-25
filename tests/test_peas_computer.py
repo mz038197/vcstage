@@ -11,11 +11,12 @@ import pytest
 import requests
 from fake_router import KEY, router  # noqa: F401 (a fixture)
 from fake_router_oauth import LINKED_KEY
+from fake_vans_mcp import PNG, FakeVansMcp
 from peas_project import peas  # noqa: F401 (a fixture)
 from test_agent_source import CAPTAIN, words
-from test_peas_my_tools import tools, window  # noqa: F401 (fixtures)
+from test_peas_my_tools import SNACK, tools, window  # noqa: F401 (fixtures)
 
-from shell import peas_agreement, peas_client, server
+from shell import peas_agreement, peas_client, peas_tools, server
 
 FILES = ["read_file", "write_file", "edit_file", "list_dir"]
 
@@ -121,6 +122,18 @@ def test_only_the_chat_gets_them(tools, window):  # noqa: F811
     tools.say("你好", test=True)
     assert tools.starts()[-1]["chat_file"] is None and tools.starts()[-1]["builtin_tools"] == []
     assert given(tools) == ([*FILES, "exec"], [])
+
+
+def test_one_save_can_change_all_groups_and_one_group_does_not_block_another(tools, window):  # noqa: F811
+    assert [one["name"] for one in window.plan("agent", "captain")["agent"]["tools"]["groups"]] == ["我的工具", "這台電腦", "vans-mcp"]
+    assert save(window, my_tools=False, files=True, agree=True, web_search=True)["ok"]
+    file = tools.root / "agents" / "captain.peas.json"
+    assert json.loads(file.read_text(encoding="utf-8")) == {"my_tools": False, "files": True, "vans_mcp": ["web_search"]}
+    from_git(tools, "cook", files=True)   # ticked by a classmate, and not agreed here
+    assert save(window, "cook", web_search=True, my_tools=False)["ok"]
+    assert save(window, "cook", commands=True, web_search=False)["code"] == "not_agreed"
+    cook = json.loads((tools.root / "agents" / "cook.peas.json").read_text(encoding="utf-8"))
+    assert cook == {"files": True, "my_tools": False, "vans_mcp": ["web_search"]}
 
 
 # --- only the student on the screen of this computer
@@ -261,6 +274,36 @@ def test_the_real_program_gets_the_ticked_tools_and_the_check(ask):
     assert made["builtin_tools"] == FILES
     assert ask("exec", {"command": "type .env", "cwd": ".."}) == "可以"   # the warning says it
     assert ask("list_my_tools", {}) == "可以"
+
+
+def test_the_check_also_runs_with_the_tools_of_the_other_groups(ask, peas, monkeypatch):  # noqa: F811
+    """program.py puts its own tools in the place of the ones of vans-mcp. The ones of this computer must keep their limits."""
+    class Port:
+        number, code = 5, "a-code-of-a-test"
+    vans = FakeVansMcp()
+    monkeypatch.setattr(server.STATE, "tool_port", Port)
+    monkeypatch.setattr(peas_tools, "VANS_MCP_URL", vans.url)
+    (ask.root / "tools").mkdir(exist_ok=True)
+    (ask.root / "tools" / "order_snack.py").write_text(SNACK, encoding="utf-8")
+    from_git(peas, files=True, commands=True, my_tools=True, vans_mcp=["generate_image", "web_search"])
+    try:
+        peas.put("answer.txt", vans.image())
+        said = ask("generate_image", {"prompt": "鯨魚"})
+        [image] = (ask.root / "stage" / "images").iterdir()
+        assert f"stage/images/{image.name}" in said and image.read_bytes() == PNG
+        peas.put("answer.txt", "有")
+        assert ask("web_search", {"queries": [".vcstage"], "path": ".env"}) == "有"   # not a path for us
+        for tool in ("list_my_tools", "use_my_tool"):
+            assert ask(tool, {"tool_name": "order_snack", "path": ".env"}) == "有"
+        made = peas._notes("made.jsonl")[-1]
+        assert made["builtin_tools"] == [*FILES, "exec"] and set(made["mcp_servers"]) == {"my-tools", "vans-mcp"}
+        for tool in FILES:
+            good = "stage/images" if tool == "list_dir" else f"stage/images/{image.name}"
+            assert (ask(tool, good), ".vcstage" in ask(tool, ".vcstage/peas/a.txt")) == ("可以", True)
+        assert ask("write_file", {"path": "stage/index.html", "content": f'<img src="images/{image.name}">'}) == "可以"
+        assert ask("exec", {"command": "dir"}) == "可以"
+    finally:
+        vans.close()
 
 
 @pytest.mark.parametrize("tool", FILES)

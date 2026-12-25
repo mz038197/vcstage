@@ -2,6 +2,7 @@
 
 The environment variable FAKE_PEAS names its control folder:
     script.json       {message: [step, ...]}. A message that is not there is said back
+    limits.json       {name in small letters: value} for peas_results.py
     load              "fail" or "old": the program cannot start. While the file "slow" exists, it still loads
     programs.jsonl    each program that started: its pid, its words of the command line and its environment
     starts.jsonl      each start that it got
@@ -19,6 +20,7 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent.parent / "shell" / "peas"))
 
 import peas_protocol as protocol  # noqa: E402
+import peas_results  # noqa: E402
 import peas_serve  # noqa: E402
 
 CONTROL = Path(os.environ["FAKE_PEAS"])
@@ -54,6 +56,10 @@ def use_tool(reply, server, tool, args):
     given = reply.start["mcp_servers"].get(server)
     if given is None or tool not in given["tools"]:
         return reply.text(f"沒有 {tool}")
+    if (CONTROL / "limits.json").exists():
+        for name, value in json.loads((CONTROL / "limits.json").read_text(encoding="utf-8")).items():
+            setattr(peas_results, name.upper(), value)
+    args = peas_results.arguments(tool, args)
     call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
     request = urllib.request.Request(given["url"], json.dumps(call).encode(), {
         **given["headers"], "Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
@@ -64,6 +70,8 @@ def use_tool(reply, server, tool, args):
     except OSError as error:
         said = f"error {getattr(error, 'code', '')}"
     reply.tool("1", "end", tool, "ok", tool_name=args.get("tool_name"))
+    said = peas_results.after(reply.start, server, tool, said, reply)
+    reply.used.append((tool, args, said))
     reply.text(said)
 
 
@@ -81,6 +89,7 @@ STEPS = {   # a true value: the reply was stopped
     "child": child,
     "use": use_tool,
     "no_server": lambda reply, server, why: reply.no_server(server, why),
+    "no_tools": lambda reply, server, tools: reply.no_tools(server, tools),
 }
 
 
@@ -95,8 +104,10 @@ def keep(chat, rows):
     os.replace(part, chat)
 
 
-def rows_of(message, steps, reason):
-    """What the agent remembers of a reply: all, but no text that a stop cut off."""
+def rows_of(message, steps, reason, used):
+    """What the agent remembers of a reply: all, but no text that a stop cut off.
+    used: (tool, args, result) of each "use" that got to a server."""
+    used = iter(used)
     rows, text = [{"role": "user", "content": message}], ""
     for word, *more in steps:
         if word == "text":
@@ -104,6 +115,13 @@ def rows_of(message, steps, reason):
         elif word == "tool" and more[1] == "start":
             rows.append({"role": "assistant", "content": text, "tool_calls": [{"name": more[2], "args": {}, "id": more[0]}]})
             text = ""
+        elif word == "use":
+            tool, args, said = next(used, (None, None, None))
+            if tool is None:   # the agent does not have it
+                continue
+            rows.append({"role": "assistant", "content": text, "tool_calls": [{"name": tool, "args": args, "id": "1"}]})
+            rows.append({"role": "tool", "content": said, "tool_call_id": "1", "name": tool})
+            text = said
         elif word == "tool":
             rows.append({"role": "tool", "content": "a result", "tool_call_id": more[0], "name": more[2]})
     return rows if reason == protocol.STOPPED else [*rows, {"role": "assistant", "content": text}]
@@ -111,7 +129,7 @@ def rows_of(message, steps, reason):
 
 def answer(start, reply):
     note("starts.jsonl", start)
-    reply.start = start
+    reply.start, reply.used = start, []
     script = json.loads((CONTROL / "script.json").read_text(encoding="utf-8")) if (CONTROL / "script.json").exists() else {}
     reason, done = protocol.DONE, []
     for word, *more in script.get(start["message"], [["text", "你說："], ["text", start["message"]]]):
@@ -122,7 +140,7 @@ def answer(start, reply):
             break
         done.append([word, *more])
     if start["chat_file"] is not None:
-        keep(Path(start["chat_file"]), rows_of(start["message"], done, reason))
+        keep(Path(start["chat_file"]), rows_of(start["message"], done, reason, reply.used))
     if start["message"] == "存好就結束":   # it ends between the save and its last word to VCStage
         os._exit(7)
     return reason

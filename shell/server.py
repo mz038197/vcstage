@@ -1032,7 +1032,8 @@ def make_peas_agents() -> peas_agents.PeasAgents:
         return [router_models.AUTO] if MOCK else peas_model.open_with_link(AGENTS_FILE.parent)   # 模擬模式 asks nobody
     return peas_agents.PeasAgents(
         AGENTS_FILE.parent, pages_now, partner, delete_chats, no_reply_of, open_models, why_peas_is_closed,
-        is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]), my_tools_port=my_tools_port)
+        is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]), my_tools_port=my_tools_port,
+        link_problem=lambda: None if MOCK else router_link.linked_key(AGENTS_FILE.parent).problem)   # 模擬模式 links nothing
 
 
 def copy_for_mock() -> None:

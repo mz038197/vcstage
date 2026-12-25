@@ -44,6 +44,12 @@ class Reply:
     def no_server(self, server: str, why: str) -> None:
         self._say("no_server", id=self.id, server=server, why=why)
 
+    def no_tools(self, server: str, tools: list[str]) -> None:
+        self._say("no_tools", id=self.id, server=server, tools=tools)
+
+    def connect(self, url: str) -> None:
+        self._say("connect", id=self.id, url=url)
+
     def on_stop(self, callback: Callable[[], None]) -> None:
         """Call it one time when the student stops the reply, also when that was before."""
         with self._lock:

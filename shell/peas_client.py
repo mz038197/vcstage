@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
-from . import (agent_files, ai, my_tools, peas_install, peas_model, peas_sessions, peas_tools, platform_errors,
+from . import (agent_files, ai, my_tools, peas_install, peas_model, peas_sessions, peas_tools, peas_vans_mcp, platform_errors,
                router_link)
 from .mitac import (AuthError, MitacError, NetworkError, NotFoundError, ReplyStream, delta_item, message_parts, thinking_item,
                     tool_item)
@@ -223,6 +223,7 @@ class Run:
         self._said = ""
         self._activity: dict | None = None   # the last one, until text comes
         self._used_tool = False   # since the last text
+        self._links: set[str] = set()   # the notices with a link that the student has
 
     def items(self) -> Iterator[dict]:
         """The items of the stream. Nothing happens before the first read, so a 停止 before it sends nothing."""
@@ -276,14 +277,15 @@ class Run:
         python = Path(self._program.command[0])
         file = self._chat.ids[1]
         # 這台電腦 is only for the chat, which is kept. Another Session can be a 網頁提問, and its text can come from other people
-        given = peas_tools.servers(self._root, file, self._client.my_tools_port, this_computer=self._chat.file is not None)
+        given = peas_tools.servers(self._root, file, self._client.my_tools_port, self._key, this_computer=self._chat.file is not None)
         for notice in given.notices:
             self._items.put(notice_item(notice))
         if given.asks:
             self._items.put({**notice_item(peas_tools.NOT_AGREED), "agent_window": file})
         return {"id": self._id, "chat_file": self._chat.file and str(self._chat.file), "project": str(self._root),
                 "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
-                "instructions": self._instructions, "message": self._sent_text, "max_tool_rounds": MAX_TOOL_ROUNDS,
+                "instructions": "\n\n".join([self._instructions, *given.about]), "message": self._sent_text,
+                "max_tool_rounds": MAX_TOOL_ROUNDS,
                 "model": {"url": ai.ROUTER, "name": self._model, "key": self._key},
                 "mcp_servers": given.servers, "builtin_tools": given.builtin_tools}
 
@@ -293,6 +295,13 @@ class Run:
         kind = message["kind"]
         if kind == "no_server":
             self._items.put(notice_item(peas_tools.no_server(message["server"], message["why"])))
+        elif kind == "no_tools":
+            self._items.put(notice_item(peas_tools.no_tools(message["server"], message["tools"])))
+        elif kind == "connect":
+            text = peas_vans_mcp.why_link(message["url"], peas_tools.VANS_MCP_URL)
+            if text and text not in self._links:   # one time for one answer
+                self._links.add(text)
+                self._items.put(notice_item(text, message["url"]))
         elif kind == "text":
             self._say(message["text"])
         elif kind == "thinking":
@@ -349,10 +358,10 @@ def chats_folder(root: Path, file: str) -> Path:
     return peas_install.folder(root) / "chats" / file
 
 
-def notice_item(text: str) -> dict:
+def notice_item(text: str, link: str | None = None) -> dict:
     """The student must know it, and the reply goes on. It is only on the screen: neither the chat nor the agent keeps it.
-    With agent_window, the file of an agent, dock.js shows a button that opens its window."""
-    return {"notice": text}
+    link: an address that the student can open. With agent_window, the file of an agent, dock.js shows a button that opens its window."""
+    return {"notice": text, "link": link} if link else {"notice": text}
 
 
 def linked(root: Path) -> str:
