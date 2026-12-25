@@ -9,7 +9,7 @@ import base64
 import json
 import threading
 import time
-from contextlib import contextmanager
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -36,7 +36,7 @@ def sound(seconds, loud=True):
 
 
 class Page:
-    entry = ENTRY
+    entry = ENTRY   # another live function has a page of its own: test_ai_call.py
 
     def __init__(self, port, origin=None):
         self._socket = connect(f"ws://127.0.0.1:{port}{self.entry}", origin=origin, close_timeout=1, max_size=None,
@@ -81,41 +81,37 @@ class Page:
         self._socket.close_socket()
 
 
-@contextmanager
-def browser(kind):
-    """VCStage runs. Call the result to open a page of this kind. test_ai_interpret.py has its own kind."""
-    vcstage = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=0, lifespan="off", log_level="warning",
+@pytest.fixture
+def vcstage(router, folder):  # noqa: F811
+    """VCStage on a real local socket: port, thread and stops(). With `folder`, no test reads the key of a real 連結."""
+    running = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=0, lifespan="off", log_level="warning",
                                             timeout_graceful_shutdown=1))
-    thread = threading.Thread(target=vcstage.run, daemon=True)
+    thread = threading.Thread(target=running.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 5
-    while not vcstage.started and time.monotonic() < deadline:
+    while not running.started and time.monotonic() < deadline:
         time.sleep(0.01)
-    port = vcstage.servers[0].sockets[0].getsockname()[1]
-    pages = []
 
-    def open_page(**options):
-        pages.append(kind(port, **options))
-        return pages[-1]
-
-    def stop():
-        vcstage.should_exit = True
-        thread.join(5)
-
-    open_page.port, open_page.stops_vcstage = port, stop
-    try:
-        yield open_page
-    finally:
-        for one in pages:
-            one.leaves()
-        stop()
+    def stops():
+        running.should_exit = True
+    yield SimpleNamespace(port=running.servers[0].sockets[0].getsockname()[1], thread=thread, stops=stops)
+    stops()
+    thread.join(5)
 
 
 @pytest.fixture
-def page(router, folder):  # noqa: F811
-    """Call page() to open the captions in a browser on this computer. With `folder`, no test reads the key of a real 連結."""
-    with browser(Page) as open_page:
-        yield open_page
+def page(vcstage):
+    """Call page() to open the captions in a browser on this computer."""
+    pages = []
+
+    def open_page(kind=Page, **options):
+        pages.append(kind(vcstage.port, **options))
+        return pages[-1]
+
+    open_page.port = vcstage.port
+    yield open_page
+    for one in pages:
+        one.leaves()
 
 
 @pytest.fixture

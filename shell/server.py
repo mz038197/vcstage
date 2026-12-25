@@ -30,7 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
 from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, agents_that_stay,
-               ai_captions, ai_interpret, ai_listen, ai_speak,
+               ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands,
@@ -1617,7 +1617,7 @@ async def page_question_error(_req, exc: PageQuestionError):
     return JSONResponse({"error": exc.message, "code": exc.code}, status_code=exc.status)
 
 
-# --- 朗讀、語音輸入、即時字幕和決策（docs/adr/0012 和 0015）：stage/ai.js 呼叫這裡。每一種的流程在自己的檔案，共用的在 ai.py。
+# --- 朗讀、語音輸入、即時字幕、即時通話和決策（docs/adr/0012、0015 和 0016）：stage/ai.js 呼叫這裡。每一種的流程在自己的檔案，共用的在 ai.py。
 def ai_access() -> Access:
     return Access(AGENTS_FILE.parent, ENV_FILE)
 
@@ -1650,6 +1650,11 @@ async def ai_live_captions(page: WebSocket):
 @app.websocket("/api/ai/interpret")   # 即時口譯（VC-600）
 async def ai_live_interpret(page: WebSocket):
     await ai_interpret.interpret(page, ai_access(), MOCK)
+
+
+@app.websocket("/api/ai/call")   # 即時通話（docs/adr/0016）
+async def ai_live_call(page: WebSocket):
+    await ai_call.call(page, ai_access(), MOCK)
 
 
 # --- database: the stage's db.js calls this. All database rules are in shell/db.py (docs/adr/0004).

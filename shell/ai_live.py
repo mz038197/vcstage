@@ -1,21 +1,21 @@
-"""一直開著連線的聲音功能（例如即時字幕）共用的部分：和 router 的 WebSocket、和網頁的 WebSocket、麥克風的鎖
-（docs/adr/0015）。
-金鑰和模型的選法在 ai_access.py，錯誤的說明在 ai.py。
+"""一直開著連線的聲音功能（即時字幕、即時通話和即時口譯）共用的部分：和 router 的 WebSocket、麥克風的鎖，和網頁那一邊從連上到結束的順序
+（docs/adr/0015）。金鑰和模型的選法在 ai_access.py，錯誤的說明在 ai.py。
 
 每一種功能用 Entry 寫出它在 router 的入口：網址、模型清單、什麼時候算開始，和 router 的 code。
-開始的設定，和結束時的說明文字，也由每一種功能自己給。
+開始的設定，和結束時的說明文字，也由每一種功能自己給。中間的工作是 Live 的子類別。
 聲音、文字、課堂金鑰和 router 的原文都不可以出現在記錄。
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import ssl
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Awaitable, Callable, Mapping
+from typing import AsyncIterator, Callable, Mapping
 from urllib.parse import urlencode
 
 import requests
@@ -101,74 +101,60 @@ class Microphone:
             ai.MICROPHONE.release()
 
 
-class Page:
-    """網頁那一邊的連線。網頁送來 {"type": "start"}，然後是聲音（PCM16），最後是 {"type": "stop"}。
-    read() 只收進來，不等 router，所以網頁離開或按停止時馬上知道。
-    clock：看時間的函式。start(訊息)：網頁說開始時檢查它，不對時丟 AiError。"""
+class Live:
+    """一次即時的功能：網頁和 router 中間的工作。每一種功能繼承它，寫 run()。line：RouterLine，或模擬模式的。"""
 
-    def __init__(self, socket: WebSocket, clock: Callable[[], float], start: Callable[[dict], None]):
-        self._socket, self._clock, self._start = socket, clock, start
-        self.begun = asyncio.Event()         # 網頁說了開始
-        self.sound: asyncio.Queue[bytes | None] = asyncio.Queue()   # None：網頁按了停止
-        self.stop_at: float | None = None    # 什麼時候按了停止
+    def __init__(self, page: WebSocket, line, clock: Callable[[], float]):
+        self._page, self._line, self._microphone = page, line, Microphone(clock)
+
+    async def run(self) -> tuple[str, str]:
+        """回傳結束的 code 和說明。失敗時丟 AiError，網頁離開時丟 PageLeft。"""
+        raise NotImplementedError
+
+    async def tell_the_rest(self) -> None:
+        """已經關掉了，但是網頁還沒收到 ended。在這裡送最後的內容。"""
+
+    async def hold(self) -> None:
+        """從網頁連上到結束。"""
+        await self._page.accept()
+        try:
+            try:
+                code, message = await self.run()
+            except AiError as error:
+                code, message = error.code, error.message
+            finally:   # 先關掉，網頁知道結束時就可以再開始
+                try:
+                    await self._line.close()
+                finally:
+                    self._microphone.free()
+            await self.tell_the_rest()
+            await self.tell(type="ended", code=code, message=message)
+            await self._page.close()
+        except (PageLeft, WebSocketDisconnect, RuntimeError):   # RuntimeError：已經斷了還要關
+            pass   # 沒有人會收到
 
     async def tell(self, **message) -> None:
-        await self._send(self._socket.send_json(message))
+        await self._to_page(self._page.send_json(message))
 
-    async def play(self, sound: bytes) -> None:
-        """給網頁播的聲音（PCM16、單聲道、RATE）。"""
-        await self._send(self._socket.send_bytes(sound))
+    async def tell_sound(self, sound: bytes) -> None:
+        await self._to_page(self._page.send_bytes(sound))
 
-    async def _send(self, sending: Awaitable[None]) -> None:
+    async def _to_page(self, sending) -> None:
         try:
             await sending
         except (WebSocketDisconnect, RuntimeError):
             raise PageLeft from None
 
-    async def read(self):
-        """一直收，直到網頁離開（PageLeft），或送來不對的內容（AiError）。"""
+    async def from_page(self) -> AsyncIterator[bytes | dict]:
+        """網頁送來的聲音和訊息。讀的人不可以等 router，這樣網頁離開或按停止時馬上知道。"""
         while True:
-            message = await self._socket.receive()
+            message = await self._page.receive()
             if message["type"] == "websocket.disconnect":
                 raise PageLeft
             sound = message.get("bytes")
-            if sound is not None:
-                if not self.begun.is_set() or len(sound) % 2:
-                    raise AiError("bad_request")
-                if self.stop_at is None:
-                    self.sound.put_nowait(sound)
-                continue
-            told = json_object(message.get("text"))
-            kind = told.get("type")
-            if kind == "start" and not self.begun.is_set():
-                self._start(told)
-                self.begun.set()
-            elif kind == "stop" and self.begun.is_set():
-                if self.stop_at is None:
-                    self.stop_at = self._clock()
-                    self.sound.put_nowait(None)
-            else:
+            if sound is not None and len(sound) % 2:
                 raise AiError("bad_request")
-
-    async def serve(self, line, microphone: Microphone, work: Callable[[], Awaitable[tuple[str, str]]],
-                    tell_last: Callable[[], Awaitable[None]]) -> None:
-        """一次即時的功能，從接受連線以後到結束。line：RouterLine，或模擬模式的。
-        work()：回傳結束的 code 和說明，失敗時丟 AiError。tell_last()：說結束以前，把剩下的給網頁。"""
-        try:
-            try:
-                code, message = await work()
-            except AiError as error:
-                code, message = error.code, error.message
-            finally:   # 先關掉，網頁知道結束時就可以再開始
-                try:
-                    await line.close()
-                finally:
-                    microphone.free()
-            await tell_last()
-            await self.tell(type="ended", code=code, message=message)
-            await self._socket.close()
-        except (PageLeft, WebSocketDisconnect, RuntimeError):   # RuntimeError：已經斷了還要關
-            pass   # 沒有人會收到
+            yield json_object(message.get("text")) if sound is None else sound
 
 
 class DirectConnect(connect):
@@ -285,6 +271,30 @@ async def shut(connection: ClientConnection) -> None:
         pass
     finally:
         connection.transport.abort()
+
+
+def sound_event(sound: bytes) -> dict:
+    """把麥克風的聲音送給 router 的事件。"""
+    return {"type": "input_audio_buffer.append", "audio": base64.b64encode(sound).decode()}
+
+
+def answers_to(read: Callable[[object], object]) -> Callable[[dict], Callable[[dict], bool]]:
+    """給 Entry.begins：看 router 的事件，直到它回答了我們的設定。read(設定)：設定裡只有我們會寫的部分。
+    router 會先送自己的設定，也會轉來它的回答，所以第一個 session.updated 通常不是我們的。
+    不只比內容，因為 AI 服務可能用別的寫法回答。"""
+    def begins(sent: dict) -> Callable[[dict], bool]:
+        accepted = 0
+
+        def begun(event: dict) -> bool:
+            nonlocal accepted
+            if event.get("type") != "session.updated":
+                return False
+            accepted += 1
+            return accepted == 2 or read(event.get("session")) == read(sent)
+
+        return begun
+
+    return begins
 
 
 def certificates() -> ssl.SSLContext:

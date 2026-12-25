@@ -1,5 +1,6 @@
 """The WebSocket part of the fake router, for each live function (docs/adr/0015): GET /v1/realtime, or an address
-below it, with an upgrade. What only one function has is in fake_router_captions.py and fake_router_translation.py.
+below it, with an upgrade. What only one function has is in fake_router_captions.py, fake_router_call.py and
+fake_router_translation.py.
 
 As in vans_coding_router, it accepts the connection first and looks at the key after that, so "connected" is not "started".
 A refusal is one error event, and then the close with 1008 and the code as its reason: _close_realtime in

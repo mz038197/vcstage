@@ -17,7 +17,7 @@ from fake_router import KEY, ROUTER_TEXT, router  # noqa: F401 (router is a fixt
 from fake_router_oauth import LINKED_KEY
 from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocket
-from test_ai_captions import browser, choose, sound
+from test_ai_captions import choose, page as browser_page, sound, vcstage  # noqa: F401 (two fixtures)
 from test_link_router import student  # noqa: F401 (a fixture)
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 from window_project import folder  # noqa: F401 (a fixture)
@@ -53,10 +53,9 @@ class Page(test_ai_captions.Page):
 
 
 @pytest.fixture
-def page(router, folder):  # noqa: F811
-    """Call page() to open 即時口譯 in a browser on this computer. With `folder`, no test reads the key of a real 連結."""
-    with browser(Page) as open_page:
-        yield open_page
+def page(browser_page):  # noqa: F811
+    """Call page() to open 即時口譯 in a browser on this computer."""
+    return lambda **options: browser_page(Page, **options)
 
 
 @pytest.fixture
@@ -238,14 +237,12 @@ def test_when_the_page_leaves_after_the_stop_vcstage_does_not_wait_for_the_last_
     assert there.closed.wait(2)
 
 
-def test_when_vcstage_stops_the_connection_to_the_router_ends_at_once(router, page):  # noqa: F811
+def test_when_vcstage_stops_the_connection_to_the_router_ends_at_once(router, page, vcstage):  # noqa: F811
     page().starts()
     there = router.realtime.connection()
     assert not there.closed.wait(0.3)
-    stopping = threading.Thread(target=page.stops_vcstage)
-    stopping.start()
+    vcstage.stops()
     assert there.closed.wait(2)
-    stopping.join()
 
 
 # --- the start
@@ -311,8 +308,8 @@ def test_with_peas_the_key_is_the_linked_one(student, router, page):  # noqa: F8
 # --- only this computer
 
 
-def test_the_page_of_this_computer_can_connect(router, page):  # noqa: F811
-    page(origin=f"http://127.0.0.1:{page.port}").starts()
+def test_the_page_of_this_computer_can_connect(router, page, vcstage):  # noqa: F811
+    page(origin=f"http://127.0.0.1:{vcstage.port}").starts()
 
 
 @pytest.mark.parametrize("origin", ["https://example.com", "http://127.0.0.1:1", "null"])

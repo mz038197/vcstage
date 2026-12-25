@@ -22,7 +22,7 @@ from websockets.exceptions import ConnectionClosed
 
 from .ai import AiError
 from .ai_access import Access, FirstOf
-from .ai_live import CHECK_SECONDS, Entry, Microphone, Page, RouterLine, first
+from .ai_live import CHECK_SECONDS, Entry, Live, RouterLine, answers_to, first
 
 LANGUAGE = "en"   # 目標語言
 
@@ -34,59 +34,76 @@ STOPPED = "stopped", "即時口譯停止了。"
 clock = time.monotonic   # 測試可以換掉它，所以不用真的等
 
 
-async def interpret(socket: WebSocket, access: Access, mock: bool) -> None:
+async def interpret(page: WebSocket, access: Access, mock: bool) -> None:
     """一次即時口譯，從網頁連上到結束。mock：模擬模式，不讀金鑰，也不連線。"""
-    await socket.accept()
     if mock:
         from .mock_interpret import MockLine
         line = MockLine()
     else:
         line = RouterLine(access, ENTRY, START_SECONDS, clock)
-    microphone = Microphone(clock)
-    one = Interpretation(socket, line, microphone)
-    telling = asyncio.create_task(one.tell_page())
-    try:
-        await one.page.serve(line, microphone, one.run, lambda: one.tell_the_rest(telling))
-    finally:
-        telling.cancel()
-        await asyncio.gather(telling, return_exceptions=True)
+    await Interpretation(page, line, clock).hold()
 
 
-class Interpretation:
-    """網頁和 router 中間的工作。給網頁的東西先排隊，所以網頁收得慢時，仍然一直收 router 的事件：
-    超過 8 MB 沒有收，router 會結束口譯。"""
+class Interpretation(Live):
+    """給網頁的東西先排隊，所以網頁收得慢時，仍然一直收 router 的事件：超過 8 MB 沒有收，router 會結束口譯。"""
 
-    def __init__(self, socket: WebSocket, line, microphone: Microphone):
-        self.page = Page(socket, clock, lambda _told: None)
-        self._line, self._microphone = line, microphone
-        self._text = ""
+    def __init__(self, page: WebSocket, line, clock):
+        super().__init__(page, line, clock)
+        self._begun = asyncio.Event()        # 網頁說了開始
+        self._sound: asyncio.Queue[bytes | None] = asyncio.Queue()   # None：網頁按了停止
+        self._stop_at: float | None = None
         self._started = False
+        self._text = ""
         self._for_page: asyncio.Queue[bytes | dict | None] = asyncio.Queue()   # 聲音或訊息。None：沒有了
+        self._telling: asyncio.Task | None = None
+
+    async def hold(self) -> None:
+        self._telling = asyncio.create_task(self._tell_page())
+        try:
+            await super().hold()
+        finally:
+            self._telling.cancel()
+            await asyncio.gather(self._telling, return_exceptions=True)
 
     async def run(self) -> tuple[str, str]:
-        """回傳結束的 code 和說明。失敗時丟 AiError，網頁離開時丟 PageLeft。"""
-        return await first(self.page.read(), self._work(), self._watch_stop())
+        return await first(self._read_page(), self._work(), self._watch_stop())
 
-    async def tell_page(self) -> None:
+    async def _tell_page(self) -> None:
         while (one := await self._for_page.get()) is not None:
             if isinstance(one, bytes):
-                await self.page.play(one)
+                await self.tell_sound(one)
             else:
-                await self.page.tell(**one)
+                await self.tell(**one)
 
-    async def tell_the_rest(self, telling: asyncio.Task) -> None:
+    async def tell_the_rest(self) -> None:
         self._for_page.put_nowait(None)
-        await telling
+        await self._telling
+
+    async def _read_page(self):
+        async for told in self.from_page():
+            kind = "sound" if isinstance(told, bytes) else told.get("type")
+            if self._begun.is_set() == (kind == "start"):   # 第一個一定是 start，而且只有一個
+                raise AiError("bad_request")
+            if kind == "start":
+                self._begun.set()
+            elif kind == "sound":
+                if self._stop_at is None:
+                    self._sound.put_nowait(told)
+            elif kind == "stop":
+                if self._stop_at is None:
+                    self._stop_at = clock()
+                    self._sound.put_nowait(None)
+            else:
+                raise AiError("bad_request")
 
     async def _watch_stop(self) -> tuple[str, str]:
         while True:
-            stop_at = self.page.stop_at
-            if stop_at is not None and (not self._started or clock() - stop_at >= STOP_SECONDS):
+            if self._stop_at is not None and (not self._started or clock() - self._stop_at >= STOP_SECONDS):
                 return STOPPED
             await asyncio.sleep(CHECK_SECONDS)
 
     async def _work(self) -> tuple[str, str]:
-        await self.page.begun.wait()
+        await self._begun.wait()
         await self._microphone.take()
         await self._line.start(session(LANGUAGE))
         self._started = True
@@ -105,13 +122,13 @@ class Interpretation:
                     self._text += delta
                     self._for_page.put_nowait({"type": "words", "text": self._text, "original": ""})
         except AiError:
-            if self.page.stop_at is None:
+            if self._stop_at is None:
                 raise
         return STOPPED   # 使用者已經按了停止，所以斷線不是失敗
 
     async def _send_sound(self) -> tuple[str, str]:
         try:
-            while (sound := await self.page.sound.get()) is not None:
+            while (sound := await self._sound.get()) is not None:
                 await self._line.send({"type": "session.input_audio_buffer.append", "audio": base64.b64encode(sound).decode()})
             await self._line.send({"type": "session.close"})   # 自己先關連線，就拿不到最後一段
         except ConnectionClosed:
@@ -138,25 +155,9 @@ def settings_of(session) -> tuple:
     return value("output", "language"), value("input", "transcription") is not None
 
 
-def begins(sent: dict):
-    """看 router 的事件，直到 AI 服務用了我們的設定 sent。
-    router 會先送自己的設定（英文、沒有原文），也會轉來它的回答。所以第一個 session.updated 和我們要的一樣時就可以開始，
-    不一樣時要等第二個。不只看內容，因為 AI 服務可能用別的寫法回答。"""
-    accepted = 0
-
-    def begun(event: dict) -> bool:
-        nonlocal accepted
-        if event.get("type") != "session.updated":
-            return False
-        accepted += 1
-        return accepted == 2 or settings_of(event.get("session")) == settings_of(sent)
-
-    return begun
-
-
 ENTRY = Entry(
     path="/realtime/translations",
     models="/realtime/translations/models",
     only=FirstOf("openai"),   # router 只能用 OpenAI 的模型做即時口譯
-    begins=begins,
+    begins=answers_to(settings_of),   # router 自己的設定和我們的一樣（英文、沒有原文），所以它的回答也算
 )

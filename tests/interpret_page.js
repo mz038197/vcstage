@@ -1,7 +1,7 @@
 // 即時口譯 in stage/ai.js, for tests/test_ai_interpret_page.py: node interpret_page.js <ai.js> <test>
 // The page and its fakes are in captions_page.js. Here it also has a fake speaker: the test says when a sound ended.
 const assert = require("node:assert/strict");
-const { ai, asked, everythingIsOff, page, plain, run, settle, sockets, speak, until } = require("./captions_page.js");
+const { ai, asked, everythingIsOff, isOpen, page, plain, run, settle, sockets, speak, until } = require("./captions_page.js");
 
 const speakers = [];   // each AudioContext that played something
 let now = 10;          // the clock of the speaker, in seconds
@@ -24,18 +24,13 @@ page.AudioContext = class extends Microphone {
     return sound;
   }
 };
-const playing = () => speakers.flatMap(({ sounds }) => sounds).filter((sound) => sound.playing);
+const playing = () => speakers.filter(({ state }) => state === "running").flatMap(({ sounds }) => sounds).filter((sound) => sound.playing);
 
 const pcm = (...points) => new Int16Array(points).buffer;
 const second = () => new Int16Array(24000).buffer;
 const translates = (socket, sound) => socket.onmessage({ data: sound });
 const STOPPED = { code: "stopped", message: "即時口譯停止了。" };
 const microphoneIsOff = () => assert.equal(asked.at(-1).track.readyState, "ended");
-async function isOpen(promise) {
-  const open = Symbol();
-  await settle();
-  return await Promise.race([promise, Promise.resolve(open)]) === open;
-}
 
 /** ai.interpret() with a user who allows the microphone and a VCStage that starts. */
 async function start() {
