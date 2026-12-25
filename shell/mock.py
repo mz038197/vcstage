@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterator
 
-from shell import db
+from shell import agent_source, db
 from shell.agent_list import replace_file
 from shell.agent_tools import MY_TOOL_NAMES, VANS_MCP_HOST
 from shell.mitac import (AUTH_KINDS, ForbiddenError, MitacError, NetworkError, NotFoundError, ReplyStream, chat_history, delta_item,
@@ -80,12 +80,14 @@ READY_AGENTS = [
 
 
 def copy_agents(root: Path) -> Path:
-    """一個暫存資料夾，裡面有這個專案的 agents/ 和 agents.json。用完要刪掉。"""
+    """一個暫存資料夾，裡面有這個專案的 agents/、agents.json 和 agent 來源。用完要刪掉。"""
     folder = Path(tempfile.mkdtemp(prefix="vcstage-mock-"))
     if (root / "agents").is_dir():
         shutil.copytree(root / "agents", folder / "agents")
     if (root / "agents.json").is_file():
         shutil.copy2(root / "agents.json", folder / "agents.json")
+    if agent_source.path(root).is_file():
+        shutil.copy2(agent_source.path(root), agent_source.path(folder))
     return folder
 
 

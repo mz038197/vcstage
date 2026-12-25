@@ -1,6 +1,6 @@
 // Chat dock (right column): the Session list, the chat log and the message box.
 // The dock holds everything about the agent:
-//   - the chat: one Agent Builder Session per conversation. The platform keeps every
+//   - the chat: one Session per conversation. The platform, or for PEAS this computer (docs/adr/0014), keeps every
 //     Session and its 對話記錄 (docs/adr/0002); the backend keeps only the current id.
 //     The 對話清單 lists them; "新對話" drops the id so the next message makes a new one.
 //   - the connection chip in the header, which opens the connection settings in the dock.
@@ -43,9 +43,9 @@ function connState(){
   if (LOCAL_URL) return "elsewhere";
   if (!STATUS) return "offline";
   if (isConfigured()) return PLATFORM_CONN[PLATFORM] || "checking";
-  if (STATUS.logged_in && STATUS.no_agent) return "no_agent";
-  if (STATUS.logged_in && STATUS.partner === "gone") return "agent";
-  if (!STATUS.logged_in && STATUS.email && STATUS.space_id
+  if (isLoggedIn() && STATUS.no_agent) return "no_agent";
+  if (isLoggedIn() && STATUS.partner === "gone") return "agent";
+  if (!isLoggedIn() && STATUS.email && STATUS.space_id
       && (STATUS.app_id || STATUS.no_agent || STATUS.partner === "gone")) return "relogin";
   return "setup";
 }
@@ -60,7 +60,7 @@ function syncConn(){
   for (const id of ["conn-dot", "conn-dot2"]) document.getElementById(id).className = "dot " + s;
   document.getElementById("conn-dot2").title = CONN_TEXT[s];
   document.getElementById("conn-text").textContent = CONN_TEXT[s];
-  document.getElementById("dock-title").textContent = SETTINGS_OPEN ? "連線設定" : "Remote Agent";
+  document.getElementById("dock-title").textContent = SETTINGS_OPEN ? "連線設定" : agentTitle();
   const needsLogin = s === "relogin" && !SETTINGS_OPEN;
   document.body.classList.toggle("needs-login", needsLogin);
   renderRelogin(needsLogin);
@@ -70,6 +70,7 @@ function syncConn(){
     LIST_ERROR = broken; NO_AGENT = nobody;
     syncChatLog(); syncSessions();
   }
+  followSource();   // agent-source.js
 }
 
 // ---------- 聊天對象 (docs/design/make-agent.md, section 11.5)
@@ -80,12 +81,13 @@ async function loadPartner(){
   PARTNER = r.data;
   if (JSON.stringify(PARTNER) === before) return;
   PARTNER_TOOLS = ""; renderWhoBar(); loadPartnerTools();
+  if (SETTINGS_OPEN && !sourceHas("agent_list")) renderSettings();   // step 2 has the same agents
   if (!SENDING) syncChatLog();   // an error in the chat lists who can take its place
 }
 
 async function loadPartnerTools(){
   const who = JSON.stringify(PARTNER.partner);
-  const r = PARTNER.partner && STATUS && STATUS.logged_in ? await getJSON("/api/chat/partner/tools") : null;
+  const r = PARTNER.partner && isLoggedIn() ? await getJSON("/api/chat/partner/tools") : null;
   if (who !== JSON.stringify(PARTNER.partner)) return;   // the student chose another one before this answer came
   PARTNER_TOOLS = r && r.ok && r.data.note || "";
   renderWhoBar();
@@ -100,8 +102,8 @@ const isPartner = agent => !!PARTNER.partner && PARTNER.partner.app_id === agent
 
 function renderWhoBar(){
   const el = document.getElementById("whobar"), now = PARTNER.partner, usable = now && now.state !== "gone" && !PARTNER_GONE;
-  const shown = STATUS && STATUS.logged_in   // an old project has no names
-    && (PARTNER.agents.length || now || (STATUS.no_agent && STATUS.space_id));
+  const shown = isLoggedIn()   // an old project has no names
+    && (PARTNER.agents.length || now || (STATUS.no_agent && hasSpace()));
   if (!shown || busy()) MENU_OPEN = false;
   const item = (agent, i) => {
     const why = cannotChat(agent), on = usable && isPartner(agent);
@@ -202,10 +204,10 @@ async function syncAgent(){
 }
 // The 聊天對象 is gone, or it has no App yet: after another Space in step 2, the student connects the agents one by one.
 // Not the same as NO_AGENT: then there is no 對話清單 to read.
-const noApp = () => !!(STATUS && STATUS.logged_in && STATUS.space_id && !STATUS.app_id && !STATUS.no_agent);
+const noApp = () => isLoggedIn() && hasSpace() && !STATUS.app_id && !STATUS.no_agent;
 // With no App the key has the name: the chat must say which agent has no App, also after a repair or another default.
 const agentKey = () => isConfigured() || noApp()
-  ? [STATUS.email, STATUS.space_id, STATUS.app_id || STATUS.agent].join("|") : "";
+  ? [sourceId(), STATUS.email, STATUS.space_id, STATUS.app_id || STATUS.agent].join("|") : "";
 
 // Another computer, or the network address of this one: one clear text in place of the chat and the settings.
 function showElsewhere(){
@@ -226,6 +228,7 @@ function openSettings(){
   placePageHint();
   setDockClosed(false);
   syncConn();
+  SOURCE_MSG = "";
   SET.find = ""; SET.talkAsks = null; SET.move = null; SET.selMsg = ""; SET.selDetails = null;
   startList();
   return refreshSettings(true);
@@ -332,7 +335,7 @@ async function sendChat(){
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
-  const app = STATUS && STATUS.app_id ? Number(STATUS.app_id) : null;   // who the student sees at the top
+  const app = chatAppId();   // who the student sees at the top
   await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app}, ev => {
     if (reply.stopped) return;
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
@@ -406,7 +409,7 @@ function syncSessions(){
   const del = document.getElementById("delchat");
   del.disabled = busy() || !CURRENT;
   if (del.disabled) disarmDelete();
-  renderWhoBar(); syncTalkButtons();
+  renderWhoBar(); syncTalkButtons(); syncSourceButtons();
 }
 
 function chatError(text, code = "agent", details = null){

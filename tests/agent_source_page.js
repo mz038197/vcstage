@@ -1,0 +1,212 @@
+// The agent 來源 on the screen, for tests/test_agent_source_page.py: node agent_source_page.js <shell/static/js> <test>
+// The browser and the server are fakes. The server keeps the source, as shell/server.py does.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+const boxes = {}, asked = [], posted = [], kept = {};
+let refuse = null;   // the answer to the next choice: {status, data}
+const server = { source: "agent_builder", problem: null, closed: {}, loggedIn: true, peasWorks: true };
+
+const ALL = ["login", "space", "agent_list", "tool_links"];
+const PEOPLE = {
+  agent_builder: { partner: { name: "海盜店長", agent_id: 3, app_id: 76, state: "ok" }, agents: [{ name: "海盜店長", agent_id: 3, app_id: 76, why: null }] },
+  peas: { partner: { name: "船長", agent_id: null, app_id: "captain", state: "ok" },
+          agents: [{ name: "船長", agent_id: null, app_id: "captain", why: null }, { name: "<b>廚師</b>", agent_id: null, app_id: "cook", why: null },
+                   { name: "壞的", agent_id: null, app_id: "bad", why: "bad.md：還沒有寫名字。" }] },
+};
+function answerTo(url){
+  const isPeas = server.source === "peas";
+  if (url === "/api/status") return {
+    mock: true, source: { id: server.source, features: isPeas ? [] : ALL, problem: server.problem, closed: server.closed },
+    ...(isPeas ? { logged_in: false, base_url: "", email: "", space_id: "", app_id: server.peasWorks ? "captain" : "", agent: server.peasWorks ? "船長" : "" }
+      : { logged_in: server.loggedIn, base_url: "http://p", email: "a@b.c", space_id: "2", app_id: "76", agent: "海盜店長" }),
+    partner: "ok", no_agent: false, list_error: isPeas && !server.peasWorks ? "還不能用 PEAS。" : null };
+  if (url === "/api/chat/partner") return PEOPLE[server.source];
+  if (url === "/api/connection") return { state: "ok" };
+  if (url === "/api/spaces") return { spaces: [{ id: 2, name: "班級" }] };
+  if (url === "/api/oauth_links") return { mcp: [], api: [] };
+  if (url === "/api/sessions") return { sessions: [{ id: `s-${server.source}`, name: `${server.source} 的對話`, updated: 1 }], current: null };
+  if (url.startsWith("/api/project-agents")) return { agents: [], note: null, details: null, limits: [], error: null, no_answer: false, needed: null, request: null,
+    window: { url: "http://127.0.0.1:9/", problem: null, made: null }, pages: { unnamed: null, unclear: null, unreadable: [] } };
+  return {};
+}
+function doPost(url, body){
+  if (url === "/api/agent-source"){
+    if (refuse) return refuse;
+    Object.assign(server, { source: body.source, problem: null });
+  }
+  if (url === "/api/session/open") return { status: 200, data: { messages: [{ role: "user", text: `在 ${body.session_id}` }] } };
+  return { status: 200, data: { ok: true } };
+}
+
+const rect = { top: 0, bottom: 0, left: 0, width: 0, height: 0 };
+const element = id => ({
+  id, innerHTML: "", textContent: "", hidden: false, dataset: {}, style: {}, scrollTop: 0, offsetWidth: 1, offsetHeight: 0, children: [], value: "",
+  classList: { add() {}, remove() {}, toggle() {} }, contains: () => false, closest: () => null, querySelector: () => null, querySelectorAll: () => [],
+  addEventListener() {}, getBoundingClientRect: () => rect, scrollIntoView() {}, before() {}, replaceChildren() {}, focus() {},
+});
+const radios = ["agent_builder", "peas"].map(value => ({ value, disabled: false })), wait = { hidden: true };
+const page = {
+  console, Date, setTimeout, clearTimeout, setInterval, clearInterval, innerHeight: 900, URL, URLSearchParams, AbortController, TextDecoderStream,
+  localStorage: { getItem: key => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } },
+  sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  addEventListener() {}, ResizeObserver: class { observe() {} },
+  document: {
+    hidden: false, body: element("body"), activeElement: null, getAnimations: () => [], addEventListener() {}, createElement: () => element(),
+    querySelectorAll: what => what.includes("agent-source") ? radios : what === "#source-wait" ? [wait] : [],
+    getElementById: id => (boxes[id] ??= element(id)),
+  },
+  fetch: async (url, { method, body }) => {
+    if (method !== "POST") asked.push(url); else posted.push([url, JSON.parse(body)]);
+    const { status, data } = method === "POST" ? doPost(url, JSON.parse(body)) : { status: 200, data: answerTo(url) };
+    return { ok: status < 400, status, json: async () => data };
+  },
+};
+page.window = page;
+page.document.activeElement = page.document.body;
+vm.createContext(page);
+const html = fs.readFileSync(path.join(process.argv[2], "..", "index.html"), "utf-8");
+for (const [, file] of html.matchAll(/<script src="\/static\/([^"]+)"/g)){   // in the order of the page
+  let text = fs.readFileSync(path.join(process.argv[2], "..", file), "utf-8");
+  if (file.endsWith("main.js")) text = text.replace(/^boot\(\);$/m, "");
+  vm.runInContext(text, page, { filename: file });
+}
+const run = code => vm.runInContext(code, page);
+const plain = html => html.replace(/<[^>]+>/g, " ").replace(/&hellip;/g, "…").replace(/\s+/g, " ").trim();
+const step = n => boxes[`set-${n}`].innerHTML;
+const words = n => plain(step(n));
+const open = async () => { await run("loadStatus()"); run("loadSessions(true)"); await run("openSettings()"); await settle(); };
+const choose = async id => { await run(`chooseSource("${id}")`); await settle(); };
+const radio = id => step(1).match(new RegExp(`<input type="radio"[^>]*id="source-${id}"[^>]*>`, "s"))[0];
+const isOn = id => /\schecked/.test(radio(id));
+const isOff = id => /\sdisabled/.test(radio(id));
+const chat = () => run("CHAT.map(m => m.text).join()");
+
+const tests = {
+  async step_1_has_two_choices_that_say_the_difference(){
+    await open();
+    assert.ok(isOn("agent_builder") && !isOn("peas") && !isOff("peas"));
+    for (const said of ["要登入", "和隊友共用", "對話存在 Agent Builder", "不用登入", "老師的邀請碼", "對話只存在這台電腦", "對話紀錄", "檔案內容和指令結果"])
+      assert.ok(words(1).includes(said), said);
+  },
+
+  async agent_builder_keeps_its_steps(){
+    await open();
+    assert.match(words(1), /^1 登入 Agent Builder .*已登入： a@b\.c （http:\/\/p） 用別的帳號登入$/);
+    assert.match(words(2), /^2 選擇 Space 和 agent .*Agent 設定.*＋ 建立 agent/);
+    assert.match(words(3), /^3 授權 MCP 和 API 工具/);
+    assert.match(words(4), /^4 測試/);
+    server.loggedIn = false;
+    await run("refreshSettings()");
+    assert.ok(step(1).includes(`id="f-pass"`) && isOn("agent_builder"));
+  },
+
+  async peas_hides_the_parts_of_agent_builder(){
+    await open();
+    await choose("peas");
+    assert.deepEqual(posted.find(([url]) => url === "/api/agent-source")[1], { source: "peas" });
+    assert.ok(isOn("peas") && !isOn("agent_builder"));
+    const all = [1, 2, 3, 4].map(step).join("");
+    for (const gone of ["f-pass", "f-email", "f-base", "f-space", "doLogout", "make-agent", "fold-agents", "linkAgain"])
+      assert.ok(!all.includes(gone), gone);
+    assert.equal(boxes["dock-title"].textContent, "連線設定");
+    run("closeSettings()");
+    assert.equal(boxes["dock-title"].textContent, "PEAS agent");
+    assert.equal(run("connState()"), "ok");
+  },
+
+  async peas_asks_nothing_of_agent_builder(){
+    server.source = "peas";
+    await open();
+    for (const url of ["/api/spaces", "/api/oauth_links", "/api/project-agents/check?opened=1"]) assert.ok(!asked.includes(url), url);
+    assert.match(words(4), /看看「船長」有沒有回答/);
+    assert.doesNotMatch(step(4), /class="card locked/);
+  },
+
+  async step_2_of_peas_lists_who_can_chat(){
+    server.source = "peas";
+    await open();
+    assert.match(words(2), /^2 選擇 agent 船長 正在和它聊 &lt;b&gt;廚師&lt;\/b&gt; 和它聊 壞的 bad\.md：還沒有寫名字。$/);
+    await run("talkTo(PARTNER.agents[1])");
+    assert.deepEqual(posted.find(([url]) => url === "/api/chat/partner")[1], { app_id: "cook", name: "<b>廚師</b>" });
+  },
+
+  async the_message_names_the_agent_on_the_screen(){
+    server.source = "peas";
+    await open();
+    assert.equal(run("chatAppId()"), "captain");
+    await choose("agent_builder");
+    assert.equal(run("chatAppId()"), 76);
+  },
+
+  async the_chats_follow_the_source(){
+    await open();
+    assert.equal(chat(), "在 s-agent_builder");
+    await choose("peas");
+    assert.equal(chat(), "在 s-peas");
+    await choose("agent_builder");
+    assert.equal(chat(), "在 s-agent_builder");
+    assert.match(words(2), /班級/);   // the Space is there again
+  },
+
+  async a_choice_that_came_with_git_shows_too(){
+    await open();
+    server.source = "peas";
+    await run("projectFilesChanged()");
+    await settle();
+    assert.ok(isOn("peas"));
+    assert.equal(chat(), "在 s-peas");
+  },
+
+  async nobody_can_choose_during_a_reply(){
+    await open();
+    run("SENDING = true; syncSessions()");
+    assert.ok(radios.every(one => one.disabled) && !wait.hidden);
+    run("renderSettings()");
+    assert.ok(isOff("agent_builder") && isOff("peas"));
+    run("SENDING = false; syncSessions()");
+    assert.ok(radios.every(one => !one.disabled) && wait.hidden);
+  },
+
+  async a_refused_choice_says_why_and_the_old_one_stays(){
+    await open();
+    refuse = { status: 409, data: { error: "它正在回答。請等一下再換。", code: "chat_running" } };
+    await choose("peas");
+    assert.ok(isOn("agent_builder") && words(1).includes("它正在回答。請等一下再換。"));
+    refuse = null;
+    await choose("peas");
+    assert.ok(isOn("peas") && !words(1).includes("它正在回答。請等一下再換。"));
+  },
+
+  async a_closed_source_says_why(){
+    server.closed = { peas: "還不能用 PEAS。" };
+    await open();
+    assert.ok(isOff("peas") && !isOff("agent_builder") && words(1).includes("還不能用 PEAS。"));
+  },
+
+  async a_closed_source_from_git_leaves_the_way_back(){
+    Object.assign(server, { source: "peas", closed: { peas: "還不能用 PEAS。" }, peasWorks: false });
+    await open();
+    assert.ok(!isOff("agent_builder"));
+    for (const n of [2, 3, 4]) assert.match(step(n), /class="card locked/);
+    assert.equal(run("connState()"), "setup");
+    assert.match(boxes.messages.innerHTML, /還不能用 PEAS。/);
+    await choose("agent_builder");
+    assert.match(words(1), /登入 Agent Builder/);
+  },
+
+  async a_broken_choice_has_a_note_and_no_mark(){
+    server.problem = "看不懂 agent-source.json。";
+    await open();
+    assert.ok(!isOn("agent_builder") && !isOn("peas") && words(1).includes("看不懂 agent-source.json。"));
+    await choose("agent_builder");
+    assert.ok(isOn("agent_builder"));
+  },
+};
+
+let done = false;
+process.on("exit", code => { if (!done && code === 0) process.exitCode = 1; });   // a promise that never settles
+tests[process.argv[3]]().then(() => { done = true; process.exit(0); }, e => { console.error(e); process.exit(1); });

@@ -1,7 +1,7 @@
 """What the chat on the right needs from the place where the agents run (the agent 來源).
 
 The entries in server.py use only these methods, so the screen of the chat is the same for each source.
-AgentBuilderChat in server.py is the one for Agent Builder.
+AgentBuilderChat in server.py is the one for Agent Builder, and PeasChat in peas_chat.py the one for PEAS.
 """
 
 from __future__ import annotations
@@ -21,6 +21,13 @@ class ApiError(HTTPException):
     def __init__(self, status: int, message: str, code: str | None = None, details: dict | None = None):
         super().__init__(status, message)
         self.code, self.details = code, details
+
+
+NO_AGENT = "還沒有 agent。請打開「連線設定」完成第 2 步。"
+
+
+def no_agent() -> ApiError:
+    return ApiError(400, NO_AGENT, "no_agent")
 
 
 class ChatClient(Protocol):

@@ -6,7 +6,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
-const boxes = {}, listeners = {}, answers = { "/api/chat/partner": { partner: null, agents: [] }, "/api/status": { logged_in: true, space_id: "2", app_id: "", email: "", base_url: "" },
+const boxes = {}, listeners = {}, answers = { "/api/chat/partner": { partner: null, agents: [] }, "/api/status": { logged_in: true, space_id: "2", app_id: "", email: "", base_url: "",
+    source: { id: "agent_builder", features: ["login", "space", "agent_list", "tool_links"], problem: null, closed: {} } },
   "/api/oauth_links": { mcp: [], api: [] } }, asked = [], posted = [], kept = {};
 let refuse = null;   // the answer to the next POST: {status, data}
 

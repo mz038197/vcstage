@@ -27,6 +27,7 @@ let PROJECT_READ = 0;   // only the newest read may show its answer
 let PROJECT_CHECK = null;   // the last question to the platform
 // query: "" uses the answers that VCStage has. "?opened=1" and "?again=1": server.py, check_project_agents.
 async function loadProjectAgents(query = ""){
+  if (!sourceHas("agent_list")) return;
   const read = ++PROJECT_READ, isOld = () => read !== PROJECT_READ;
   SET.reading = true;
   const files = await getJSON("/api/project-agents");

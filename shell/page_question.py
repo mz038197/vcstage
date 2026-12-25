@@ -22,6 +22,7 @@ ERRORS = {
     "empty_question": (400, "問題是空白的。"),
     "busy": (409, "上一個問題還在想，請等一下。"),
     "not_logged_in": (401, "尚未登入，請打開右邊的「連線設定」登入。"),
+    "source_closed": (409, "這個專案的 agent 來源是 PEAS，網頁還不能問它的 agent。"),
     "no_list": (400, "現在問不到 agent。請看右邊的說明。"),
     "no_name": (400, "這個網頁沒有寫要問誰。請看右邊的說明。"),
     "list_broken": (400, None),

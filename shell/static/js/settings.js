@@ -24,7 +24,7 @@ const SET = {spaces: null, auth: null, loginMsg: "",
 let AUTH_ASKED = 0;   // the number of the newest check in step 3
 
 function isConfigured(){
-  return STATUS && STATUS.logged_in && STATUS.space_id && STATUS.app_id;
+  return isLoggedIn() && hasSpace() && STATUS.app_id;
 }
 
 // tool: something small at the right end of the title, e.g. 檢查中… in step 3
@@ -35,14 +35,15 @@ function stepCard(n, title, body, {locked = false, ok = false, tool = ""} = {}){
 
 function loginStep(){
   const s = STATUS;
+  if (!sourceHas("login")) return sourceStep();   // agent-source.js
   if (s.logged_in) return stepCard(1, "登入 Agent Builder",
-    `<p>已登入：<b>${esc(s.email)}</b>（${esc(s.base_url)}）</p>
+    `${sourceChoice()}<p>已登入：<b>${esc(s.email)}</b>（${esc(s.base_url)}）</p>
      <div class="row" style="margin-top:10px"><button class="save ghost" onclick="doLogout()">用別的帳號登入</button></div>`,
     {ok: true});
   const form = SET.form || {base: s.base_url, email: s.email};
   const restarted = s.email && !SET.loginMsg
     ? `<div class="note">程式重新啟動後，密碼不會保留。請再輸入一次密碼。</div>` : "";
-  return stepCard(1, "登入 Agent Builder", `${restarted}
+  return stepCard(1, "登入 Agent Builder", `${sourceChoice()}${restarted}
     <div class="fld">Base URL（平台網址）<input id="f-base" value="${esc(form.base)}"
       placeholder="${s.mock ? "模擬模式可以隨便填" : "例：http://172.16.36.62"}"></div>
     <div class="fld">Email<input id="f-email" value="${esc(form.email)}" autocomplete="username"></div>
@@ -54,6 +55,7 @@ function loginStep(){
 
 // ---------- step 2. Its parts have their own files: project-space.js and agent-list.js, from top to bottom.
 function selectStep(){
+  if (!sourceHas("agent_list")) return peopleStep();   // agent-source.js
   const s = STATUS, title = "選擇 Space 和 agent";
   if (s.list_error && !SET.rebuild) return stepCard(2, title, `<p class="msgline err">${esc(s.list_error)}</p>
     <p class="msgline">修好 <code>agents.json</code> 以後，按「重新讀取」。也可以${s.logged_in ? "" : "先登入，再"}按「重新建立名單」。</p>
@@ -136,6 +138,7 @@ function authGroup(title, kind, items){
 }
 
 function authStep(){
+  if (!sourceHas("tool_links")) return noLinksStep();   // agent-source.js
   const s = STATUS, locked = !(s.logged_in && s.space_id);   // it needs no agent
   const a = SET.auth;
   let body, ok = false;
@@ -157,7 +160,7 @@ function authStep(){
 }
 
 function testStep(){
-  const s = STATUS, locked = !(s.logged_in && s.space_id && s.app_id);
+  const s = STATUS, locked = !isConfigured();
   const running = SET.testState === "running";
   const out = SET.testState === "idle" ? "" :
     `<div class="testout">${esc(SET.testText)}${running ? '<span class="caret"></span>' : ""}</div>
@@ -200,6 +203,7 @@ function renderSettings(){
 async function refreshSettings(opened){
   await loadStatus();
   renderSettings();
+  if (STATUS && !sourceHas("agent_list")){ await loadPartner(); return renderSettings(); }
   if (STATUS) loadProjectAgents(opened ? "?opened=1" : "");   // it asks the platform too: do not wait for it
   if (!STATUS || !STATUS.logged_in || (STATUS.list_error && !SET.rebuild)) return;
   if (SET.spaces === null){
@@ -344,7 +348,7 @@ async function doTest(){
   SET.testState = "running"; SET.testText = ""; SET.testErr = ""; SET.testDetails = null; SET.testOpen = false;
   renderSettings();
   let failed = false;
-  const app = STATUS.app_id ? Number(STATUS.app_id) : null;   // the agent that this step names. Another tab can change it
+  const app = chatAppId();   // the agent that this step names. Another tab can change it
   await streamChat({message: "請用一句話介紹你自己", test: true, app_id: app}, ev => {
     if (ev.delta){ SET.testText += ev.delta; renderSettings(); }
     if (ev.error){ failed = true; SET.testErr = ev.error; SET.testDetails = ev.details; if (ev.code === "auth") resetLoginData(); }

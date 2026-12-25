@@ -28,14 +28,14 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
-from . import (agent_command, agent_details, agent_files, agent_list, agent_window, ai_listen, ai_speak,
+from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, page_question_cleanup, project_agents_list, space_agents, ai_decide)
+               page_question, my_tools_elsewhere, peas_chat, page_question_cleanup, project_agents_list, space_agents, ai_decide)
 from .agent_work import Stop
 from .ai import AiError
 from .answering import Answering
-from .chat_source import ApiError, ChatSource, Ids
+from .chat_source import ApiError, ChatSource, Ids, no_agent
 from .mitac import (AUTH_KINDS, AuthError, ForbiddenError, MitacClient, MitacError, NetworkError,
                     NotFoundError, auth_state, connect_links)
 from .my_tool_calls import MyToolCalls
@@ -79,6 +79,7 @@ class State:
     stopped_reply: str | None = None   # a 停止 that came before its reply stream started
     tools_page: my_tools_page.PagePort | None = None   # the 我的工具 page (docs/adr/0009)
     tools_page_problem: str = "「我的工具」的畫面沒有啟動。"   # what the menu shows when there is no tools_page
+    peas: object | None = None   # the client of PEAS (chat_source.ChatClient). It keeps its chats after a change of the source
     agents: ProjectAgents | None = None   # 建立, 修改 and so on (docs/adr/0010)
     commands: agent_command.Commands | None = None   # what the Coding Agent asks with shell/agent.py
     agent_window: agent_window.WindowPort | None = None   # the 確認視窗
@@ -110,13 +111,6 @@ def require_client():
     if not STATE.client or not STATE.client.token:
         raise HTTPException(401, "尚未登入，請打開右邊的「連線設定」登入。")
     return STATE.client
-
-
-NO_AGENT = "還沒有 agent。請打開「連線設定」完成第 2 步。"
-
-
-def no_agent() -> ApiError:
-    return ApiError(400, NO_AGENT, "no_agent")
 
 
 def this_place() -> agent_files.Place:
@@ -323,7 +317,24 @@ AGENT_BUILDER = AgentBuilderChat()
 
 def chat_source() -> ChatSource:
     """The source of this project. An entry asks only one time: the choice can change while it runs."""
-    return AGENT_BUILDER
+    root = AGENTS_FILE.parent
+    if agent_source.load(root).id != agent_source.PEAS:
+        return AGENT_BUILDER
+    if not MOCK:   # not open yet: closed_sources()
+        return peas_chat.PeasChat(root, None)
+    from . import mock_peas   # 模擬模式
+    if STATE.peas is None:
+        STATE.peas = mock_peas.MockPeas(lambda: AGENTS_FILE.parent)
+    return peas_chat.PeasChat(root, STATE.peas, mock_peas.PRACTICE)
+
+
+def closed_sources() -> dict[str, str]:
+    """The sources that the student cannot choose now, and why."""
+    return {} if MOCK else {agent_source.PEAS: "這個版本的 VCStage 還不能用 PEAS。"}
+
+
+def uses_agent_builder() -> bool:
+    return chat_source() is AGENT_BUILDER
 
 
 # --- stage watcher: poll mtimes, bump a version number when anything changes.
@@ -408,7 +419,8 @@ def pages_now() -> Found:
 def agents_snapshot() -> tuple:
     root, stamps = AGENTS_FILE.parent, {}
     # made-agents.json: a work that stopped half-way changes only this one, and its row has 繼續 then
-    for path in (AGENTS_FILE, agent_files.chat_path(root), agent_files.made_path(root), *(root / "agents").glob("*")):
+    for path in (AGENTS_FILE, agent_source.path(root), agent_files.chat_path(root), peas_chat.chat_path(root),
+                 agent_files.made_path(root), *(root / "agents").glob("*")):
         try:
             st = path.stat()
             stamps[str(path)] = (st.st_mtime_ns, st.st_size)
@@ -532,7 +544,21 @@ def index():
 # --- status / settings
 @app.get("/api/status")
 def status():
-    return {"mock": MOCK, **chat_source().status()}
+    source = agent_source.for_screen(agent_source.load(AGENTS_FILE.parent), closed_sources())
+    return {"mock": MOCK, "source": source, **chat_source().status()}
+
+
+class SourceBody(BaseModel):
+    source: str
+
+
+@app.post("/api/agent-source")
+def choose_agent_source(body: SourceBody):
+    """選 agent 來源 (docs/adr/0014). The agents, the 聊天對象 and the chats of the other source stay."""
+    with as_api_error(), no_reply():
+        agent_source.choose(AGENTS_FILE.parent, body.source, closed_sources())
+    check_project_files()
+    return {"ok": True}
 
 
 @app.get("/api/connection")
@@ -595,6 +621,9 @@ def project_agents():
     last check of the platform.
     request: the window that the Coding Agent asked for, or None. Each tab opens it while its state is waiting.
     The order of agents: agents_order. no_answer: the platform did not answer."""
+    if not uses_agent_builder():
+        return peas_chat.NO_LIST
+
     def from_files(place: agent_files.Place, found: dict | None, pages: Found) -> dict:
         listed = {"agents": project_agents_list.from_files(place, found, pages), "note": None}
         space = found["space_id"] if found else project_space()
@@ -619,6 +648,8 @@ def check_project_agents(opened: bool = False, again: bool = False):
 
     The platform gets no question again while the answers are in the memory. opened: the student opened 連線設定, so
     answers of more than 60 seconds do not count. again: 再試一次."""
+    if not uses_agent_builder():
+        return peas_chat.NO_LIST
     c = require_client()
 
     def checked(place: agent_files.Place, found: dict | None, pages: Found) -> dict:
@@ -893,6 +924,8 @@ def menu_of_the_chat(agents: dict) -> list[dict]:
 def partner_tools():
     """What the 聊天對象 finds with 我的工具 here: {"note": text or None}. Only for an agent of somewhere else.
     It asks the platform one time for this agent, when step 2 did not read it before."""
+    if not uses_agent_builder():
+        return {"note": None}
     c, agents = require_client(), read_agents()
     partner = chat_agent(agents) if agents else None
     if not partner or partner["state"] == chat_partner.GONE or partner["app_id"] is None:
@@ -912,7 +945,7 @@ def partner_tools():
 
 
 class PartnerBody(BaseModel):
-    app_id: int | None = None
+    app_id: int | str | None = None   # a text for PEAS: the file of its Agent 設定
     name: str | None = None
     in_space: bool = False   # an agent of the Space that the project does not have: agent_id tells which one, or app_id when nobody knows it
     agent_id: int | None = None
@@ -922,6 +955,11 @@ class PartnerBody(BaseModel):
 @app.post("/api/chat/partner")
 def set_partner(body: PartnerBody):
     """和它聊: it writes only .vcstage/chat.json. The next call of the chat drops the open Session (chat_ids)."""
+    source = chat_source()
+    if source is not AGENT_BUILDER:
+        with REPLY_LOCK:
+            refuse_during_reply()
+            return {"ok": True, "partner": source.choose(body.app_id, body.name)}
     c = require_client()
     wanted, space = person_in_space(c, body) if body.in_space else (None, None)
     if wanted and read_agents() is None:   # the first 名單. The pages without a name still ask the old agent
@@ -1140,7 +1178,7 @@ class ChatBody(BaseModel):
     test: bool = False  # 連線設定第 4 步：用一個新的 Session，不影響右邊的對話
     reply_id: str | None = None   # the browser's id of this reply; 停止 sends the same id
     after_stop: bool = False   # the last turn was stopped: the Remote Agent gets the note (VC-109)
-    app_id: int | None = None   # the App of the 聊天對象 on the screen. Another tab can have changed it
+    app_id: int | str | None = None   # the App, or for PEAS the file, of the 聊天對象 on the screen. Another tab can have changed it
 
 
 class StopBody(BaseModel):
@@ -1314,6 +1352,8 @@ async def agent_ask(body: AskBody, request: Request):
     page = WaitingPage(request.is_disconnected)
     if not body.question.strip():
         raise PageQuestionError("empty_question")
+    if not await page.run(uses_agent_builder):   # never an agent of the other source in silence
+        raise PageQuestionError("source_closed")
     c = STATE.client
     if not c or not c.token:
         raise PageQuestionError("not_logged_in")
@@ -1463,6 +1503,8 @@ def start_tool_port() -> tuple:
 
 def why_no_connection_test() -> str | None:
     """Why the student cannot use 測試連線 now, or None."""
+    if not uses_agent_builder():
+        return "這個專案的 agent 來源是 PEAS。這個測試只能測 Agent Builder 的 agent。"
     if not STATE.client or not STATE.client.token:
         return "還沒登入。請先打開右邊的「連線設定」登入。"
     if STATE.messages or STATE.reply is not None:
