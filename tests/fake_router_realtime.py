@@ -1,5 +1,5 @@
 """The WebSocket part of the fake router, for each live function (docs/adr/0015): GET /v1/realtime with an upgrade. What only
-即時字幕 has is in fake_router_captions.py.
+即時字幕 has is in fake_router_captions.py, and what only 即時通話 has is in fake_router_call.py.
 
 As in vans_coding_router, it accepts the connection first and looks at the key after that, so "connected" is not "started".
 A refusal is one error event, and then the close with 1008 and the code as its reason: _close_realtime in
