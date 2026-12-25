@@ -48,7 +48,8 @@ def load():
                         "dream": {"enabled": False}},
                 workspace=start["workspace"], project_root=start["project"], host_context=start["instructions"],
                 builtin_tools=[], max_tool_rounds=start["max_tool_rounds"],
-                long_term_memory=False, session_file=start["chat_file"], mcp_servers=start["mcp_servers"])
+                long_term_memory=False, session_file=start["chat_file"], save_session=start["chat_file"] is not None,
+                mcp_servers=start["mcp_servers"])
             for server, why in agent.mcp_failed.items():
                 reply.no_server(server, why)
             for server, tools in agent.mcp_missing.items():

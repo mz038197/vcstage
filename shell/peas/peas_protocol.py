@@ -18,11 +18,12 @@ from __future__ import annotations
 import json
 import re
 
-VERSION = 3   # change it with each change that the other side must know. An update of VCStage can bring a new program
+VERSION = 4   # change it with each change that the other side must know. An update of VCStage can bring a new program
 NONE = type(None)
 FIELDS = {
-    # chat_file: the program keeps the chat there. workspace: a folder that only PEAS uses. project: the folder of the student
-    "start": {"id": str, "chat_file": str, "workspace": str, "project": str, "instructions": str, "message": str,
+    # chat_file: the program keeps the chat there. None: it keeps nothing. workspace: a folder that only PEAS uses.
+    # project: the folder of the student
+    "start": {"id": str, "chat_file": (str, NONE), "workspace": str, "project": str, "instructions": str, "message": str,
               "max_tool_rounds": int, "model": dict,   # model: {url, name, key}
               "mcp_servers": dict},   # name: {url, headers, tools}. tools: the only ones that the agent gets
     "stop": {"id": str},

@@ -210,8 +210,9 @@ def test_only_an_address_of_vans_mcp_becomes_a_link(peas, vans, window, url):  #
 def test_the_practice_agent_of_the_mock_mode_shows_the_ticks_without_a_link(classroom, monkeypatch):  # noqa: F811
     classroom.write_agent("captain", CAPTAIN)
     classroom.choose("peas")
-    shown = server.make_peas_agents().plan("agent", "captain")["agent"]["tools"]["groups"][1]
-    assert shown["name"] == SERVER and "第 3 步" not in shown["note"]
+    shown = server.make_peas_agents().plan("agent", "captain")["agent"]["tools"]["groups"]
+    [note] = [one["note"] for one in shown if one["name"] == SERVER]
+    assert "第 3 步" not in note
 
 
 # --- the images
@@ -328,3 +329,19 @@ def test_a_refusal_of_generate_image_gets_to_the_agent(peas, draws):  # noqa: F8
 def test_an_image_without_an_address_is_not_called_saved(peas, draws):  # noqa: F811
     draws.answers["generate_image"] = "已產生圖片（模型：fake）。\n[image: image/png]"   # vans-mcp: above 200 MB
     assert "沒有存" in words(peas.say("畫")) and images(peas) == []
+
+
+def test_a_reopened_chat_shows_an_answer_with_these_tools_as_before(peas, vans, window):  # noqa: F811
+    assert tick(window, generate_image=True, web_search=True)["ok"]
+    vans.answers["generate_image"] = vans.image()
+    peas.script(畫=[["text", "我先找。"], SEARCH, ["use", SERVER, "generate_image", {"prompt": "鯨魚"}], ["text", "\n畫好了。"]])
+    said = words(peas.say("畫"))
+    assert "藍鯨" in said and "stage/images/image-" in said
+    server.close_peas()   # VCStage starts again
+    peas.new_chat()
+    assert peas.history("畫") == [("user", "畫"), ("agent", said)]
+    [chat] = peas.chat_files()
+    kept = chat.read_text(encoding="utf-8")
+    assert "stage/images/image-" in kept and "generated-images" not in kept and LINKED_KEY not in kept
+    peas.say("你好")   # it goes on with this chat
+    assert peas.history("畫") == [("user", "畫"), ("agent", said), ("user", "你好"), ("agent", "你說：你好")]
