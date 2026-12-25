@@ -78,6 +78,54 @@ def test_the_words_of_taiwan(router, page, simplified, traditional):  # noqa: F8
     assert hears(router, page, simplified) == (traditional, "")
 
 
+# opencc chooses these characters wrong. The numbers are the rows of the table in VC-595. The rows with the letter b are right without our rules, and must stay right.
+@pytest.mark.parametrize("given, traditional", [
+    pytest.param("这只能用一次、那只能重来", "這只能用一次、那只能重來", id="24-only-can"),
+    pytest.param("这只会执行一次、这只会叫做函数", "這只會執行一次、這只會叫做函數", id="24-only-will"),
+    pytest.param("这只需要一行、这只需一行", "這只需要一行、這只需一行", id="24-only-needs"),
+    pytest.param("这只会影响我的猫", "這只會影響我的貓", id="24-my-cat"),
+    pytest.param("这只猫、这只会叫的狗、这只会叫、这只会说话的小鸟、这只能飞的鸟、这只需要照顾的猫",
+                 "這隻貓、這隻會叫的狗、這隻會叫、這隻會說話的小鳥、這隻能飛的鳥、這隻需要照顧的貓", id="24b-animals"),
+    pytest.param("每只能力不同、这只能力很强、船只能停", "每隻能力不同、這隻能力很強、船隻能停", id="24b-ability"),
+    pytest.param("這隻會說話，這隻能飛", "這隻會說話，這隻能飛", id="24b-already-traditional"),
+    pytest.param("头发还没干、衣服还没干、毛巾没干、油漆都干了、地板干了", "頭髮還沒乾、衣服還沒乾、毛巾沒乾、油漆都乾了、地板乾了", id="25-dry"),
+    pytest.param("还没干完、衣服还没干完、我还没干过、他干了三年、洗衣服干了一天、树干、能干",
+                 "還沒幹完、衣服還沒幹完、我還沒幹過、他幹了三年、洗衣服幹了一天、樹幹、能幹", id="25b-do"),
+    pytest.param("衣服没干什么、买衣服不干别的、地板干部", "衣服沒幹什麼、買衣服不幹別的、地板幹部", id="25b-do-what"),
+    pytest.param("关卡里、关卡里面、函数里、地下城里有怪兽、课本里", "關卡裡、關卡裡面、函數裡、地下城裡有怪獸、課本裡", id="26-in"),
+    pytest.param("隧道里面、音乐里", "隧道裡面、音樂裡", id="26-in-more"),
+    pytest.param("公里、三公里面前、关卡里程碑、里民、手机里、学校里、海里", "公里、三公里面前、關卡里程碑、里民、手機裡、學校裡、海里", id="26b-mile"),
+    pytest.param("里面有面包、后面有面包、一片面包、没有面条、里面有面条", "裡面有麵包、後面有麵包、一片麵包、沒有麵條、裡面有麵條", id="27-bread"),
+    pytest.param("里面包含、表面包着、外面包了一层、所有面包含、有面包围、里面条件、方面条件、有面条件",
+                 "裡面包含、表面包著、外面包了一層、所有面包含、有面包圍、裡面條件、方面條件、有面條件", id="27b-side"),
+    pytest.param("里長、里長伯、里长", "里長、里長伯、里長", id="28-village-head"),
+    pytest.param("这里长满草、梦里长大、這裡長滿草", "這裡長滿草、夢裡長大、這裡長滿草", id="28b-grow"),
+    pytest.param("干預、不干預、干擾、干预、干扰", "干預、不干預、干擾、干預、干擾", id="29-interfere"),
+    pytest.param("这只会跑一次、这只能跑一次、这只会叫一次函数、这只会跳出视窗、这只能叫他来",
+                 "這只會跑一次、這只能跑一次、這只會叫一次函數、這只會跳出視窗、這只能叫他來", id="24-program"),
+    pytest.param("这只会说话的鹦鹉、这只会跳的青蛙、这只会跳舞的可爱小猫、这只需要喂食的宠物、这只会跑、这只能跑的狗",
+                 "這隻會說話的鸚鵡、這隻會跳的青蛙、這隻會跳舞的可愛小貓、這隻需要餵食的寵物、這隻會跑、這隻能跑的狗", id="24b-more-animals"),
+    pytest.param("衣服还没干就穿了、毛巾干了吗？", "衣服還沒乾就穿了、毛巾乾了嗎？", id="25-dry-then"),
+    pytest.param("洗完衣服干家务、我整理衣服干到半夜、整理衣服干了、地面干道",
+                 "洗完衣服幹家務、我整理衣服幹到半夜、整理衣服幹了、地面幹道", id="25b-housework"),
+    pytest.param("所有面包起来、有面包裹着、片面条款、有面条纹", "所有面包起來、有面包裹著、片面條款、有面條紋", id="27b-wrap"),
+    pytest.param("他當了里長、我們里長說、里長的辦公室", "他當了里長、我們里長說、里長的辦公室", id="28-in-a-sentence"),
+    pytest.param("在山里長大、家里長輩說、手機里長按、院子里長出一棵樹", "在山裡長大、家裡長輩說、手機裡長按、院子裡長出一棵樹", id="28b-mixed"),
+    pytest.param("饼干預購", "餅乾預購", id="29b-cookie"),
+    pytest.param("你带衣服干吗、画水彩干得好、他用抹布干了什么", "你帶衣服幹嗎、畫水彩幹得好、他用抹布幹了什麼", id="25b-why"),
+    pytest.param("衣服还没干吗、毛巾都干了吗", "衣服還沒乾嗎、毛巾都乾了嗎", id="25-dry-yet"),
+    pytest.param("这只会喷火的龙、这只会偷吃东西的狐狸、那只会攻击玩家的怪物、这只会进化的皮卡丘、这只会睡觉",
+                 "這隻會噴火的龍、這隻會偷吃東西的狐狸、那隻會攻擊玩家的怪物、這隻會進化的皮卡丘、這隻會睡覺", id="24b-game"),
+    pytest.param("程式里長度、故事里長頸鹿很高、暑假里長高了、圖里長方形、學校里長跑、花園里長的花",
+                 "程式裡長度、故事裡長頸鹿很高、暑假裡長高了、圖裡長方形、學校裡長跑、花園裡長的花", id="28b-more-mixed"),
+    pytest.param("陳里長、一個里長、里長是我爸爸", "陳里長、一個里長、里長是我爸爸", id="28-name"),
+    pytest.param("牛肉干預計明天到、葡萄干預先買好", "牛肉乾預計明天到、葡萄乾預先買好", id="29b-dried"),
+    pytest.param("若干預算、干活", "若干預算、幹活", id="29b-some"),
+])
+def test_a_character_that_opencc_chooses_wrong(router, page, given, traditional):  # noqa: F811
+    assert hears(router, page, given) == (traditional, "")
+
+
 @pytest.mark.parametrize("languages, text", [
     (None, "過國"), (["zh-tw"], "過國"), (["en", "zh-tw", "ko"], "過國"),
     (["en"], "过国"), (["ja"], "过国"), (["zh-tw", "ja"], "过国"), (["jpn", "zh-tw"], "过国"), (["zh"], "过国"),
