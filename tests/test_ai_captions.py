@@ -79,8 +79,8 @@ class Page:
 
 
 @pytest.fixture
-def page(router, monkeypatch):  # noqa: F811
-    """Call page() to open the captions in a browser on this computer."""
+def page(router, folder, monkeypatch):  # noqa: F811
+    """Call page() to open the captions in a browser on this computer. With `folder`, no test reads the key of a real 連結."""
     vcstage = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=0, lifespan="off", log_level="warning",
                                             timeout_graceful_shutdown=1))
     thread = threading.Thread(target=vcstage.run, daemon=True)

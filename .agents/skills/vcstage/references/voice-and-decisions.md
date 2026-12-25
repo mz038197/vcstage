@@ -68,6 +68,8 @@
 
 報告用別的語言時，加上 `languages`。有難聽懂的人名和地名時，問學生是哪些，放進 `keywords`。
 
+VCStage 會把字轉成台灣繁體，所以網頁不要自己再轉。`languages` 有日文或其他中文時不轉，因為會改壞那些字。名字被轉錯時（例如「余先生」變成「餘先生」），把正確的名字放進 `keywords`。只有一個字的不算。
+
 「存起來」存的是 `captionText.textContent`。先照 `references/change-tables.md` 新增放字幕的資料表，再在按鈕的 `onclick` 用 `db.sql` 新增一筆。
 
 ### 決策

@@ -27,7 +27,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidMessage, WebSocketException
 
-from . import ai
+from . import ai, taiwan
 from .ai import AiError, ModelNotAllowed
 from .ai_access import Access, FirstOf, with_model
 from .page_question import PageLeft
@@ -43,6 +43,9 @@ NOT_IN_KEYWORD = "<>\r\n"
 MOST_LANGUAGES = 10
 MOST_KEYWORDS = 100
 LONGEST_KEYWORD = 50     # 字
+# 有這些語言時，字不轉成台灣繁體，因為日文和其他中文的字會被改壞。zh 和 zh-（地區）在 is_for_taiwan 裡
+OTHER_CHINESE_CHARACTERS = {"ja", "jpn", "chi", "zho", "cmn", "yue", "wuu", "nan", "hak", "gan", "hsn", "lzh",
+                            "cdo", "cjy", "cpx", "csp", "czh", "czo", "mnp"}
 
 # 自動停的時間，從 router 開始聽算起。網頁不能改（docs/adr/0015）
 LIMIT_SECONDS = 15 * 60
@@ -139,10 +142,13 @@ class Captions:
     def __init__(self, page: WebSocket, line):
         self._page, self._line = page, line
         self._words = Words()
+        self._to_taiwan = False
         self._told = ("", "")
+        self._heard = ""                     # 轉成台灣繁體以前的字
         self._sound: asyncio.Queue[bytes | None] = asyncio.Queue()   # None：網頁按了停止
         self._begun = asyncio.Event()
         self._session: dict = {}             # 網頁說開始以後才有
+        self._keywords: list[str] = []
         self._has_microphone = False
         self._started_at: float | None = None
         self._new_words_at = 0.0
@@ -182,9 +188,12 @@ class Captions:
 
     async def _tell_words(self) -> None:
         now = self._words.shown()
+        heard = "".join(now)
+        if heard != self._heard:             # 草稿只是定下來，或轉換改了前面的字時，沒有新的字
+            self._heard, self._new_words_at = heard, clock()
+        if self._to_taiwan:
+            now = in_taiwan(*now, self._keywords)
         if now != self._told:
-            if "".join(now) != "".join(self._told):   # 草稿只是定下來時，沒有新的字
-                self._new_words_at = clock()
             self._told = now
             await self.tell(type="words", text=now[0], draft=now[1])
 
@@ -203,7 +212,9 @@ class Captions:
             told = json_object(message.get("text"))
             kind = told.get("type")
             if kind == "start" and not self._begun.is_set():
-                self._session = session(read_languages(told.get("languages")), read_keywords(told.get("keywords")))
+                languages, self._keywords = read_languages(told.get("languages")), read_keywords(told.get("keywords"))
+                self._to_taiwan = is_for_taiwan(languages)
+                self._session = session(languages, self._keywords)
                 self._begun.set()
             elif kind == "stop" and self._begun.is_set():
                 if self._stop_at is None:
@@ -228,6 +239,8 @@ class Captions:
     async def _work(self) -> tuple[str, str]:
         await self._begun.wait()
         await self._take_microphone()
+        if self._to_taiwan:
+            await asyncio.to_thread(taiwan.load)   # 第一次要讀檔案，所以不在 event loop
         await self._line.start(self._session)
         self._started_at = self._new_words_at = clock()
         await self.tell(type="started")
@@ -305,6 +318,20 @@ def read_keywords(keywords) -> list[str]:
     if any(len(word) > LONGEST_KEYWORD for word in keywords):
         raise AiError("wrong_keywords", f"關鍵字太長了，每一個最多 {LONGEST_KEYWORD} 字。")
     return keywords
+
+
+def is_for_taiwan(languages: list[str]) -> bool:
+    """字要不要轉成台灣繁體：有台灣中文，而且沒有日文或其他中文。"""
+    return "zh-tw" in languages and not any(
+        language in OTHER_CHINESE_CHARACTERS or language.startswith("zh") and language != "zh-tw" for language in languages)
+
+
+def in_taiwan(text: str, draft: str, keywords: list[str]) -> tuple[str, str]:
+    """兩個一起轉，因為一個詞可以跨過中間，分開轉會錯。"""
+    settled, whole = taiwan.traditional(text, keywords), taiwan.traditional(text + draft, keywords)
+    if whole.startswith(settled):
+        return settled, whole[len(settled):]
+    return settled, taiwan.traditional(draft, keywords)   # 後面的字改變了前面的。草稿定下來時，會再一起轉
 
 
 def check_list(values, code: str, word: str, example: str, most: int) -> None:
