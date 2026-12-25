@@ -22,7 +22,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import agent_files, agent_list, agent_names, agent_state, my_tools
+from . import agent_files, agent_list, agent_names, agent_state, my_tools, peas_choices, peas_model
 from .agent_files import AgentFile
 from .agent_work import Desk, Plan, Stop, check_file_name, no_such_file, not_written, settings_from
 from .mitac import MitacError
@@ -99,13 +99,15 @@ class PeasAgents:
     pages: which page asks which agent now. partner: the file of the 聊天對象, or None.
     delete_chats(file): all chats of the agent on this computer, or none and an error.
     no_reply(file): nobody answers for this agent while it is open, or a Stop.
+    open_models: the models of this class session (peas_model.open_with_link), or a MitacError.
     closed: why PEAS does not work here, or None. is_busy: does a work of Agent Builder still run?"""
 
     def __init__(self, root: Path, pages: Callable[[], Found], partner: Callable[[], str | None],
                  delete_chats: Callable[[str], None], no_reply: Callable[[str], ContextManager],
-                 closed: Callable[[], str | None] = lambda: None, is_busy: Callable[[], bool] = lambda: False,
+                 open_models: Callable[[], list[str]], closed: Callable[[], str | None] = lambda: None, is_busy: Callable[[], bool] = lambda: False,
                  clock: Callable[[], float] = time.monotonic):
         self._root, self._pages, self._partner, self._delete_chats = root, pages, partner, delete_chats
+        self._open_models = open_models
         self._no_reply, self._closed, self._is_busy, self._clock = no_reply, closed, is_busy, clock
         self._lock = threading.Lock()   # held for the whole work
         self._last: dict | None = None
@@ -202,6 +204,7 @@ class PeasAgents:
         row = self._row(file)
         listed = shown(row)
         is_broken = listed["state"] == "broken"
+        model = None if is_broken else peas_model.for_window(self._root, file, self._open_models)
         return self._new_plan("agent", "look", file, row.name, {"agent": {
             "name": row.name, "purpose": row.purpose, "agent_id": None, "file": file,
             "agent_state": agent_state.of(listed["state"]), "unhealthy": None, "fix": None,
@@ -211,7 +214,21 @@ class PeasAgents:
             "use_text": None if is_broken else f"請讓我的網頁用「{row.name}」。先問我要放在哪一頁。",
             "mine": [{"text": one["text"], "ask": {"do": one["do"], "file": file}} for one in listed["buttons"]],
             # The right side of the window. type "llm" opens it, for the settings that agent.js knows (SETTINGS).
-            "type": None, "members": None, "tools": None, "model": None, "unknown_save": None}}, {})
+            "type": None if is_broken else "llm", "members": None, "tools": None, "model": model, "unknown_save": None}},
+            {} if is_broken else {"save": PeasAgents.save_choices}, model=model)
+
+    def save_choices(self, plan: Plan, given: dict) -> dict:
+        """儲存 in the window of the agent. The changes go into agents/<file>.peas.json and count from the next message."""
+        changes = given.get("changes")
+        if not isinstance(changes, dict) or changes.keys() != {"model"}:
+            raise Stop("wrong_choice")
+        seen = plan.seen["model"]
+        model = peas_model.check(changes["model"], seen)
+        self._file(plan.file)   # it is still there
+        if peas_model.choice(self._root, plan.file) not in (seen["chosen"], model):   # the student sees what is there now
+            raise Stop("choices_changed", "剛剛有人改過這個 agent 的模型，所以沒有儲存。請再看一次。", plan=self.plan_agent(plan.file))
+        peas_choices.change(self._root, plan.file, {"model": model})
+        return self._result(plan.file, plan.name)
 
     # --- 建立
 
@@ -309,10 +326,10 @@ class PeasAgents:
     # --- what each plan and each result has
 
     def _new_plan(self, window: str, kind: str, file: str | None, name: str, show: dict, choices: dict,
-                  version: str | None = None) -> Plan:
+                  **seen) -> Plan:
         do = {"peas_delete": "delete", "typed": "edit"}.get(window, window)
         place = agent_files.Place("", "", self._root)   # no platform and no account
-        return Plan(window, {"file": file, "name": name, **show}, choices, do, kind, place, file, name, {"version": version})
+        return Plan(window, {"file": file, "name": name, **show}, choices, do, kind, place, file, name, seen)
 
     @staticmethod
     def _result(file: str, name: str) -> dict:

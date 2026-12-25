@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 from pathlib import Path
+from typing import Callable
 
 from . import ai, peas_choices, router_link
 from .agent_work import Stop
@@ -25,6 +26,7 @@ NO_LIST = {   # the code of an AiError: why there is no list
     "network": "連不到 router，所以不知道可以用哪些模型。請檢查網路，再試一次。",
     "time_limit": "等太久了，router 還沒有說可以用哪些模型。請過一下再試。",
 }
+STAYS = "你之前選的模型沒有改變。"
 OTHER = "現在讀不到可以用哪些模型。請過一下再試，還是不行就問老師。"
 
 
@@ -49,6 +51,42 @@ def choice(root: Path, file: str) -> str | None:
     if name is not None and (not isinstance(name, str) or not name):
         raise peas_choices.broken(file)
     return None if name == AUTO else name
+
+
+def for_window(root: Path, file: str, open_models_now: Callable[[], list[str]]) -> dict:
+    """{chosen, open, note} for the window of the agent. open: [{id, name}], what the student can choose. The id of 自動 is
+    None, as in the file. chosen can be a model that is not in open. note: why the student cannot choose, or None."""
+    try:
+        chosen = choice(root, file)
+    except Stop as stop:
+        return {"chosen": None, "open": [], "note": str(stop)}
+    try:
+        names = open_models_now()
+    except MitacError as error:
+        return {"chosen": chosen, "open": [], "note": f"{error}{STAYS if chosen else ''}"}
+    return {"chosen": chosen, "open": with_names(names), "note": None if names else NO_MODEL}
+
+
+def with_names(ids: list[str]) -> list[dict]:
+    """The student sees a model without its provider, as on the page of the router: "openai@gpt-5" is "gpt-5"."""
+    names = ["自動" if id == AUTO else id.partition("@")[2] or id for id in ids]
+    return [{"id": None if id == AUTO else id, "name": f"{name}（{names[:n].count(name) + 1}）" if names.count(name) > 1 else name}
+            for n, (id, name) in enumerate(zip(ids, names))]
+
+
+def check(given, seen: dict) -> str | None:
+    """The new choice. given: {"id"} from the window. seen: what for_window() gave it."""
+    if not isinstance(given, dict) or given.keys() != {"id"} or all(one["id"] != given["id"] for one in seen["open"]):
+        raise Stop("wrong_choice")
+    return given["id"]
+
+
+def open_with_link(root: Path) -> list[str]:
+    """open_now() with the linked key."""
+    linked = router_link.linked_key(root)
+    if linked.key is None:
+        raise AuthError(linked.problem)
+    return open_now(root, linked.key)
 
 
 def open_now(root: Path, key: str, send=ai.send) -> list[str]:

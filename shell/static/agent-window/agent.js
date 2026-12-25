@@ -10,7 +10,7 @@
 // each of these changes of its own. A setting that nobody understands has only its element. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
-const SETTINGS = {model: a => a.model && makeModel(a.model), tools: a => a.tools && makeTicks(a.tools)};   // null: this agent does not have the setting
+const SETTINGS = {model: a => a.model && (a.model.open ? makePeasModel : makeModel)(a.model), tools: a => a.tools && makeTicks(a.tools)};   // null: this agent does not have the setting
 
 // All settings of one agent, or null when it has none that the student can change. typed: {tools: …}, from before F5.
 function makeSettings(a, typed = {}){
@@ -140,6 +140,7 @@ WINDOWS.agent = {
     const mine = form ? form.changes() : {}, before = form ? form.start() : {};
     const {possible, gone} = sortChanges(next, mine);
     const cannot = Object.keys(gone).length ? `現在不能這樣改了，所以沒有儲存：${form.tell(gone)}。` : "";
+    const there = inPeas(plan) ? "專案裡" : "平台上";   // where the saved settings are
     const use = said => {
       PLAN = plan;
       form = next;
@@ -167,19 +168,19 @@ WINDOWS.agent = {
     if (!mustChoose && cannot) return stay();
     if (!mustChoose && isThere){
       if (note) THEN = null;
-      use({text: "平台上已經是這樣了。"});
+      use({text: `${there}已經是這樣了。`});
       return this.goOn();
     }
     if (!mustChoose) return note ? stay() : sendIt();
     const sides = next.sides(possible, before);
     const back = button("回去繼續改", () => { THEN = null; this.open(); });
     const side = (title, parts) => el("div", {class: "side", tabindex: "0", role: "group", "aria-label": title}, el("b", {}, title), ...parts);
-    show(note ? "平台上的設定變了" : "剛剛有人改過", [
+    show(note ? `${there}的設定變了` : "剛剛有人改過", [
       el("p", {}, `你打開以後，${note ? `「${PLAN.agent.name}」的設定變了` : `有人改了「${PLAN.agent.name}」`}。要用哪一種？現在還沒有儲存。`),
       ...(note ? [el("p", {}, note)] : []),
       ...(cannot ? [el("p", {}, cannot)] : []),
-      el("div", {class: "two"}, side("你改的", sides.flatMap(one => one[0])), side("平台上的", sides.flatMap(one => one[1])))],
-      [back, button("用平台上的", () => { use({text: "已經用平台上的設定。"}); this.goOn(); }),
+      el("div", {class: "two"}, side("你改的", sides.flatMap(one => one[0])), side(`${there}的`, sides.flatMap(one => one[1])))],
+      [back, button(`用${there}的`, () => { use({text: `已經用${there}的設定。`}); this.goOn(); }),
        button("用我改的", cannot ? stay : sendIt, "main")], {focus: back, wide: true});
   },
 

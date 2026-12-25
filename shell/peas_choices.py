@@ -32,7 +32,9 @@ def read(root: Path, file: str) -> dict:
         data = json.loads(with_file(extra_path(root, file).read_bytes).decode("utf-8-sig"))
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, RecursionError):   # bad JSON and bad UTF-8 are both a ValueError
+    except OSError:
+        raise Stop("not_written", f"讀不了 agents/{file}{EXTRA}。請關掉正在使用它的程式，再試一次。") from None
+    except (ValueError, RecursionError):   # bad JSON and bad UTF-8 are both a ValueError
         raise broken(file) from None
     if not isinstance(data, dict):
         raise broken(file)
