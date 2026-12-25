@@ -101,12 +101,12 @@ def test_words_of_the_user_that_openai_cannot_read_are_left_out(router, call):  
     shows(one, ("user", "聽不清", True))   # a turn without words is not there
 
 
-def interrupted(router, one):  # noqa: F811
+def interrupted(router, one, said="一二三四五六七八九十"):  # noqa: F811
     """The AI said 10 characters, with 2 seconds of sound, and the user interrupts it. It returns the id of the answer."""
     there = router.realtime.connection()
     late = there.begins_answer()
     there.places("item_1", None)
-    there.words("item_1", "一二三四五六七八九十")
+    there.words("item_1", said)
     there.speaks("item_1", sound(2))
     one.hears("item_1", sound(2))
     there.hears_user("user_1")
