@@ -187,6 +187,30 @@ def test_after_the_time_limit_it_is_a_failure_and_the_late_result_does_not_reach
     assert one.ends()[1]["code"] == "stopped"
 
 
+STILL_RUNS = "上一次同樣的內容可能還在做，所以沒有再做一次。不要再呼叫。請告訴使用者，現在還不知道有沒有做成。"
+
+
+def test_after_the_time_limit_the_same_call_waits_until_the_function_ended(talk, monkeypatch):
+    """The page cannot stop a function. So the same call could save an order twice."""
+    monkeypatch.setattr(ai_call_tools, "PAGE_SECONDS", 0.2)
+    one, there = talk(SHOW_MENU)
+    first = begins(one, there)
+    assert one.gets()["state"] == "failed"
+    there.wait_for(lambda: asked(there))
+    answers_with(there, ("call_2", "show_menu", {**HOT, "most": None}))   # the same values
+    told(one, "started")
+    end = one.gets()   # and no run_tool
+    assert end["state"] == "failed" and "還在執行" in end["message"]
+    there.wait_for(lambda: asked(there) == 2)
+    assert results(there) == [("call_1", FAILED), ("call_2", STILL_RUNS)]
+    begins(one, there, {"kind": "冰的"}, call_id="call_3")   # other values run
+    assert one.gets()["state"] == "failed"
+    gives(one, first, ok=True)   # the first one ended, so the same call can run again
+    there.wait_for(lambda: asked(there) == 3)
+    gives(one, begins(one, there, call_id="call_4"), ok=True)
+    told(one, "done")
+
+
 def test_the_page_has_30_seconds():
     assert ai_call_tools.PAGE_SECONDS == 30
 

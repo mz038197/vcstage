@@ -219,6 +219,25 @@ def test_a_call_in_an_answer_that_the_user_interrupts_does_not_run(talk, project
     assert project.rows() == [] and results(there) == []
 
 
+def test_when_the_user_speaks_just_before_a_complete_answer_the_ai_knows_that_its_call_did_not_run(talk, project):
+    """The answer was already complete at OpenAI, so OpenAI keeps the call. Without a result, the AI could say that it is done."""
+    one, there = talk("order_snack")
+    there.begins_answer()
+    there.calls_tool("order_snack", MING)
+    there.says("input_audio_buffer.speech_started", audio_start_ms=0, item_id="user_1")
+    there.ends_answer("completed")
+    assert one.gets() == {"type": "interrupted"}
+    there.wait_for(lambda: results(there))
+    assert results(there) == [("call_1", "使用者插話了，所以沒有執行。請照使用者剛才說的，決定要不要再呼叫。")]
+    quiet(there)
+    assert project.rows() == [] and asked(there) == 0   # OpenAI answers the user by itself
+    there.begins_answer()
+    there.ends_answer()
+    answers_with(there, ("call_2", "order_snack", MING))   # the user still wants it
+    there.wait_for(lambda: len(results(there)) == 2)
+    assert project.rows() == [("小明", "雞蛋糕")]
+
+
 # --- a tool that does not work
 
 
