@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import threading
-
 from starlette.requests import ClientDisconnect
 
 from . import ai
@@ -16,7 +14,6 @@ FORMATS = {"audio/webm": "webm", "audio/mp4": "mp4", "audio/ogg": "ogg", "audio/
 OTHER_NAMES = {"audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav"}
 
 LIMIT_MB = 10
-IN_PROGRESS = threading.Lock()
 
 
 async def listen(request, access: Access, mock: bool) -> str:
@@ -29,8 +26,10 @@ async def listen(request, access: Access, mock: bool) -> str:
     if not recording:
         raise AiError("empty_recording", "錄音是空的，請再錄一次。")
     if mock:
+        if ai.MICROPHONE.locked():
+            raise AiError("busy")
         return "這是模擬模式的文字。"
-    return await ai.ask_router(request, IN_PROGRESS, access, "/audio/transcriptions", read_text,
+    return await ai.ask_router(request, ai.MICROPHONE, access, "/audio/transcriptions", read_text,
                                data={},
                                files={"file": (f"recording.{FORMATS[kind]}", recording, kind)})
 

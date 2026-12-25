@@ -40,6 +40,8 @@ def from_this_computer(scope) -> bool:
 
 
 def is_open(scope) -> bool:
+    if scope["type"] != "http":   # a WebSocket: a browser sends it from each web site, and the open list has none
+        return False
     path = scope["path"]
     return (scope.get("method"), path) in OPEN_ENTRIES or any(
         path == folder or path.startswith(folder + "/") for folder in OPEN_FOLDERS)
@@ -58,7 +60,7 @@ class ThisComputerOnly:
 
 def refusal(scope) -> JSONResponse:
     url = f"http://127.0.0.1:{scope['server'][1]}/"   # the port that VCStage listens on, not the port in Host
-    use = "用朗讀、語音輸入和決策" if scope["path"].startswith("/api/ai/") else "聊天、問 agent 和改設定"
+    use = "用朗讀、語音輸入、即時字幕和決策" if scope["path"].startswith("/api/ai/") else "聊天、問 agent 和改設定"
     return JSONResponse({
         "error": f"只有開這個專案的電腦可以{use}。如果這就是那台電腦，請改開 {url}。",
         "code": "not_this_computer",

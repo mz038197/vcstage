@@ -10,6 +10,9 @@ dependencies = [
     "requests>=2.31",
     "python-dotenv>=1.0",
     "mcp==2.3.0",
+    "websockets>=15",
+    # 只在有安裝檔的電腦上裝。其他的（例如 Windows ARM）沒有它也能用，見 shell/taiwan.py
+    "opencc>=1.4.2; python_version < '3.15' and (sys_platform == 'darwin' or platform_machine == 'AMD64' or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')))",
 ]
 
 [project.scripts]
