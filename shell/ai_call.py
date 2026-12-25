@@ -15,7 +15,7 @@
   {"type": "speaking", "item"}：後面的聲音是 AI 的這一句
   {"type": "interrupted"}：使用者開始說話，馬上丟掉還沒播的聲音
   {"type": "words", "turns"}：雙方到現在的全部文字，照對話的順序。每一句是 {"who": "user" 或 "ai", "text", "done"}。
-    done 是 true 時，這一句不會再有新的字。words 是 false 時不送
+    done 是 true 時，這一句不會再有新的字。words 是 false 時不送。字會轉成台灣繁體（taiwan.py），工具的值和結果不轉
   {"type": "tool", "name", "title", "state"}：AI 用工具。state 是 started、done 或 failed。failed 時還有 message，是完整的原因
   {"type": "run_tool", "id", "name", "values"}：請網頁執行它自己的功能，再用同一個 id 送 tool_result
   {"type": "ended", "code", "message"}：最後一定是這個
@@ -29,18 +29,19 @@ import asyncio
 import base64
 import time
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 from starlette.websockets import WebSocket
 from websockets.exceptions import ConnectionClosed
 
-from . import ai
+from . import ai, taiwan
 from .ai import AiError
 from .ai_access import Access, FirstOf
 from .ai_call_tools import CallTool, PageRuns, ToolCalls, read_tools
 from .ai_live import RATE, TRANSCRIPT, Entry, InOrder, Live, RouterLine, answers_to, first, sound_event
 
-# AI 說什麼語言。例外（例如練習英文）也只寫在這裡
+# AI 說什麼語言。例外（例如練習英文）也只寫在這裡。畫面上的字一律轉成台灣繁體，所以開放別的語言時，也要改 _tell_words
 LANGUAGE_RULE = "- 用台灣中文說話。"
 
 # 每一通電話都有的規則，放在學生寫的 instructions 前面。這是給 AI 的指示，不是鎖（docs/adr/0016）
@@ -100,6 +101,7 @@ class Call(Live):
         self._turns = Turns()
         self._shows_words = True
         self._told: list[dict] = []      # 網頁有的文字
+        self._in_taiwan = lru_cache(maxsize=None)(taiwan.traditional)   # 每次都送全部的話，所以沒有變的不再轉一次
         self._new_words = asyncio.Event()
         self._to_router: asyncio.Queue[dict] = asyncio.Queue()
         self._page_runs = PageRuns(self.tell)
@@ -117,8 +119,10 @@ class Call(Live):
         await self._tell_words()
 
     async def _tell_words(self) -> None:
-        turns = self._turns.shown()
-        if self._shows_words and turns != self._told:
+        if not self._shows_words:
+            return
+        turns = [{**turn, "text": self._in_taiwan(turn["text"])} for turn in self._turns.shown()]
+        if turns != self._told:
             await self.tell(type="words", turns=turns)
             self._told = turns
 
@@ -174,6 +178,8 @@ class Call(Live):
     async def _work(self) -> tuple[str, str]:
         await self._begun.wait()
         await self._microphone.take()
+        if self._shows_words:
+            await asyncio.to_thread(taiwan.load)   # 第一次要讀檔案，所以不在 event loop
         await self._line.start(self._session)
         await self.tell(type="started")
         return await first(self._read_router(), self._write_router(), self._keep_telling_words(),
@@ -225,7 +231,7 @@ class Call(Live):
 
 
 class Turns:
-    """雙方說的話，照對話的順序。使用者的文字可以比 AI 的回答晚到。"""
+    """雙方說的話，照對話的順序。使用者的文字可以比 AI 的回答晚到。這裡是 AI 服務給的字，還沒有轉成台灣繁體。"""
 
     def __init__(self):
         self._order = InOrder()
