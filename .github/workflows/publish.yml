@@ -1,19 +1,17 @@
 name: Publish
 
-# Publishes the files of the students to vcstage-template, after the workflow Tests passed on the same commit of master.
-# - Automatic: starts when a Tests run for a push to master is complete. It publishes only when that run passed.
-# - Manual: run this workflow on the Actions page, on master. It needs a passed Tests run for that commit too.
+# Publishes the files of the students to vcstage-template directly after a merge. No tests run on master. Instead, the first
+# job makes sure that the pull request of this commit passed the workflow Tests with exactly these files. Without that,
+# nothing is published.
+# - Automatic: starts on each push to master.
+# - Manual: run this workflow on the Actions page, on master. It does the same checks.
 # AGENTS.md, "Publish to the students", says what to do when it fails.
 #
 # The checks run code of this repo and its packages, so they are in jobs that cannot get the key.
 # The job with the key runs only git, on the copy that the first job checked.
 
 on:
-  workflow_run:
-    workflows:
-      - Tests
-    types:
-      - completed
+  push:
     branches:
       - master
   workflow_dispatch:
@@ -22,7 +20,7 @@ permissions: {}
 
 concurrency:
   # One run at a time, and a run in progress goes on. All other runs wait. Without "queue: max", a new run cancels
-  # the one that waits. Tests runs can end in the other order, so that could cancel the run of the newest commit.
+  # the one that waits. Somebody can run an old run again, so that could cancel the run of the newest commit.
   # A run for an older commit publishes nothing.
   group: publish
   cancel-in-progress: false
@@ -33,38 +31,32 @@ defaults:
     shell: bash
 
 env:
-  PUBLISH_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  PUBLISH_SHA: ${{ github.sha }}
   UV_PYTHON: "3.14"
 
 jobs:
   check:
     name: check the copy
-    # A pull request from a fork can use a branch with the name master, so only a push in this repo counts.
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
-      (github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'master' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read # to read the result of Tests
+      actions: read # the result of Tests
+      pull-requests: read # the pull request of the commit
     outputs:
       changed: ${{ steps.copy.outputs.changed }}
     steps:
-      # The gate for a manual run, and one more check for the automatic path.
-      - name: Make sure that Tests passed on this commit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.PUBLISH_SHA }}
+          fetch-depth: 0 # the publish command copies from this clone, and git cannot do that from a shallow one
+          persist-credentials: false
+
+      - name: Make sure that the pull request passed Tests with these files
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$PUBLISH_SHA&branch=master&event=push&status=success" --jq .total_count)
-          if [ "$passed" -eq 0 ]; then
-            echo "::error::master 的 $PUBLISH_SHA 沒有通過的 Tests，所以沒有發布。如果 Tests 還在跑，等它通過後再執行一次。"
-            exit 1
-          fi
+        run: python3 publish/check_tested.py "$PUBLISH_SHA"
 
       - name: Make sure that this is the newest commit of master
         id: newest
@@ -75,13 +67,6 @@ jobs:
           else
             echo "::notice::master 現在是 $newest，所以不發布比較舊的 $PUBLISH_SHA。"
           fi
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.newest.outputs.yes == 'true'
-        with:
-          ref: ${{ env.PUBLISH_SHA }}
-          fetch-depth: 0 # the publish command copies from this clone, and git cannot do that from a shallow one
-          persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: steps.newest.outputs.yes == 'true'
