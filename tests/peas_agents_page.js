@@ -57,6 +57,7 @@ async function open(hash){
 
 const text = () => page.win.textContent;
 const field = id => page.document.getElementById(id);
+const hint = () => field("hint").textContent;
 const button = name => page.win.querySelectorAll().find(one => one.tag === "button" && one.textContent === name);
 const press = async name => { assert.equal(button(name).disabled, false, name); button(name).onclick(); await settle(); await settle(); };
 const type = (id, words) => { field(id).value = words; field(id).oninput(); field(id).events.input?.(); };
@@ -80,7 +81,7 @@ const options = () => field("model").children.map(one => [one.textContent, one.d
 const pick = value => { field("model").value = value; field("model").onchange(); };
 const noProvider = () => { assert.doesNotMatch(text(), /provider|openai|openrouter/); assert.equal(field("provider"), undefined); };
 const tools = (on, ...more) => base("agent", { do: "agent", kind: "look", agent: { ...AGENT, tools: { peas: true, note: null,
-  groups: [{ name: "我的工具", note: null, ticks: [{ id: "my_tools", name: "可以用我的工具", about: "全部一起打開或關掉。", on }, ...more] }] } } });
+  groups: [{ name: "我的工具", note: null, ticks: [{ id: "my_tools", name: "可以用我的工具", about: "", on }, ...more] }] } } });
 const tick = () => page.win.all.find(one => one.tag === "input");
 const computer = (agreed, files, commands) => { const made = tools(true); made.agent.tools.groups.push({ name: "這台電腦", note: null, warning: { text: "指令可能會刪掉專案外的檔案。", agreed },
   ticks: [{ id: "files", name: "讀寫檔案", about: "", on: files }, { id: "commands", name: "執行指令", about: "", on: commands }] }); return made; };
@@ -96,7 +97,7 @@ const tests = {
     noAgentBuilder();
     assert.ok(!page.win.all.some(one => one.attributes.type === "radio" || one.tag === "select"));
     type("name", "船長"); type("purpose", "開船"); type("personality", "你是一位船長。");
-    assert.match(text(), /按建立就會存進專案，馬上可以和它聊。/);
+    assert.deepEqual([hint(), button("建立").disabled], ["", false]);
     results.push({ ...DONE, kind: "make" });
     await press("建立");
     assert.deepEqual([sent[0].choice, sent[0].fields], ["make", TEXTS]);
@@ -113,7 +114,7 @@ const tests = {
     assert.equal(field("name").value, "船長");
     type("name", "老船長");
     assert.match(text(), /有 1 頁還寫著舊名字：航海。儲存後，那些網頁也要改成新名字。/);
-    assert.match(text(), /儲存後，下一則訊息就用新的內容。/);
+    assert.deepEqual([hint(), button("儲存").disabled], ["", false]);
     noAgentBuilder();
     results.push({ ...DONE, name: "老船長", kind: "update" });
     await press("儲存");
@@ -176,7 +177,7 @@ const tests = {
     await press("建立");
     assert.equal(sent.length, 1);   // not sent again
     assert.equal(field("name").value, "船長");
-    assert.match(text(), /按建立就會在 Agent Builder 做一個新的。/);
+    assert.deepEqual([hint(), button("建立").disabled], ["", false]);
     assert.ok(page.win.all.some(one => one.attributes.type === "radio"));
   },
 
@@ -194,7 +195,7 @@ const tests = {
   async my_tools_is_one_switch(){
     plan = tools(true);
     await open("#do=agent&file=captain");
-    assert.match(text(), /我的工具可以用我的工具.*一起打開或關掉/);
+    assert.match(text(), /我的工具可以用我的工具/);
     assert.equal(page.win.all.filter(one => one.tag === "input").length, 1);
     noAgentBuilder();
     assert.equal(button("儲存").disabled, true);
@@ -383,7 +384,9 @@ const tests = {
     plan = withModel({ chosen: null, open: [AUTO] });
     await open("#do=agent&file=captain");
     assert.deepEqual(options(), [["自動", false]]);
-    assert.match(text(), /沒有修改/);
+    assert.equal(hint(), "");
+    assert.equal(text().split("模型").length, 2);   // the title is the only one that the student sees
+    assert.equal(field("model").attributes["aria-label"], "模型");
     assert.equal(button("儲存").disabled, true);
     noAgentBuilder(); noProvider();
   },

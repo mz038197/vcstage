@@ -114,14 +114,14 @@ def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str |
     port, why = my_tools_port()
     return {"peas": True, "note": None, "groups": [
         {"name": "我的工具", "note": no_server(MY_TOOLS, why) if why and not port else None,
-         "ticks": [{"id": "my_tools", "name": "可以用我的工具", "about": "你在 tools/ 做的工具，全部一起打開或關掉。",
+         "ticks": [{"id": "my_tools", "name": "可以用我的工具", "about": "",
                     "warning": None, "on": choices["my_tools"]}]},
         {"name": "這台電腦", "note": None, "warning": {"text": WARNING, "agreed": peas_agreement.has(root, file)},
-         "ticks": [{"id": "files", "name": "讀寫檔案", "about": "只有這個專案裡的檔案。放密鑰的檔案不行，例如 .env。",
+         "ticks": [{"id": "files", "name": "讀寫檔案", "about": "只限這個專案",
                     "warning": None, "on": choices["files"]},
-                   {"id": "commands", "name": "執行指令", "about": "在這台電腦執行指令，不限於這個專案。",
+                   {"id": "commands", "name": "執行指令", "about": "不限於這個專案",
                     "warning": None, "on": choices["commands"]}]},
-        {"name": VANS_MCP, "note": (link_problem or "") + peas_vans_mcp.NOTE, "ticks": peas_vans_mcp.ticks(choices["vans_mcp"])}]}
+        {"name": VANS_MCP, "note": link_problem, "ticks": peas_vans_mcp.ticks(choices["vans_mcp"])}]}
 
 
 def choices_of(root: Path, file: str, ticks) -> tuple[dict, bool]:

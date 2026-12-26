@@ -298,7 +298,7 @@ function renderChatLog(){
   if (!CHAT.length && isConfigured() && !isLinked())
     return `<div class="empty">${STATUS.link === "expired" ? "課堂金鑰不能用了，可能已經下課。上課時請重新連結" : "還沒連結 vans-mcp，所以 agent 還不能回答。請先連結"}：打開「連線設定」，在第 3 步按「連結」。${errorHint("auth")}</div>`;
   if (!CHAT.length)
-    return `<div class="empty">在這裡和${STATUS && STATUS.agent ? `「${esc(STATUS.agent)}」聊` : "你在 Agent Builder 做的 agent 對話"}。它改了 <code>stage/</code> 裡的檔案，中間的舞台會自動更新。</div>`;
+    return `<div class="empty">和${STATUS && STATUS.agent ? `「${esc(STATUS.agent)}」` : " agent "}聊聊看</div>`;
   const card = (m, i) => {
     if (m.error) return `<div class="card error">${m.text ? `<div class="r">${esc(m.text)}</div><hr style="border:none;border-top:1px solid var(--line2);margin:8px 0">` : ""}
       <div class="r">${esc(m.error)}</div>${errorHint(m.code)}${detailsBox(m.details, m.open, `CHAT[${i}].open = this.open`)}</div>`;
