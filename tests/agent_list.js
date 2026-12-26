@@ -182,10 +182,11 @@ const tests = {
     assert.ok(list().indexOf("＋ 建立 agent") < list().indexOf('id="agents-body"'));   // also when the list is folded
   },
 
-  async an_empty_list_says_what_to_do(){
+  async an_empty_list_has_only_the_title_and_the_button(){
     await show([]);
     assert.equal(title(), "Agent 設定 還沒有");
-    assert.match(plain(list()), /還沒有 agent。按「＋ 建立 agent」/);
+    assert.match(plain(list()), /＋ 建立 agent/);
+    assert.equal(plain(list().split(`id="agent-rows">`)[1]), "");
   },
 
   // ---------- no answer

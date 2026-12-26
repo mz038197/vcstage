@@ -124,6 +124,7 @@ body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays
 .model .fld small{font-size:12px}
 .model .fld small:empty{display:none}
 .modelplace{min-width:0}
+.modelplace .fld::before{content:"\a0"}   /* as high as the word provider, so the two fields are in one line */
 
 .win .right > .failed:first-child,.win .right > .note:first-child{margin-top:0}
 .win .right > :is(.failed,.note) + .part{margin-top:14px}
@@ -141,5 +142,6 @@ body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays
 }
 @media (max-width:520px){
   .win .two,.review > div,.model{grid-template-columns:1fr}
+  .modelplace .fld::before{content:none}
   .review > div{gap:1px}
 }

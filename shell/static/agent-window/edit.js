@@ -22,7 +22,7 @@ WINDOWS.edit = {
       const wanted = form.fields().name.trim(), same = wanted === PLAN.name ? [] : sameInSpace(PLAN, wanted);
       form.aboutName([renameText(PLAN, wanted), same.length ? sameText(same) : ""].filter(Boolean));
       go.disabled = !form.hasName() || !(PLAN.unsent || form.changed());
-      return !form.hasName() ? "先寫名字，才能儲存。" : inPeas(PLAN) ? "儲存後，下一則訊息就用新的內容。" : "按儲存就會更新到 Agent Builder。";
+      return !form.hasName() ? "先寫名字，才能儲存。" : "";
     };
     form.onType = () => { document.getElementById("hint").textContent = hint(); };
     const unsent = PLAN.unsent ? [el("p", {class: "note"}, "檔案裡有還沒更新的修改。按儲存會一起更新。")] : [];

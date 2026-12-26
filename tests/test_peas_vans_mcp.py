@@ -124,6 +124,15 @@ def test_mail_discord_the_calendar_and_the_tasks_have_a_warning(peas, vans, wind
     assert all(warnings[id] is None for id in ("web_search", "web_fetch", "generate_image", "notion_read_page"))
 
 
+def test_only_a_tool_with_a_limit_that_its_name_does_not_say_has_a_text(peas, vans, window):  # noqa: F811
+    teacher, course = "要老師開放", "課程範例，不是你的 Notion"
+    assert {one["id"]: one["about"] for one in group(window)["ticks"] if one["about"]} == {
+        "web_search": teacher, "web_fetch": teacher, "generate_image": teacher, "notion_search_pages": course, "notion_read_page": course}
+    others = [one for one in window.plan("agent", "captain")["agent"]["tools"]["groups"] if one["name"] != SERVER]
+    assert {one["id"]: one["about"] for each in others for one in each["ticks"]} == {
+        "my_tools": "", "files": "只限這個專案", "commands": "不限於這個專案"}
+
+
 def test_a_ticked_tool_runs_without_a_question(peas, vans, window):  # noqa: F811
     assert tick(window, gmail_send_email=True)["ok"]
     mail = {"to": "a@example.com", "subject": "嗨", "body": "", "confirm": True}
@@ -152,7 +161,7 @@ def test_the_key_goes_only_through_stdin_and_only_to_vans_mcp(peas, vans, window
 @pytest.mark.parametrize("link", ["none", "expired"])
 def test_without_a_link_the_student_goes_to_step_3_and_the_key_in_env_stays_out(peas, vans, window, link):  # noqa: F811
     assert tick(window, web_search=True)["ok"]
-    assert "第 3 步" not in group(window)["note"]
+    assert group(window)["note"] is None
     router_link.path(peas.root).unlink()
     if link == "expired":
         peas.link(seconds=-1)
@@ -213,7 +222,7 @@ def test_the_practice_agent_of_the_mock_mode_shows_the_ticks_without_a_link(clas
     classroom.choose("peas")
     shown = server.make_peas_agents().plan("agent", "captain")["agent"]["tools"]["groups"]
     [note] = [one["note"] for one in shown if one["name"] == SERVER]
-    assert "第 3 步" not in note
+    assert note is None
 
 
 # --- the images

@@ -47,7 +47,7 @@ function loginStep(){
     <div class="fld">Base URL（平台網址）<input id="f-base" value="${esc(form.base)}"
       placeholder="${s.mock ? "模擬模式可以隨便填" : "例：http://172.16.36.62"}"></div>
     <div class="fld">Email<input id="f-email" value="${esc(form.email)}" autocomplete="username"></div>
-    <div class="fld">密碼（只放在這台電腦的記憶體，不會存檔）
+    <div class="fld">密碼（不會存檔）
       <input id="f-pass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"></div>
     <button class="save" id="b-login" onclick="doLogin()">登入</button>
     ${SET.loginMsg ? `<div class="msgline err">${esc(SET.loginMsg)}</div>` : ""}`);
@@ -63,7 +63,7 @@ function selectStep(){
       <button class="save ghost" onclick="startRebuild()" ${s.logged_in ? "" : "disabled"}>重新建立名單</button></div>`);
   const locked = !s.logged_in;
   let body;
-  if (locked) body = `<p>先完成第 1 步。</p>`;
+  if (locked) body = "";
   else if (SET.spaces === null) body = `<p class="meta">讀取中&hellip;</p>`;
   else if (!SET.spaces.length) body = `<p class="msgline err">這個帳號看不到任何 Space，請問老師群組授權。</p>`;
   else body = spaceChoice();
@@ -142,7 +142,7 @@ function authStep(){
   const s = STATUS, locked = !(s.logged_in && s.space_id);   // it needs no agent
   const a = SET.auth;
   let body, ok = false;
-  if (locked) body = `<p>先完成第 1、2 步。</p>`;
+  if (locked) body = "";
   else if (!a) body = `<p class="meta">檢查授權中&hellip;</p>`;
   else if (a.error) body = `<p class="msgline err">${esc(a.error)}</p>
     <p class="msgline meta">關掉連線設定再打開，就會再檢查一次。</p>`;
@@ -160,15 +160,14 @@ function authStep(){
 }
 
 function testStep(){
-  const s = STATUS, locked = !isConfigured() || !isLinked();
+  const locked = !isConfigured() || !isLinked();
   const running = SET.testState === "running";
   const out = SET.testState === "idle" ? "" :
     `<div class="testout">${esc(SET.testText)}${running ? '<span class="caret"></span>' : ""}</div>
      ${SET.testErr ? `<div class="msgline err">${esc(SET.testErr)}</div>` : ""}
      ${detailsBox(SET.testDetails, SET.testOpen, "SET.testOpen = this.open")}`;
   return stepCard(4, "測試",
-    `${isConfigured() && !isLinked() ? `<p>先完成第 3 步。</p>` : ""}<p>送出「請用一句話介紹你自己」，看看${s.agent ? `「${esc(s.agent)}」` : " agent "}有沒有回答。</p>
-     <button class="save" onclick="doTest()" ${running || locked ? "disabled" : ""}>${running ? "等待回覆中…" : "送出測試訊息"}</button>${out}`,
+    `<button class="save" onclick="doTest()" ${running || locked ? "disabled" : ""}>${running ? "等待回覆中…" : "送出測試訊息"}</button>${out}`,
     {locked, ok: SET.testState === "ok"});
 }
 
@@ -348,7 +347,7 @@ async function doTest(){
   SET.testState = "running"; SET.testText = ""; SET.testErr = ""; SET.testDetails = null; SET.testOpen = false;
   renderSettings();
   let failed = false;
-  const app = chatAppId();   // the agent that this step names. Another tab can change it
+  const app = chatAppId();   // the agent of the chat now. Another tab can change it
   await streamChat({message: "請用一句話介紹你自己", test: true, app_id: app}, ev => {
     if (ev.delta){ SET.testText += ev.delta; renderSettings(); }
     if (ev.error){ failed = true; SET.testErr = ev.error; SET.testDetails = ev.details; if (ev.code === "auth") resetLoginData(); }

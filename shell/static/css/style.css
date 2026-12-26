@@ -82,8 +82,7 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .fld input:focus,.fld select:focus{border-color:var(--accent)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 /* step 1: the agent 來源 (agent-source.js) */
-.sources{border:none;padding:0;margin:0 0 12px;min-width:0}
-.sources legend{padding:0;margin-bottom:6px;font-size:12.5px;color:var(--ink2)}
+.sources{position:relative;border:none;padding:0;margin:0 0 12px;min-width:0}
 .source{display:flex;gap:8px;padding:8px 10px;border:1px solid var(--line);cursor:pointer}
 .source:first-of-type{border-radius:8px 8px 0 0}
 .source:last-of-type{border-radius:0 0 8px 8px;border-top:none}
