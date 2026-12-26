@@ -4,7 +4,7 @@ left there, such as an agent window that is closed now. conftest.py uses this fo
 import sys
 from contextlib import contextmanager
 
-COUNT = "messages"   # each reply takes itself out at its end, also after the test. So an old number would be wrong
+NOT_RESTORED = "messages"   # each reply takes itself out at its end, also after the test. So an old number would be wrong
 
 
 @contextmanager
@@ -23,4 +23,4 @@ def state_goes_back():
 
 def values() -> dict:
     server = sys.modules.get("shell.server")   # a test that does not use VCStage does not wait for its import
-    return {name: value for name, value in vars(server.STATE).items() if name != COUNT} if server else {}
+    return {name: value for name, value in vars(server.STATE).items() if name != NOT_RESTORED} if server else {}

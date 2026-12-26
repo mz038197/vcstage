@@ -6,7 +6,7 @@ import json
 import pytest
 import requests
 import uvicorn
-from clients import this_computer
+from clients import is_closed, this_computer
 from dotenv import dotenv_values
 from window_project import FIELDS, Project, folder, listed, platform, project, row  # noqa: F401 (fixtures)
 
@@ -176,11 +176,11 @@ def test_the_window_opens_and_closes_with_vcstage(folder, monkeypatch):
     seen = []
 
     def during():
-        seen.append(listed()["window"]["url"])
-        assert requests.get(seen[0], timeout=5).status_code == 200
+        seen.append(server.STATE.agent_window)
+        assert requests.get(listed()["window"]["url"], timeout=5).status_code == 200
+        assert not is_closed(seen[0])
     run_main(monkeypatch, during)
-    with pytest.raises(requests.ConnectionError):
-        requests.get(seen[0], timeout=5)
+    assert is_closed(seen[0])
 
 
 # --- 模擬模式

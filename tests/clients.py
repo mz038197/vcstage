@@ -10,6 +10,11 @@ def this_computer(**headers):
     return TestClient(server.app, base_url="http://127.0.0.1:8790", client=("127.0.0.1", 50000), headers=headers)
 
 
+def is_closed(port) -> bool:
+    """Did VCStage close this port? A request to its number does not tell: the test of another process can have the number by now."""
+    return port._socket.fileno() == -1 and not port._thread.is_alive()
+
+
 def another_computer():
     """The browser of a classmate on the same network, with uv run app --host 0.0.0.0."""
     return TestClient(server.app, base_url="http://192.168.1.20:8790", client=("192.168.1.35", 50000))

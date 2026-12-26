@@ -9,6 +9,6 @@ def pytest_configure(config):
 
 @pytest.fixture(autouse=True)
 def no_state_of_an_earlier_test():
-    """It starts before the other fixtures of a test and ends after them."""
+    """It starts before the other fixtures of one test and ends after them. A fixture of a whole module starts earlier."""
     with state_goes_back():
         yield

@@ -6,7 +6,7 @@ import sys
 
 import pytest
 import requests
-from clients import another_computer, this_computer
+from clients import another_computer, is_closed, this_computer
 from fastapi.testclient import TestClient
 
 from shell import local_port, my_tools_page, server
@@ -238,15 +238,15 @@ def page_address() -> dict:
 
 
 def test_the_app_opens_the_page_and_closes_it_at_the_end(run_app):
-    urls = []
+    seen = []
 
     def while_open():
-        urls.append(page_address()["url"])
-        assert requests.get(urls[0] + "api/tools", timeout=10).json()["tools"][0]["title"] == "登記點心"
+        seen.append(server.STATE.tools_page)
+        assert requests.get(page_address()["url"] + "api/tools", timeout=10).json()["tools"][0]["title"] == "登記點心"
+        assert not is_closed(seen[0])
 
     run_app(while_open)
-    with pytest.raises(requests.ConnectionError):
-        requests.get(urls[0], timeout=10)
+    assert is_closed(seen[0])
 
 
 def test_only_the_vcstage_on_the_real_port_can_show_the_page(run_app):
