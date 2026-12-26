@@ -620,6 +620,8 @@ const tests = {
   async the_model_comes_before_the_tools_and_shows_what_the_agent_has(){
     await show(withModel());
     assert.deepEqual(byClass("part").map(one => one.all[0].textContent).slice(-2), ["模型", "工具"]);
+    assert.equal(text(byClass("model")[0]).includes("模型"), false);   // the title is the only one that the student sees
+    assert.equal(field("model").attributes["aria-label"], "模型");
     assert.deepEqual([options("provider"), field("provider").value], [["用 Space 的預設", "學校的 OpenAI", "教室的 Ollama"], "5"]);
     assert.deepEqual([options("model"), field("model").value], [["請選一個 (x)", "gpt-5-mini", "gpt-5"], "gpt-5"]);
     assert.deepEqual([asked, hint(), button("儲存").disabled], [[], "", true]);
@@ -690,6 +692,8 @@ const tests = {
     await choose("provider", "6");
     assert.deepEqual([field("model").tag, button("儲存").disabled], ["input", true]);
     assert.match(text(), /讀不到有哪些模型，請自己打名字。/);
+    assert.equal(field("model").attributes["aria-label"], "模型");
+    assert.match(text(field(field("model").attributes["aria-describedby"])), /^讀不到有哪些模型/);   // a screen reader says why
     const input = field("model");
     type("  ");
     assert.equal(button("儲存").disabled, true);

@@ -302,14 +302,14 @@ const tests = {
     assert.doesNotMatch(step(2), /class="card locked/);
   },
 
-  async without_a_link_the_chat_and_step_4_name_step_3(){
+  async without_a_link_the_chat_names_step_3_and_step_4_is_only_gray(){
     Object.assign(server, { source: "peas", link: "none", connection: "unlinked", noChats: true });
     await open();
     assert.equal(run("connState()"), "unlinked");
     assert.doesNotMatch(step(3), /我的工具/);   // it connects by itself (docs/adr/0014)
     assert.equal(boxes["conn-text"].textContent, "還沒連結");
     assert.match(boxes.messages.innerHTML, /還沒連結 vans-mcp.*在第 3 步按「連結」.*打開連線設定/);
-    assert.match(words(4), /先完成第 3 步/);
+    assert.equal(words(4), "4 測試 送出測試訊息");
     assert.match(step(4), /class="card locked/);
     server.link = "expired";
     await run("loadStatus()");

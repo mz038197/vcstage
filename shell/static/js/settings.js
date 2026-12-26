@@ -167,8 +167,7 @@ function testStep(){
      ${SET.testErr ? `<div class="msgline err">${esc(SET.testErr)}</div>` : ""}
      ${detailsBox(SET.testDetails, SET.testOpen, "SET.testOpen = this.open")}`;
   return stepCard(4, "測試",
-    `${isConfigured() && !isLinked() ? `<p>先完成第 3 步。</p>` : ""}
-     <button class="save" onclick="doTest()" ${running || locked ? "disabled" : ""}>${running ? "等待回覆中…" : "送出測試訊息"}</button>${out}`,
+    `<button class="save" onclick="doTest()" ${running || locked ? "disabled" : ""}>${running ? "等待回覆中…" : "送出測試訊息"}</button>${out}`,
     {locked, ok: SET.testState === "ok"});
 }
 
