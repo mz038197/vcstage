@@ -3,10 +3,11 @@
     uv run python -m hands_on save           Vans saves the account in the Windows Credential Manager, in a terminal
     uv run python -m hands_on [--port 8790]  start VCStage signed in. It opens no browser
     uv run python -m hands_on browser [--port 8790]  a clean Chrome signed in to the platform, with VCStage in a second tab,
-                                             for 「連結」. Close its window to end
+                                             for 「連結」. Start VCStage first, with the same port. Close its window to end
 
 An agent never runs the first one. The password is only in the Credential Manager and, for a moment, in the memory:
-not in a file, not in a log and not in the command. Students do not get this folder, and they sign in as before.
+not in a file, not in a log and not in the command. The token of the platform is only in the memory.
+Students do not get this folder, and they sign in as before.
 """
 
 from __future__ import annotations
@@ -58,9 +59,12 @@ def save() -> None:
 
 
 def open_browser(port: int) -> None:
-    account, _client = check_account()   # it stops here when the account can enter another Space
+    account = saved_account()
+    address = f"http://127.0.0.1:{port}/"
     try:
-        with browser.signed_in(account, f"http://127.0.0.1:{port}/") as chrome:
+        browser.check_vcstage(account, address)
+        client = sign_in_once(account)   # it stops here when the account can enter another Space
+        with browser.signed_in(account, client.token, address) as chrome:
             print("Chrome 打開了，登入的是測試帳號。測完請關掉這個視窗。", flush=True)
             chrome.wait()
     except browser.BrowserError as error:
@@ -69,20 +73,25 @@ def open_browser(port: int) -> None:
 
 
 def sign_in() -> None:
-    account, client = check_account()
+    account = saved_account()
+    client = sign_in_once(account)
     # As server.login does, but this account does not go into .env: the one of somebody else can be there.
     os.environ.update(MITAC_BASE_URL=account.base_url, MITAC_EMAIL=account.email)
     server.STATE.client = client
     page_question_cleanup.start(client, server.apps_of_project)
 
 
-def check_account() -> tuple[credential.Account, MitacClient]:
-    """Sign in one time, and stop when the account can enter another Space than the test Space."""
+def saved_account() -> credential.Account:
     if server.MOCK:
         raise SystemExit("現在是模擬模式。請先拿掉 MITAC_MOCK，再試一次。")
     account = credential.read()
     if account is None:
         raise SystemExit(f"還沒有存測試帳號。請 Vans 在終端機執行：{SAVE}")
+    return account
+
+
+def sign_in_once(account: credential.Account) -> MitacClient:
+    """Sign in one time, and stop when the account can enter another Space than the test Space."""
     client = MitacClient(account.base_url)
     try:
         client.login(account.email, account.password)
@@ -94,7 +103,7 @@ def check_account() -> tuple[credential.Account, MitacClient]:
     if more or spaces != [TEST_SPACE]:
         rest = "，還有沒列出的" if more else ""
         raise SystemExit(f"停止：測試帳號要只能進「{TEST_SPACE}」，現在看到 {len(spaces)} 個{rest}：{'、'.join(spaces)}")
-    return account, client
+    return client
 
 
 if __name__ == "__main__":

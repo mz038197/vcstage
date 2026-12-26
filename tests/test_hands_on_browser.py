@@ -1,58 +1,68 @@
 """python -m hands_on browser: a clean Chrome that is signed in with the test account, for 「連結」 (VC-647).
 
-These tests open the real Chrome without a window. The platform, its pages, the account and the password are fake."""
+These tests open the real Chrome without a window. The platform, its pages, VCStage, the account, the password and the
+token are fake."""
 
 import json
 import subprocess
+import sys
 import threading
+import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
 from test_hands_on import EMAIL, PASSWORD, Platform, save, target  # noqa: F401  (target is a fixture)
 
 from hands_on import __main__ as hands_on
-from hands_on import browser
+from hands_on import browser, chrome
 from shell import server
 
+REPO = Path(__file__).resolve().parent.parent
+TOKEN = "fake-token-only-for-tests"
+SIGNED_IN = "<header>Vans測試</header>"
 FORM = '<form><input type="email"><input type="password"><button>登入</button></form>'
-# Like a page of today: the script sends the words, and it then shows another page without a new address.
-SCRIPT = """<script>
-document.querySelector("form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const [email, password] = [...document.querySelectorAll("input")].map(field => field.value);
-  const answer = await fetch("/api/v1/auth/login", {method: "POST", body: JSON.stringify({email, password})});
-  if (answer.ok) { document.cookie = "COOKIE"; document.body.innerHTML = `AFTER`; }
-});
+# the page throws the token away right after the first answer about who is signed in
+SIGNS_OUT = SIGNED_IN + """<script>
+const real = window.fetch;
+window.fetch = async (...words) => {
+  const answer = await real(...words);
+  document.cookie = "access_token=; Max-Age=0";
+  return answer;
+};
 </script>"""
 
 
-class WebPlatform(Platform):
-    """The platform with its sign-in page. As on the real one, a cookie keeps the token, and the API reads only the header."""
+class Web(Platform):
+    """A platform with a page, and also a VCStage: status is what its /api/status says."""
 
     def __init__(self):
         super().__init__()
-        self.form, self.after, self.cookie = FORM, "<header>${email}</header>", "access_token=web"
-        self.me = EMAIL        # the account that the token is of
-        self.move_to = None    # another address that the first page goes to
-        self.seen = []         # each address that a browser asked for
+        self.page, self.me = SIGNED_IN, EMAIL   # me: the account that the token is of
+        self.status = None
+        self.cookies = []      # the Cookie header of each page that a browser opened
         self.opened = threading.Event()
 
-    def _handler(platform):
+    def account(self, method, path, body):
+        answer = super().account(method, path, body)
+        if path == "/api/v1/auth/login" and answer[0] == 200:
+            return 200, {**answer[1], "access_token": TOKEN}
+        return answer
+
+    def _handler(web):
         class Handler(super()._handler()):
             def do_GET(self):
-                if "Sec-Fetch-Mode" not in self.headers:   # VCStage, not a browser
+                if self.path == "/api/status" and web.status is not None:
+                    return self.send_json(web.status)
+                if "Sec-Fetch-Mode" not in self.headers:   # a program, not a browser
                     return super().do_GET()
-                platform.seen.append(self.path)
-                platform.opened.set()
                 if self.path == "/api/v1/users/me":
-                    known = self.headers.get("Authorization") == "Bearer web"
-                    return self.send_json({"email": platform.me} if known else {}, 200 if known else 401)
-                if platform.move_to:
-                    self.send_response(302)
-                    self.send_header("Location", platform.move_to)
-                    self.send_header("Content-Length", "0")
-                    return self.end_headers()
-                page = (platform.form + SCRIPT.replace("COOKIE", platform.cookie).replace("AFTER", platform.after)).encode()
+                    known = self.headers.get("Authorization") == f"Bearer {TOKEN}"
+                    return self.send_json({"email": web.me} if known else {}, 200 if known else 401)
+                if self.path == "/":
+                    web.cookies.append(self.headers.get("Cookie"))
+                    web.opened.set()
+                page = web.page.encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(page)))
@@ -64,120 +74,152 @@ class WebPlatform(Platform):
 
 @pytest.fixture
 def platform():
-    platform = WebPlatform()
+    platform = Web()
     yield platform
     platform.stop()
 
 
 @pytest.fixture
-def chrome(tmp_path, monkeypatch):
-    """The commands that start Chrome. The person closes the window as soon as Chrome is signed in."""
+def vcstage(platform):
+    vcstage = Web()
+    vcstage.status = {"mock": False, "logged_in": True, "email": EMAIL, "base_url": platform.client().base}
+    yield vcstage
+    vcstage.stop()
+
+
+@pytest.fixture
+def commands(tmp_path, monkeypatch):
+    """The commands that start Chrome."""
     commands = []
-    real = subprocess.Popen
+    real = chrome._start
 
-    class Chrome(real):
-        def __init__(self, command, **more):
-            commands.append(command)
-            super().__init__(command, **more)
-
-        def wait(self, timeout=None):
-            if self.poll() is None:
-                self.kill()
-            return super().wait(timeout)
+    def start(read, write):
+        process = real(read, write)
+        commands.append(process.args)
+        return process
 
     monkeypatch.setattr(server, "MOCK", False)
-    monkeypatch.setattr(browser, "FOLDER", tmp_path / "chrome")
-    monkeypatch.setattr(browser, "FLAGS", [*browser.FLAGS, "--headless=new"])
-    monkeypatch.setattr(browser.subprocess, "Popen", Chrome)
+    monkeypatch.setattr(chrome, "FOLDER", tmp_path / "chrome")
+    monkeypatch.setattr(chrome, "FLAGS", [*chrome.FLAGS, "--headless=new"])
+    monkeypatch.setattr(chrome, "_start", start)
+    monkeypatch.setattr(browser, "STAYS", 1.0)
     return commands
 
 
-def test_chrome_opens_signed_in_and_leaves_nothing(target, platform, chrome, capsys):  # noqa: F811
-    save(platform)
+def run(vcstage):
+    hands_on.main(["browser", "--port", str(urlsplit(vcstage.client().base).port)])
 
-    hands_on.main(["browser"])
+
+def stops(vcstage, monkeypatch, words):
+    """The command stops with these words, and it leaves no browser data."""
+    monkeypatch.setattr(browser, "SIGN_IN", 3.0)
+    with pytest.raises(SystemExit, match=words) as stop:
+        run(vcstage)
+    assert PASSWORD not in str(stop.value) and TOKEN not in str(stop.value)
+    assert not chrome.FOLDER.exists()
+
+
+def test_chrome_opens_signed_in_until_the_person_closes_the_tabs(target, platform, vcstage, commands, monkeypatch,  # noqa: F811
+                                                                 capsys):
+    save(platform)
+    real = chrome.Chrome.wait
+    seen = {}
+
+    def close_the_tabs(self):
+        assert vcstage.opened.wait(10)   # VCStage is in the second tab
+        seen["port"] = (chrome.FOLDER / "DevToolsActivePort").exists()
+        for tab in self.call("Target.getTargets")["targetInfos"]:
+            if tab.get("browserContextId") == self.context:
+                self.call("Target.closeTarget", targetId=tab["targetId"])
+        real(self)
+
+    monkeypatch.setattr(chrome.Chrome, "wait", close_the_tabs)
+    run(vcstage)
 
     out = "".join(capsys.readouterr())
     assert "登入的是測試帳號" in out and "登入資料也刪掉了" in out
-    assert platform.logins == 2   # one of the program, for the check of the Spaces, and one of the browser
-    assert not browser.FOLDER.exists()
-    assert PASSWORD not in out + json.dumps(chrome, ensure_ascii=False) + "".join(platform.seen)
-    assert f"--user-data-dir={browser.FOLDER}" in chrome[0]   # not the profile of Vans
+    assert platform.logins == 1 and platform.cookies == [f"access_token={TOKEN}"]
+    assert not chrome.FOLDER.exists()
+    command = json.dumps(commands, ensure_ascii=False)
+    assert PASSWORD not in out + command and TOKEN not in out + command
+    assert f"--user-data-dir={chrome.FOLDER}" in commands[0]   # not the profile of Vans
+    assert not seen["port"] and "remote-debugging-port" not in command   # no other program can control it
 
 
-def stops(platform, monkeypatch, words):
-    """The command stops with these words, and it leaves no browser data."""
+@pytest.mark.parametrize("change", [{"email": "somebody@example.com"}, {"base_url": "http://127.0.0.1:1"},
+                                    {"logged_in": False}, {"mock": True}, {"email": None}])
+def test_a_vcstage_with_another_account_opens_no_browser(target, platform, vcstage, commands, monkeypatch, change):  # noqa: F811
     save(platform)
-    monkeypatch.setattr(browser, "WAIT", 3.0)
-    with pytest.raises(SystemExit, match=words) as stop:
-        hands_on.main(["browser"])
-    assert PASSWORD not in str(stop.value)
-    assert not browser.FOLDER.exists()
+    vcstage.status.update(change)
+    stops(vcstage, monkeypatch, "VCStage")
+    assert commands == [] and platform.logins == 0
 
 
-def test_an_account_with_another_space_opens_no_browser(target, platform, chrome, monkeypatch):  # noqa: F811
+def test_an_account_with_another_space_opens_no_browser(target, platform, vcstage, commands, monkeypatch):  # noqa: F811
+    save(platform)
     platform.spaces = [*platform.spaces, {"id": 3, "name": "第 1 組"}]
-    stops(platform, monkeypatch, "只能進「Vans測試」")
-    assert chrome == []
+    stops(vcstage, monkeypatch, "只能進「Vans測試」")
+    assert commands == []
 
 
-@pytest.mark.parametrize("more", ['<input placeholder="邀請碼">', '<input type="password">'])
-def test_a_page_that_asks_for_more_gets_no_password(target, platform, chrome, monkeypatch, more):  # noqa: F811
-    platform.form = FORM.replace("<button>", more + "<button>")
-    stops(platform, monkeypatch, "沒有輸入密碼")
-    assert platform.logins == 1
-
-
-def test_another_address_gets_no_password(target, platform, chrome, monkeypatch):  # noqa: F811
-    other = WebPlatform()
-    try:
-        platform.move_to = f"http://127.0.0.1:{urlsplit(other.client().base).port}/"
-        stops(platform, monkeypatch, "沒有輸入密碼")
-        assert other.seen and other.logins == 0
-    finally:
-        other.stop()
-
-
-@pytest.mark.parametrize("after, cookie, me, words", [
-    ("<p>驗證碼寄到 ${email}</p><input>", "wait=yes", EMAIL, "可能要驗證碼"),   # it shows the Email, but it is not signed in yet
-    ("<header>${email}</header>", "access_token=web", "somebody@example.com", "沒有說這是測試帳號"),
-    (FORM, "access_token=web", EMAIL, "登入畫面還在"),
+@pytest.mark.parametrize("page, me, words", [
+    (SIGNED_IN, "somebody@example.com", "沒有用測試帳號登入"),
+    (FORM, EMAIL, "沒有用測試帳號登入"),   # the page did not take the token
+    (SIGNS_OUT, EMAIL, "又登出了"),
 ])
-def test_it_stops_when_the_test_account_is_not_signed_in(target, platform, chrome, monkeypatch, after, cookie, me,  # noqa: F811
-                                                         words):
-    platform.after, platform.cookie, platform.me = after, cookie, me
-    stops(platform, monkeypatch, words)
-    assert platform.logins == 2   # it does not try again
-
-
-def test_it_says_what_the_platform_answered(target, platform, chrome, monkeypatch):  # noqa: F811
-    account = platform.refuse
-
-    def only_the_program(method, path, body):
-        answer = account(method, path, body)
-        return (429, {"detail": "too many"}) if path.endswith("/login") and platform.logins == 2 else answer
-
-    platform.refuse = only_the_program
-    stops(platform, monkeypatch, "登入畫面還在（平台回答 429）")
-    assert platform.logins == 2
-
-
-def test_vcstage_opens_in_a_second_tab(target, platform, chrome, monkeypatch):  # noqa: F811
+def test_it_stops_when_the_page_is_not_signed_in(target, platform, vcstage, commands, monkeypatch, page, me, words):  # noqa: F811
     save(platform)
-    vcstage = WebPlatform()
-    monkeypatch.setattr(hands_on, "print", lambda *_words, **_more: vcstage.opened.wait(10), raising=False)
-    try:
-        hands_on.main(["browser", "--port", str(urlsplit(vcstage.client().base).port)])
-        assert "/" in vcstage.seen
-    finally:
-        vcstage.stop()
+    platform.page, platform.me = page, me
+    stops(vcstage, monkeypatch, words)
+    assert platform.logins == 1 and vcstage.cookies == []   # it does not try again, and it opens no VCStage
 
 
-def test_data_that_an_earlier_stop_left_is_deleted(target, platform, chrome, monkeypatch):  # noqa: F811
-    save(platform)
-    (browser.FOLDER / "Default").mkdir(parents=True)
-    (browser.FOLDER / "Default" / "Cookies").write_text("old", encoding="utf-8")
+@pytest.mark.parametrize("command", [["taskkill", "/F", "/PID"], ["taskkill", "/T", "/F", "/PID"]])
+def test_a_stop_by_force_leaves_no_chrome_and_no_data(platform, tmp_path, command):
+    folder = tmp_path / "chrome"
+    code = f"""
+import sys, time
+from pathlib import Path
+from hands_on import browser, chrome
+from hands_on.credential import Account
+chrome.FOLDER = Path({str(folder)!r})
+chrome.FLAGS.append("--headless=new")
+base = {platform.client().base!r}
+with browser.signed_in(Account(base, {EMAIL!r}, "x"), {TOKEN!r}, base):
+    import os
+    print(os.getpid(), flush=True)
+    time.sleep(60)
+"""
+    with subprocess.Popen([sys.executable, "-c", code], cwd=REPO, stdout=subprocess.PIPE, text=True) as program:
+        number = program.stdout.readline().strip()
+        assert number and (folder / "lockfile").exists()
+        subprocess.run([*command, number], check=True, capture_output=True)
+        end = time.monotonic() + 20
+        while folder.exists() and time.monotonic() < end:   # Windows keeps "lockfile" while Chrome runs
+            time.sleep(0.1)
+    assert not folder.exists()
 
-    hands_on.main(["browser"])
 
-    assert not browser.FOLDER.exists()
+def test_chrome_writes_no_cookie_into_a_file(platform, commands):
+    """Chrome writes its cookies when it closes by itself. Their names are plain text there."""
+    base = platform.client().base
+    with chrome.opened() as clean:
+        clean.call("Storage.setCookies", browserContextId=clean.context,
+                   cookies=[{"name": "access_token", "value": TOKEN, "url": base}])
+        clean.open(base)
+        assert platform.opened.wait(10) and platform.cookies == [f"access_token={TOKEN}"]
+        clean.call("Browser.close")
+        clean.process.wait(20)
+        files = [path for path in chrome.FOLDER.rglob("*") if path.is_file()]
+        assert files and not [path for path in files if b"access_token" in path.read_bytes()
+                              or TOKEN.encode() in path.read_bytes()]
+
+
+def test_data_that_an_earlier_stop_left_is_deleted(commands):
+    (chrome.FOLDER / "Default").mkdir(parents=True)
+    (chrome.FOLDER / "Default" / "Cookies").write_text("old", encoding="utf-8")
+
+    with chrome.opened():
+        assert not (chrome.FOLDER / "Default" / "Cookies").exists()
+
+    assert not chrome.FOLDER.exists()
