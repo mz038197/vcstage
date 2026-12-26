@@ -26,8 +26,6 @@ After a push to `master`, GitHub Actions publishes by itself. So when Vans agree
    - `uv run app` opens.
 2. After the merge, the workflow `Tests` runs on `master`. If it passes, the publish workflow starts for the same commit.
    It does the checks of step 1, publishes, and checks the published copy.
-   - If a PR from this repo passed `Tests` with exactly the same files, `Tests` on `master` uses that result.
-     It does not run the tests again. A PR from a fork never counts.
    - If `Tests` fails, or a check fails before the publication, nothing is published.
    - A check that fails after the publication does not take it back.
    - If `master` has a newer commit, the workflow does not publish the older one.
@@ -52,11 +50,9 @@ the old pages and the old `agents.json` of the students. If a change cannot do t
 
 ## Test levels
 
-- Ticket branch: run only the test files that the ticket changed or added, for example `uv run pytest tests/test_db.py`.
-- Full tests: do not run them on your machine. Only the workflow `Tests` runs them. It runs for each PR.
-  It also runs for each push to `master`, because the publish workflow needs that result. There it does not run
-  the tests again if it finds a PR from this repo that passed with the same files in the last 30 days.
-- If `Tests` fails on your PR, correct the problem and push again. Do not run the full tests on your machine.
+The shared rules are in the section "Test levels" of the `AGENTS.md` of the Home Repo. These rules are only for this repo:
+
+- To run one test file, use for example `uv run pytest tests/test_db.py`.
 - `Tests` runs the full tests in groups at the same time. Each test must run in one group. A new test file goes into a group
   automatically, and a skipped test makes the workflow fail.
 - Each group runs four tests at the same time on one computer. So a test uses its own temporary folder and a free port.
