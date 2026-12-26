@@ -14,7 +14,7 @@ import uvicorn
 from clients import this_computer
 from fake_router import KEY, ROUTER_TEXT, router, write_key  # noqa: F401 (router is a fixture)
 from fake_router_oauth import LINKED_KEY
-from test_ai_captions import STOPPED, Page, page, sound, time_passes  # noqa: F401 (page and time_passes are fixtures)
+from test_ai_captions import STOPPED, Page, page, sound, time_passes, vcstage  # noqa: F401 (page, time_passes and vcstage are fixtures)
 from test_ai_speak import SOUND
 from test_link_router import student  # noqa: F401 (a fixture)
 from window_project import folder  # noqa: F401 (a fixture)

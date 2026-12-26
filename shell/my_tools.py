@@ -103,6 +103,20 @@ class MyTool:
         return both_names(self.title, self.tool_name)
 
 
+@dataclass
+class PageFunction:
+    """One function of the page that the AI of a 即時通話 can use. It is no 我的工具: the page runs it (shell/ai_call_tools.py)."""
+
+    tool_name: str
+    title: str   # the Chinese name, or the tool_name
+    purpose: str
+    values: list[Value]
+
+    @property
+    def names(self) -> str:
+        return both_names(self.title, self.tool_name)
+
+
 def both_names(chinese: str, english: str) -> str:
     """登記點心（order_snack）, or only the English name when there is no Chinese one."""
     return english if chinese == english else f"{chinese}（{english}）"
@@ -179,25 +193,30 @@ def check(tool_name, values, root: Path) -> tuple[MyTool | None, dict]:
         return tool, refuse("tool_broken", f"工具「{tool.names}」現在不能用。{file} 第 {tool.broken.line} 行："
                                            f"{tool.broken.reason}請使用者把這段話告訴 Coding Agent，請它修好。",
                             tool, file=file, line=tool.broken.line, reason=tool.broken.reason)
+    return tool, check_values(tool, values)
+
+
+def check_values(tool: MyTool | PageFunction, values: dict) -> dict:
+    """The answer of /check for a tool that can run. A function of the page in a 即時通話 has the same rules."""
     filled = {name: value for name, value in values.items() if not is_blank(value)}
     missing = [value for value in tool.values if value.required and value.name not in filled]
     if missing:
-        return tool, refuse("missing_values", f"缺少：{join_names(missing)}。請問使用者，不要自己填", tool,
-                            missing=[{"name": value.name, "label": value.label} for value in missing])
+        return refuse("missing_values", f"缺少：{join_names(missing)}。請問使用者，不要自己填", tool,
+                      missing=[{"name": value.name, "label": value.label} for value in missing])
     unknown = [name for name in values if name not in {value.name for value in tool.values}]
     if unknown:
         allowed = f"只能填：{join_names(tool.values)}。" if tool.values else "這個工具不用填值。"
-        return tool, refuse("unknown_values", f"工具「{tool.names}」沒有這些值：{'、'.join(unknown)}。{allowed}",
-                            tool, unknown=unknown)
+        return refuse("unknown_values", f"工具「{tool.names}」沒有這些值：{'、'.join(unknown)}。{allowed}",
+                      tool, unknown=unknown)
     wrong = [value for value in tool.values if value.name in filled and not has_type(filled[value.name], value.type)]
     if wrong:
         expected = "、".join(f"{both_names(value.label, value.name)}要是{TYPE_NAMES[value.type]}" for value in wrong)
-        return tool, refuse("wrong_type", f"值的型別不對：{expected}。請改成正確的型別再試。", tool,
-                            wrong=[{"name": value.name, "label": value.label, "expected": value.type}
-                                   for value in wrong])
-    return tool, {"ok": True, "tool_name": tool.tool_name, "title": tool.title,
-                  "values": [{"name": value.name, "label": value.label, "value": filled[value.name]}
-                             for value in tool.values if value.name in filled]}
+        return refuse("wrong_type", f"值的型別不對：{expected}。請改成正確的型別再試。", tool,
+                      wrong=[{"name": value.name, "label": value.label, "expected": value.type}
+                             for value in wrong])
+    return {"ok": True, "tool_name": tool.tool_name, "title": tool.title,
+            "values": [{"name": value.name, "label": value.label, "value": filled[value.name]}
+                       for value in tool.values if value.name in filled]}
 
 
 def check_text(tool_name, text, root: Path = ROOT) -> dict:
@@ -415,7 +434,7 @@ def write_note(note: Path, data: bytes) -> None:
         part.unlink(missing_ok=True)
 
 
-def refuse(error: str, message: str, tool: MyTool | None = None, **more) -> dict:
+def refuse(error: str, message: str, tool: MyTool | PageFunction | None = None, **more) -> dict:
     known = {"tool_name": tool.tool_name, "title": tool.title} if tool else {}
     return {"ok": False, "error": error, "message": message, **known, **more}
 

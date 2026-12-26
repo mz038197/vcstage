@@ -1,17 +1,17 @@
-// ai.js：網頁朗讀、語音輸入、即時字幕和決策的唯一入口。
+// ai.js：網頁朗讀、語音輸入、即時字幕、即時通話和決策的唯一入口。
 // 它把內容送到殼層的 /api/ai/ 下面，每一種功能有自己的網址。課堂金鑰由殼層處理，網頁裡沒有金鑰。
-// 規則都在殼層：共用的在 shell/ai.py，每一種功能的在 shell/ai_speak.py、shell/ai_listen.py、
-// shell/ai_captions.py 和 shell/ai_decide.py。
+// 規則都在殼層：共用的在 shell/ai.py 和 shell/ai_live.py（即時的功能），每一種功能的在 shell/ai_speak.py、
+// shell/ai_listen.py、shell/ai_captions.py、shell/ai_call.py 和 shell/ai_decide.py。
 // 要改這個檔案，也要一起看那裡。
 //
 // 失敗時都丟出 Error：message 是可以直接給使用者看的中文說明，code 給程式判斷（例如 "busy"）。
-// 即時字幕開始以後才失敗時，不丟出 Error，原因在 finished。
+// 即時字幕和即時通話開始以後才失敗時，不丟出 Error，原因在 finished。
 //
 // 每一種功能的規則：
 //   - 只在使用者按了以後才呼叫。不可以在打開網頁時或用計時器自動呼叫，因為會用掉額度。
 //   - 同一種一次一個。上一個還沒做完時，code 是 "busy"。
 //   - 等待時讓開始的按鈕不能按，按鈕上顯示「處理中…」。最多等 60 秒，超過時 code 是 "time_limit"。
-//     即時字幕的等待不一樣，寫在它自己的部分。
+//     即時字幕和即時通話的等待不一樣，寫在它們自己的部分。
 //   - 失敗時不可以自動再試。顯示 message，讓使用者自己決定。
 //   - 只有開這個專案的電腦可以用。別台電腦的 code 是 "not_this_computer"，網頁的其他部分要照常能用。
 //
@@ -35,6 +35,7 @@
 //   - 可以用的聲音寫在 shell/ai_speak.py。名字不對時，message 會列出可以用的名字。
 //   - 網頁要寫明這是 AI 的聲音。
 //   - 播新的以前，先用 ai.stopSpeaking() 停止舊的，不然兩個聲音會一起播。
+//   - 即時通話進行中不能用，code 是 "busy"。
 //   - 準備聲音時被停止，不算失敗：ai.speak 不丟出 Error，聲音不會播，finished 已經完成。
 //   - 「停止」按鈕在等待時也要能按。
 //   - 一段接一段念時，網頁要自己記住使用者按了停止，不要再念下一段。
@@ -63,7 +64,7 @@
 //   - 到 60 秒自動停，並且馬上轉成文字。之後呼叫 stop() 仍然拿得到文字。
 //   - stop() 可以呼叫很多次，都是同一個結果。錄音停止後，麥克風就關掉。
 //   - 網頁要寫明「錄音會送到 AI 服務」。錄音時顯示「正在錄音」，finished 以後就不要再顯示。
-//   - 即時字幕進行中不能用，code 是 "busy"。
+//   - 即時字幕或即時通話進行中不能用，code 是 "busy"。
 //   - 沒有權限時 code 是 "microphone_blocked"，沒有麥克風時是 "no_microphone"，沒有聽到聲音時是 "no_sound"。
 //
 // 例子（同一個按鈕開始和停止）：
@@ -109,7 +110,7 @@
 //   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務轉成字幕」，按以前就看得到。進行中顯示「正在聽」，finished 以後就不要再顯示。
 //   - 按了開始，到「正在聽」出現以前說的話，不會變成字。所以網頁也要在按鈕旁邊請使用者等「正在聽」出現再說話。
 //   - 「停止」按鈕永遠可以按，等待時也一樣。等待時被停止，不算失敗：ai.captions 不丟出 Error，finished 的 code 是 "stopped"。
-//   - 一次一個，也不能和語音輸入同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
+//   - 一次一個，也不能和語音輸入或即時通話同時用：第二個的 code 是 "busy"。可以同時朗讀，但是喇叭的聲音可能變成字幕。
 //   - 網頁本來就有朗讀時，它的停止按鈕要用 ai.stopSpeaking()。舊的網頁只有 sound?.stop()，加了即時字幕以後，
 //     它在準備聲音時就停不下來，所以要一起改。
 //   - VCStage 不存聲音和文字。
@@ -122,7 +123,7 @@
 //     其他                   斷線或出錯，例如 "network" 和 "failed"
 //   不能開始的 code（丟出 Error）：
 //     "microphone_blocked"、"no_microphone"、"microphone_failed"   沒有權限、沒有麥克風、麥克風打不開
-//     "busy"                上一個還沒做完，或正在用語音輸入
+//     "busy"                上一個還沒做完，或正在用語音輸入或即時通話
 //     "not_open"            老師還沒開放即時字幕，要問老師
 //     "class_not_started"   課堂還沒開始
 //     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
@@ -162,6 +163,123 @@
 //         captionStatus.textContent = e.message;
 //       } finally {
 //         captionButton.disabled = false;
+//       }
+//     };
+//   </script>
+//
+// 即時通話：使用者和 AI 用聲音對話，像講電話。AI 可以用你列出的工具。規則在 shell/ai_call.py 和 shell/ai_call_tools.py。
+//   const call = await ai.call({ instructions: "你是點心店的店長。" });   // 接通就回來。只有 instructions 一定要寫
+//   ai.stopCall();                          // 掛斷。接通以前的等待和通話中都可以用。沒有通話時也可以呼叫
+//   call.stop();                            // 一樣是掛斷，可以呼叫很多次
+//   const { code, message } = await call.finished;   // 等它結束。message 是結束的原因，可以直接顯示
+//   await ai.call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting: false, words: false, voice: "cedar" });   // 全部的選項
+//   - instructions：AI 是誰、要做什麼。VCStage 會在前面加上固定的規則，所以不用再寫：AI 說台灣中文、說話簡短，
+//     改資料以前先複誦並等對方同意，工具失敗時照實說，缺少值時問使用者。
+//   - greeting：不寫時 AI 先打招呼。false 是等使用者先說話。
+//   - voice：marin（預設）、cedar、alloy、ash、ballad、coral、echo、sage、shimmer、verse。
+//   - 雙方的文字每次有變化，就呼叫 onWords(turns)。turns 是全部的話，照順序，每一句是 { who, text, done }。
+//     who 是 "user" 或 "ai"。done 是 true 時，這一句不會再有新的字。每次都是全部，所以直接換掉畫面上的字，不要接在後面。
+//     words 是 false 時只有聲音，不會呼叫 onWords。
+//     字會轉成台灣繁體，少數字可能轉錯，例如「余先生」變成「餘先生」。工具的值和結果不轉。
+//   - onMicrophoneOff：接通以後，麥克風關掉而通話還沒結束時呼叫一次，不管是使用者掛斷，或麥克風斷了。
+//     從這時起，網頁不可以再顯示「通話中」。自己結束、斷線或出錯時，通話直接結束，只有 finished。
+//   - 使用者可以插話，AI 的聲音馬上停。被打斷的那一句，文字是照播放的時間估計的，可能差幾個字。
+//   - 網頁要在按鈕旁邊寫明「聲音會送到 AI 服務」、「這是 AI 的聲音」和「建議戴耳機」，按以前就看得到。
+//   - 「掛斷」按鈕永遠可以按，等待時也一樣。等待時掛斷，不算失敗：ai.call 不丟出 Error，finished 的 code 是 "stopped"。
+//   - 會自己結束：一次最多 15 分鐘、連續 3 分鐘沒有人說話，或下課。斷線或出錯時也會結束。
+//     網頁不可以自己重撥，要由使用者再按一次。新的一通不記得上一通。
+//   - 關掉或重新整理網頁時，馬上掛斷。stage/ 裡的檔案改變時，VCStage 會重新整理網頁，所以也會掛斷。改資料庫不會。
+//   - 一次一通，也不能和語音輸入或即時字幕同時用：第二個的 code 是 "busy"。
+//   - 通話開始時，這個網頁的朗讀會停止。別的分頁已經在播的朗讀不會停。通話中呼叫 ai.speak，code 是 "busy"。決策照常能用。
+//   - VCStage 不存聲音和文字。
+//
+//   通話的工具：tools 是一個清單，AI 只能用裡面的。會刪除或大量修改資料的工具不可以放進來，因為 AI 可能聽錯，也可能忘了先問。
+//   - 文字是「我的工具」的英文名字，例如 "order_snack"。VCStage 執行它，檔案在 tools/。
+//   - 物件是網頁自己的功能，由網頁執行：{ name, title, purpose, values: [{ name, label, type, required }], run }
+//     一定要寫的是 name、purpose 和 run。每一個值一定要寫 name 和 type。
+//     name 是英文名字，title 和 label 是中文名稱。AI 看 purpose 決定什麼時候用。
+//     值的 type 是 "text"（文字）、"integer"（整數）、"decimal"（小數）或 "yes_no"（是或否）。
+//     required 是 false 時可以不填。沒有填的值，run 收到的物件裡沒有它。
+//   - run({ kind }) 收到一個物件，裡面是填好的值。它可以是 async。用 return 告訴 AI 結果。沒有 return 時，AI 只知道做完了。
+//   - 給 AI 的結果最多 2000 字，後面的會拿掉。兩種工具都一樣。
+//   - 兩種工具都最多 30 秒，超過時算失敗。網頁的功能停不下來，超過以後可能還在瀏覽器裡執行，做完以前同樣的呼叫不會再做。
+//   - 一次做一個，照順序。同一個工具、同樣的值還沒有結果時，不會再做一次。所以要能一次訂兩份一樣的，就加一個數量的值。
+//   - onTool({ name, title, state, message })：state 是 "started"、"done" 或 "failed"。title 是中文名稱。
+//     message 只有 "failed" 時才有，是完整的原因。顯示它，使用者才能告訴 Coding Agent。
+//   - 通話結束時，已經開始的工具會做完，還沒開始的不會做。這時 onTool 不會再說做完了，所以 finished 以後，網頁要自己拿掉「正在使用」。
+//
+//   結束的 code（在 finished）：
+//     "stopped"             使用者掛斷了
+//     "time_limit_reached"  到 15 分鐘
+//     "no_activity"         3 分鐘沒有人說話
+//     "class_ended"         下課了
+//     "replaced"            在別的地方打了新的一通
+//     "microphone_lost"     麥克風中途斷了。接通以前就斷時，是丟出 Error
+//     "network"、"failed"、"too_many"   斷線、AI 服務出錯，或太多人在用
+//     "not_open"、"key_rejected"        老師關掉了模型，或課堂金鑰不能用了
+//   不能開始的 code（丟出 Error）：
+//     "microphone_blocked"、"no_microphone"、"microphone_failed"   沒有權限、沒有麥克風、麥克風打不開
+//     "busy"                上一個還沒做完，或正在用語音輸入或即時字幕
+//     "not_open"            老師還沒開放即時通話，要問老師
+//     "class_not_started"   課堂還沒開始
+//     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
+//     "no_instructions"     沒有寫 instructions
+//     "unknown_voice"       沒有這個聲音，message 會列出可以用的
+//     "wrong_tools"         tools 有一個不能用，例如名字不存在、重複，或格式不對。message 會說是哪一個、怎麼改
+//     "bad_request"         greeting 或 words 不是 true 或 false
+//     "time_limit"          15 秒還沒接通
+//     "failed"              AI 服務不能用
+//     "call_failed"         這個瀏覽器不能用
+//     另外有 "network"、"too_many" 和 "not_this_computer"
+//
+// 例子（即時通話）：
+//   先做好「我的工具」的「登記點心」（tools/order_snack.py）。沒有它時，code 是 "wrong_tools"，電話打不通。
+//   <button id="callButton">打電話給店長</button>
+//   <button id="hangUpButton">掛斷</button>
+//   <small>聲音會送到 AI 服務。這是 AI 的聲音。建議戴耳機。</small>
+//   <p id="callStatus" role="status"></p>
+//   <p id="toolStatus" role="status"></p>
+//   <p id="menu"></p>
+//   <p id="callWords" style="white-space: pre-wrap"></p>
+//   <script src="ai.js"></script>
+//   <script>
+//     const SNACKS = { 熱的: "雞蛋糕、紅豆湯", 冰的: "布丁、仙草" };
+//     const showMenu = {
+//       name: "show_menu",
+//       title: "顯示菜單",
+//       purpose: "客人想知道有什麼點心時，在畫面上顯示菜單。",
+//       values: [{ name: "kind", label: "種類，只能是「熱的」、「冰的」或「全部」", type: "text" }],
+//       run: ({ kind }) => {
+//         menu.textContent = SNACKS[kind] ?? Object.values(SNACKS).join("、");
+//         return `畫面上的菜單：${menu.textContent}`;   // AI 會看到這一句
+//       },
+//     };
+//     hangUpButton.onclick = () => ai.stopCall();
+//     callButton.onclick = async () => {
+//       callButton.disabled = true;
+//       callStatus.textContent = "接通中…";
+//       toolStatus.textContent = "";
+//       callWords.textContent = "";
+//       try {
+//         const call = await ai.call({
+//           instructions: "你是點心店的店長。客人要訂點心時，問客人的名字和要哪一種點心，再登記。",
+//           tools: ["order_snack", showMenu],   // 一個「我的工具」和一個網頁的功能
+//           onWords: (turns) => {
+//             callWords.textContent = turns.map(({ who, text }) => `${who === "ai" ? "店長" : "你"}：${text}`).join("\n");
+//           },
+//           onTool: ({ title, state, message }) => {
+//             toolStatus.textContent = { started: `正在使用：${title}`, done: "", failed: message }[state];
+//           },
+//           onMicrophoneOff: () => { callStatus.textContent = "正在結束，麥克風已經關了。"; },
+//         });
+//         callStatus.textContent = "通話中";
+//         const end = await call.finished;
+//         callStatus.textContent = end.message;   // 結束的原因
+//       } catch (e) {
+//         callStatus.textContent = e.message;
+//       } finally {
+//         callButton.disabled = false;
+//         if (toolStatus.textContent.startsWith("正在使用")) toolStatus.textContent = "";
 //       }
 //     };
 //   </script>
@@ -209,6 +327,7 @@ const ai = (() => {
   let stopEvent = null;              // the event of the newest stop. A page can start the next part in the same event
 
   async function speak(text, { voice, tone } = {}) {
+    if (calling.size) throw fail("上一個還沒做完，請等一下。", "busy");   // the voice of the 即時通話. The shell says it for the other tabs
     const stopped = new AbortController();
     let audio = null;
     let end;
@@ -263,6 +382,7 @@ const ai = (() => {
   // 「停止」 or 「停止朗讀」. The label 「停止計時」 is for something else. The button that started the 朗讀 does not count:
   // its onclick can start a new one. It does count when the same click stopped a 朗讀 first.
   // 「停止」 can also be the button of a 即時字幕, and that one stops no 朗讀. So this is only for a page without 即時字幕.
+  // A 即時通話 needs no such exception: no 朗讀 is prepared during a call, and this stops nothing else.
   const STOP_LABEL = /停止(朗讀|播放|聲音|語音(?!輸入)|念|唸|介紹|(?!\p{L}))/u;
   document.addEventListener("click", (event) => {
     const button = buttonOf(event);
@@ -282,14 +402,15 @@ const ai = (() => {
   let listening = false;           // from ai.listen() until its text or its error
   let captionsUsed = false;        // the page called ai.captions() or ai.stopCaptions()
   const captioning = new Set();    // each 即時字幕 from ai.captions() until its end: { stop() }. At most one
+  const calling = new Set();       // the same for 即時通話 and ai.call()
 
-  // 語音輸入 and 即時字幕 do not use the microphone together. In this page, listening and captioning say who has it. The
-  // shell does not know of a recording before it ends, so this lock of the browser is for the other tabs of VCStage.
+  // 語音輸入, 即時字幕 and 即時通話 do not use the microphone together. In this page, listening, captioning and calling say
+  // who has it. The shell does not know of a recording before it ends, so this lock of the browser is for the other tabs of VCStage.
   // The browser frees it when the page goes away. It returns the function that frees it.
   const MICROPHONE_WAIT = 1000;    // ms. The one before can be at its end
 
   function refuseWhenMicrophoneIsUsed() {
-    if (listening || captioning.size) throw fail("上一個還沒做完，請等一下。", "busy");
+    if (listening || captioning.size || calling.size) throw fail("上一個還沒做完，請等一下。", "busy");
   }
 
   function takeMicrophone() {
@@ -307,12 +428,12 @@ const ai = (() => {
     });
   }
 
-  async function openMicrophone(use) {
+  async function openMicrophone(use, audio = true) {
     if (!window.isSecureContext) {   // http from another computer: the browser gives no microphone
       throw fail(`只有開這個專案的電腦可以用${use}。如果這就是那台電腦，請改用 127.0.0.1 的網址打開。`, "not_this_computer");
     }
     try {
-      return await navigator.mediaDevices.getUserMedia({ audio: true });
+      return await navigator.mediaDevices.getUserMedia({ audio });
     } catch (e) {
       if (e.name === "NotAllowedError") {
         throw fail("沒有麥克風的權限。請按網址列左邊的圖示，允許使用麥克風，再試一次。", "microphone_blocked");
@@ -371,13 +492,13 @@ const ai = (() => {
     }
   }
 
-  // 即時字幕. The rules are in shell/ai_captions.py: it also has the form of the messages.
+  // The sound of the microphone for a live function: 即時字幕 or 即時通話. The shell has the same rate in shell/ai_live.py.
   const SOUND_RATE = 24000;      // points in a second. The browser changes the sound of the microphone to this
   const SOUND_PART = 2400;       // points: 0.1 s in each message to the shell
   const SOUND_END_TIME = 500;    // ms. How long a stop waits for the last sound of the microphone
 
   // This runs in the sound thread of the browser. It makes PCM16, and after a message it gives its rest and then null.
-  const SOUND_SENDER = `registerProcessor("vcstage-captions", class extends AudioWorkletProcessor {
+  const SOUND_SENDER = `registerProcessor("vcstage-microphone-sound", class extends AudioWorkletProcessor {
     constructor() {
       super();
       this.part = new Int16Array(${SOUND_PART});
@@ -406,7 +527,7 @@ const ai = (() => {
     } finally {
       URL.revokeObjectURL(address);
     }
-    const sender = new AudioWorkletNode(context, "vcstage-captions", { channelCount: 1, channelCountMode: "explicit" });
+    const sender = new AudioWorkletNode(context, "vcstage-microphone-sound", { channelCount: 1, channelCountMode: "explicit" });
     let ended;
     const allSent = new Promise((resolve) => { ended = resolve; });
     sender.port.onmessage = ({ data }) => data ? send(data) : ended();
@@ -423,25 +544,95 @@ const ai = (() => {
     };
   }
 
-  async function captions({ onText, languages, keywords } = {}) {
-    captionsUsed = true;
-    refuseWhenMicrophoneIsUsed();
-    let microphone, context, sound, socket, end;
+  // The microphone of one live function, from its lock to its end. use: the Chinese name of the function. send(part) gets
+  // the sound. onLost({ code, message }) comes when the microphone is unplugged, not after our own end(), off() or release().
+  // audio: what the function asks of the browser for this microphone.
+  function liveMicrophone(use, { audio, send, onLost }) {
+    let microphone, context, sound;
     let free = () => {};
-    let lost = null;   // the end when the microphone is gone. The words that VCStage still has come first
-    let started = false, stopping = false, over = false;
-    let words = { text: "", draft: "" };
-    const finished = new Promise((resolve) => { end = resolve; });
-    const closeSound = () => {
+    let ending = false, off = false, released = false;
+    const close = () => {
       microphone?.getTracks().forEach((track) => track.stop());
       if (context && context.state !== "closed") context.close().catch(() => {});
+    };
+    const lose = () => {
+      if (ending || released) return;
+      onLost({ code: "microphone_lost", message: `麥克風中斷了，可能是拔掉了，所以${use}停止了。請接好麥克風，再按一次。` });
+    };
+    return {
+      async open() {   // no sound goes out before start()
+        if (navigator.locks) free = await takeMicrophone();
+        if (released) return free();   // stopped while it waited
+        microphone = await openMicrophone(use, audio);
+        if (released) return close();   // stopped while the browser asked the user
+        microphone.getTracks().forEach((track) => { track.onended = lose; });
+        context = new AudioContext({ sampleRate: SOUND_RATE });
+        sound = await openSound(context, microphone, (part) => {
+          if (!off) send(part);
+        });
+      },
+      start: () => sound.start(),
+      async end() {   // it returns when the last sound went out. The lock stays until release()
+        ending = true;
+        await sound.end();
+        close();
+      },
+      off() {   // at once: the last sound is lost. The lock stays until release()
+        ending = off = true;
+        close();
+      },
+      release() {   // at once, also before open() is ready
+        released = true;
+        close();
+        free();
+      },
+    };
+  }
+
+  // One live function, from its start to its end: the microphone, the connection to the shell, and the object for the page.
+  // Each function gives:
+  //   use, path          its Chinese name, and its entry in the shell
+  //   running            the Set that has it until its end: { stop() }
+  //   settings           what the shell gets first. The shell checks them
+  //   stoppedText        the message after a stop before the start. After the start, the shell gives it
+  //   unusable           the code when this browser cannot do it
+  //   audio              what it asks of the browser for the microphone. Not needed
+  //   take(message, tell)   a message of the shell that is not the start or the end. tell(message) answers it
+  //   hear(sound)        sound of the shell, as an ArrayBuffer
+  //   beforeStop(microphone)   what a stop does before the shell gets it. The stop waits for its promise
+  //   microphoneOff()    after the start, once, when the microphone is off and the function did not end yet
+  //   cutOff()           the connection ended, and the shell gave no reason
+  //   open(), close()    at its start and at its end, for what the function has of its own
+  async function live({ use, path, running, settings, stoppedText, unusable, audio, take, hear, beforeStop, microphoneOff, cutOff, open, close }) {
+    refuseWhenMicrophoneIsUsed();
+    let socket, end;
+    let lost = null;   // the end when the microphone is gone. What VCStage still has comes first
+    let started = false, stopping = false, toldOff = false, over = false;
+    const finished = new Promise((resolve) => { end = resolve; });
+    const send = (data) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(data);
+    };
+    const tell = (message) => send(JSON.stringify(message));
+    const microphone = liveMicrophone(use, {
+      audio,
+      send,
+      onLost: (why) => {
+        lost = why;
+        if (started) stop();
+        else failStart(fail(why.message, why.code));
+      },
+    });
+    const tellMicrophoneOff = () => {   // last in each place: an error of the page then stops nothing else
+      if (over || toldOff) return;
+      toldOff = true;
+      microphoneOff?.();
     };
     const finish = (code, message) => {
       if (over) return;
       over = true;
-      captioning.delete(current);
-      closeSound();
-      free();
+      running.delete(current);
+      microphone.release();
+      close?.();
       socket?.close();   // the shell then closes its connection to the router at once
       end({ code, message });
     };
@@ -449,89 +640,242 @@ const ai = (() => {
       if (!stopping && !over) {
         stopping = true;
         if (started) {
-          sound.end().then(() => {
-            closeSound();
-            if (!over) socket.send(JSON.stringify({ type: "stop" }));   // the shell gives the last words, and then the end
+          beforeStop(microphone).then(() => {
+            if (!over) tell({ type: "stop" });   // the shell gives the end, and what comes before it
+            tellMicrophoneOff();
           });
         } else {
-          finish("stopped", "即時字幕停止了。");
+          finish("stopped", stoppedText);
         }
       }
       return finished;
     };
     const current = { stop };
-    captioning.add(current);
+    running.add(current);
 
-    const show = (text, draft) => {
-      words = { text, draft };
-      onText?.({ text, draft });
-    };
-    const loseMicrophone = () => {   // the browser says it when the microphone is unplugged, not after our own stop
-      if (over || stopping) return;
-      lost = { code: "microphone_lost", message: "麥克風中斷了，可能是拔掉了，所以即時字幕停止了。請接好麥克風，再按一次。" };
-      if (started) stop();
-      else failStart(fail(lost.message, lost.code));
-    };
     let failStart;
     const startFailed = new Promise((_, reject) => { failStart = reject; });
     startFailed.catch(() => {});   // after the start, nobody waits for it
     const connect = () => new Promise((resolve, reject) => {
-      socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/ai/captions`);
+      socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${path}`);
+      socket.binaryType = "arraybuffer";
       const lose = (code, message) => {
         if (started) finish(code, message);
         else reject(fail(message, code));
       };
-      socket.onopen = () => socket.send(JSON.stringify({ type: "start", languages, keywords }));   // the shell checks them
+      socket.onopen = () => tell({ type: "start", ...settings });
       socket.onmessage = ({ data }) => {
         if (over) return;
+        if (typeof data !== "string") {
+          hear?.(data);
+          return;
+        }
         const message = JSON.parse(data);
         if (message.type === "started") {
           started = true;
           resolve();
-        } else if (message.type === "words") {
-          show(message.text, message.draft);
         } else if (message.type === "ended") {
           if (lost) finish(lost.code, lost.message);
           else lose(message.code, message.message);
+        } else {
+          take(message, tell);
         }
       };
       socket.onclose = () => {   // without "ended": VCStage stopped
         if (over) return;
         try {
-          if (words.draft) show(words.text + words.draft, "");   // it does not change any more
+          cutOff?.();
         } finally {
           lose(lost?.code ?? "network", lost?.message ?? NO_SHELL);
         }
       };
     });
-    const open = async () => {
-      if (navigator.locks) free = await takeMicrophone();
-      if (over) return free();   // stopped while it waited
-      microphone = await openMicrophone("即時字幕");
-      if (over) return closeSound();   // stopped while the browser asked the user
-      microphone.getTracks().forEach((track) => { track.onended = loseMicrophone; });
-      context = new AudioContext({ sampleRate: SOUND_RATE });
-      sound = await openSound(context, microphone, (part) => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(part);
-      });
+    const begin = async () => {
+      open?.();
+      await microphone.open();
       if (over) return;
       await connect();
-      if (!stopping) sound.start();
+      if (!stopping) microphone.start();
     };
     try {
-      await Promise.race([open(), finished, startFailed]);   // a stop does not wait, and it is not a failure
+      await Promise.race([begin(), finished, startFailed]);   // a stop does not wait, and it is not a failure
       return { finished, stop };
     } catch (e) {
       finish("failed", "");   // nobody gets this one: the page gets the error
       throw typeof e.code === "string" ? e   // the code of a browser error is a number
-        : fail("這個瀏覽器不能用即時字幕，請改用 Chrome。", "captions_failed");
+        : fail(`這個瀏覽器不能用${use}，請改用 Chrome。`, unusable);
     }
+  }
+
+  // 即時字幕. The rules are in shell/ai_captions.py: it also has the form of the messages.
+  async function captions({ onText, languages, keywords } = {}) {
+    captionsUsed = true;
+    let words = { text: "", draft: "" };
+    const show = (text, draft) => {
+      words = { text, draft };
+      onText?.({ text, draft });
+    };
+    return live({
+      use: "即時字幕",
+      path: "/api/ai/captions",
+      running: captioning,
+      settings: { languages, keywords },
+      stoppedText: "即時字幕停止了。",
+      unusable: "captions_failed",
+      take: ({ type, text, draft }) => {
+        if (type === "words") show(text, draft);
+      },
+      beforeStop: (microphone) => microphone.end(),   // the last sound also becomes words
+      cutOff: () => {
+        if (words.draft) show(words.text + words.draft, "");   // it does not change any more
+      },
+    });
   }
 
   const stopCaptions = () => {
     captionsUsed = true;
     captioning.forEach(({ stop }) => stop());
   };
+
+  // The sound of the AI, in the order in which it comes. It comes faster than it plays.
+  const PLAY_DELAY = 0.05;   // s. After a silence, the first sound waits this long, so the next one is there in time
+
+  function soundPlayer() {
+    const context = new AudioContext({ sampleRate: SOUND_RATE });
+    const items = new Map();   // each sentence of the AI that did not end yet: its pieces { source, from, to }
+    let free = 0;              // when the sound that waits is over, on the clock of context
+    const endOf = (pieces) => pieces.at(-1).to;
+    return {
+      play(item, sound) {   // sound: PCM16 in an ArrayBuffer
+        const points = Float32Array.from(new Int16Array(sound), (point) => point / 32768);
+        if (!points.length || context.state === "closed") return;
+        const now = context.currentTime;
+        items.forEach((pieces, other) => {
+          if (other !== item && endOf(pieces) <= now) items.delete(other);
+        });
+        const buffer = context.createBuffer(1, points.length, SOUND_RATE);
+        buffer.copyToChannel(points, 0);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(context.destination);
+        const from = free > now ? free : now + PLAY_DELAY;
+        free = from + buffer.duration;
+        source.start(from);
+        if (!items.has(item)) items.set(item, []);
+        items.get(item).push({ source, from, to: free });
+      },
+      drop() {   // at once. It returns { item, ms } for each sentence that the user did not hear to its end
+        const now = context.currentTime;
+        const cut = [];
+        items.forEach((pieces, item) => {
+          if (endOf(pieces) <= now) return;
+          const heard = pieces.reduce((sum, { from, to }) => sum + Math.max(0, Math.min(now, to) - from), 0);
+          cut.push({ item, ms: Math.round(heard * 1000) });
+          pieces.forEach(({ source }) => source.stop());
+        });
+        items.clear();
+        free = 0;
+        return cut;
+      },
+      close() {
+        if (context.state !== "closed") context.close().catch(() => {});
+      },
+    };
+  }
+
+  // The functions of the page that the AI of a 即時通話 can use. The page runs them: the shell gets only the definition and,
+  // later, the result. The rules are in shell/ai_call_tools.py: it also makes a result short enough for the AI.
+  const RESULT_LIMIT = 100000;   // characters. A larger message could end the connection
+
+  // tools: what the page gave to ai.call(). It returns { definitions, functions }: the list for the shell, and run of each name.
+  function readTools(tools) {
+    const functions = new Map();
+    for (const tool of Array.isArray(tools) ? tools : []) {
+      if (!tool || typeof tool !== "object" || Array.isArray(tool)) continue;   // the shell checks the rest
+      if (typeof tool.run !== "function") {
+        throw fail(`網頁的功能「${tool.name ?? ""}」沒有要執行的函式。請在 run 寫一個函式，例如 run: ({ kind }) => showMenu(kind)。`, "wrong_tools");
+      }
+      functions.set(tool.name, (values) => tool.run(values));
+    }
+    try {   // JSON leaves the functions out
+      return { definitions: tools && JSON.parse(JSON.stringify(tools)), functions };
+    } catch {
+      throw fail("tools 裡只能寫文字、清單和物件，再加上每一個功能的 run。", "wrong_tools");
+    }
+  }
+
+  // Run a function of the page. It returns the result for the shell: { ok: true, result } or { ok: false, message }, both as text.
+  async function runForCall(run, values) {
+    let result;
+    try {
+      result = await run(values);
+    } catch (e) {
+      let reason = "網頁的程式丟出了讀不懂的錯誤。";
+      try {
+        reason = String(e);
+      } catch {}   // anything can be thrown
+      return { ok: false, message: reason.slice(0, RESULT_LIMIT) };
+    }
+    if (result === undefined || result === null) return { ok: true };
+    let text = result;
+    if (typeof result !== "string") {
+      try {
+        text = JSON.stringify(result);
+      } catch {}   // for example an object that holds itself
+      if (typeof text !== "string") {
+        return { ok: false, message: "函式做完了，但是它回傳的東西不能送給 AI。請回傳文字、數字、清單或簡單的物件，或什麼都不回傳。" };
+      }
+    }
+    return { ok: true, result: text.slice(0, RESULT_LIMIT) };
+  }
+
+  // 即時通話. The rules are in shell/ai_call.py: it also has the form of the messages.
+  async function call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting, words, voice } = {}) {
+    const { definitions, functions } = readTools(tools);
+    let hungUp = false;
+    let turns = [];   // all words of both sides: { who, text, done } for each turn
+    const show = (now) => {
+      turns = now;
+      onWords?.(now);
+    };
+    let player = null;
+    let item = null;   // the sentence of the AI that the next sound belongs to
+    return live({
+      use: "即時通話",
+      path: "/api/ai/call",
+      running: calling,
+      settings: { instructions, tools: definitions, greeting, words, voice },
+      stoppedText: "即時通話結束了。",
+      unusable: "call_failed",
+      audio: { echoCancellation: true },   // without it, the AI hears its own voice and interrupts itself
+      open: () => {
+        stopSpeaking();   // two voices at the same time are hard to understand
+        player = soundPlayer();
+      },
+      take: (message, tell) => {
+        if (message.type === "words") show(message.turns);
+        else if (message.type === "tool") onTool?.({ name: message.name, title: message.title, state: message.state, message: message.message });
+        else if (message.type === "run_tool") {
+          if (hungUp) return;
+          runForCall(functions.get(message.name), message.values).then((answer) => tell({ type: "tool_result", id: message.id, ...answer }));
+        } else if (message.type === "speaking") item = message.item;
+        else if (message.type === "interrupted") player.drop().forEach((heard) => tell({ type: "heard", ...heard }));
+      },
+      hear: (sound) => player.play(item, sound),
+      beforeStop: async (microphone) => {
+        hungUp = true;
+        player.close();
+        microphone.off();
+      },
+      microphoneOff: () => onMicrophoneOff?.(),
+      cutOff: () => {
+        if (turns.some(({ done }) => !done)) show(turns.map((turn) => ({ ...turn, done: true })));   // no more words come
+      },
+      close: () => player?.close(),
+    });
+  }
+
+  const stopCall = () => calling.forEach(({ stop }) => stop());
 
   return {
     yesNo,
@@ -542,5 +886,7 @@ const ai = (() => {
     listen,
     captions,
     stopCaptions,
+    call,
+    stopCall,
   };
 })();

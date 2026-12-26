@@ -9,6 +9,7 @@ import base64
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -35,8 +36,10 @@ def sound(seconds, loud=True):
 
 
 class Page:
+    entry = ENTRY   # another live function has a page of its own: test_ai_call.py
+
     def __init__(self, port, origin=None):
-        self._socket = connect(f"ws://127.0.0.1:{port}{ENTRY}", origin=origin, close_timeout=1, max_size=None,
+        self._socket = connect(f"ws://127.0.0.1:{port}{self.entry}", origin=origin, close_timeout=1, max_size=None,
                                proxy=None).__enter__()
 
     def send(self, **message):
@@ -79,28 +82,36 @@ class Page:
 
 
 @pytest.fixture
-def page(router, folder, monkeypatch):  # noqa: F811
-    """Call page() to open the captions in a browser on this computer. With `folder`, no test reads the key of a real 連結."""
-    vcstage = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=0, lifespan="off", log_level="warning",
+def vcstage(router, folder):  # noqa: F811
+    """VCStage on a real local socket: port, thread and stops(). With `folder`, no test reads the key of a real 連結."""
+    running = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=0, lifespan="off", log_level="warning",
                                             timeout_graceful_shutdown=1))
-    thread = threading.Thread(target=vcstage.run, daemon=True)
+    thread = threading.Thread(target=running.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 5
-    while not vcstage.started and time.monotonic() < deadline:
+    while not running.started and time.monotonic() < deadline:
         time.sleep(0.01)
-    port = vcstage.servers[0].sockets[0].getsockname()[1]
+
+    def stops():
+        running.should_exit = True
+    yield SimpleNamespace(port=running.servers[0].sockets[0].getsockname()[1], thread=thread, stops=stops)
+    stops()
+    thread.join(5)
+
+
+@pytest.fixture
+def page(vcstage):
+    """Call page() to open the captions in a browser on this computer."""
     pages = []
 
-    def open_page(**options):
-        pages.append(Page(port, **options))
+    def open_page(kind=Page, **options):
+        pages.append(kind(vcstage.port, **options))
         return pages[-1]
 
-    open_page.port = port
+    open_page.port = vcstage.port
     yield open_page
     for one in pages:
         one.leaves()
-    vcstage.should_exit = True
-    thread.join(5)
 
 
 @pytest.fixture

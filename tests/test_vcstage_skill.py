@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from shell import ai_captions, page_question, peas_agreement, peas_tools
+from shell import ai_call, ai_call_tools, ai_captions, page_question, peas_agreement, peas_tools
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / ".agents" / "skills" / "vcstage"
@@ -122,10 +122,10 @@ def test_the_limits_of_the_captions_in_the_documents_are_the_limits_of_vcstage()
 @pytest.mark.parametrize("path", [SETUP, REPO / ".env.example", REPO / "shell" / "env_key.py", REPO / "stage" / "ai.js",
                                   SKILL / "SKILL.md", SKILL / "references" / "voice-and-decisions.md"],
                          ids=lambda path: path.name)
-def test_no_document_has_the_list_without_the_captions(path):
+def test_no_document_has_the_list_without_the_live_functions(path):
     text = text_of(path)
-    assert "即時字幕" in text
-    assert re.findall(r"朗讀(?:、|, )語音輸入(?:和| and )決策|(?:這|用|^)三種(?:功能|都| AI)", text, re.MULTILINE) == []
+    assert "即時字幕" in text and "即時通話" in text
+    assert re.findall(r"朗讀(?:、|, )語音輸入(?:(?:、|, )即時字幕)?(?:和| and )決策|(?:這|用|^)[三四]種(?:功能|都| AI|不能用)", text, re.MULTILINE) == []
 
 
 def test_the_teacher_reads_which_model_to_open_and_the_price():
@@ -133,3 +133,82 @@ def test_the_teacher_reads_which_model_to_open_and_the_price():
     line = next(line for line in teacher.splitlines() if "openai@gpt-live-transcribe" in line)
     assert "「即時字幕」" in line and "排第一個" in line
     assert "US$0.017（2026-12-26 的價格）" in teacher
+
+
+# --- 即時通話 in the documents. The explanation in ai.js is in test_ai_call_words.py
+
+
+VOICE = SKILL / "references" / "voice-and-decisions.md"
+
+
+def part_of(path, heading):
+    return text_of(path).split(f"\n{heading}\n")[1].split("\n#")[0]
+
+
+def line_with(text, *words):
+    [line] = [line for line in text.splitlines() if all(word in line for word in words)]
+    return line
+
+
+def test_the_skill_says_when_to_use_a_call_and_when_to_ask_an_agent():
+    choice = part_of(VOICE, "## 用哪一種")
+    assert "`ai.call`" in line_with(choice, "- ", "**用聲音**")
+    assert "`agent.ask`" in line_with(choice, "- ", "**打字**")
+
+
+def test_a_tool_that_deletes_is_not_for_a_call():
+    rule = line_with(part_of(VOICE, "### 即時通話的工具"), "刪除或大量修改資料的工具，不給通話用")
+    assert all(reason in rule for reason in ("聽錯", "救不回來", "複誦", "VCStage 不檢查"))
+    protected = text_of(SKILL / "SKILL.md").split("**保護學生的規則**")[1].split("\n### ")[0]
+    kept = line_with(protected, "刪除或大量修改資料的工具")   # README cannot take it away
+    assert all(words in kept for words in ("即時通話", "聽錯", "救不回來", "VCStage 不檢查"))
+
+
+def test_the_skill_has_the_rules_of_a_call():
+    rules, tools = part_of(VOICE, "## 規則"), part_of(VOICE, "### 即時通話的工具")
+    assert "即時通話" in line_with(rules, "使用者做了動作才呼叫", "掛斷", "重撥")
+    assert "`ai.stopCall()`" in line_with(rules, "等待時也要能按")
+    assert all(words in line_with(rules, "  - 即時通話") for words in ("聲音會送到 AI 服務", "這是 AI 的聲音", "建議戴耳機"))
+    assert "`busy`" in line_with(rules, "**即時通話、即時字幕和語音輸入")
+    assert "重畫" in line_with(tools, "`db.watch`")
+    assert "通話就結束" in line_with(tools, "`stage/`", "重新整理")
+
+
+def test_the_skill_has_the_call_in_the_part_about_the_key():
+    key = part_of(VOICE, "## 課堂金鑰")
+    assert "五種功能都要用課堂金鑰" in key and "不要寫進網頁" in key
+    assert "即時字幕和即時通話用老師開放的第一個 OpenAI 模型" in line_with(key, "`not_open`")
+
+
+def minutes(router_code):
+    return re.search(r"\d+ 分鐘", ai_call.ENTRY.router_codes[router_code][1])[0]
+
+
+def test_the_student_reads_how_a_call_works():
+    call = part_of(SETUP, "### 使用即時通話")
+    ends = line_with(call, "自己掛斷")
+    assert f"一次最多 {minutes('voice_conversation_time_limit')}" in ends
+    assert f"連續 {minutes('voice_conversation_idle')}沒有人說話" in ends and "下課" in ends
+    assert "再按一次" in line_with(call, "斷線")
+    assert "建議戴耳機" in call and "只有開這個專案的電腦能用" in call
+    log = line_with(call, "老師開了對話紀錄")
+    assert all(words in log for words in ("可能看得到", "雙方說的話", "工具填的值和結果"))
+
+
+def test_the_numbers_of_a_call_in_the_skill_are_the_numbers_of_vcstage():
+    text = text_of(VOICE)
+    assert f"最多 {minutes('voice_conversation_time_limit')}" in line_with(text, "- ", "**用聲音**")
+    assert f"{ai_call_tools.PAGE_SECONDS} 秒" in part_of(VOICE, "### 即時通話的工具")
+
+
+def test_the_teacher_reads_which_model_to_open_for_a_call_and_the_price():
+    teacher = text_of(SETUP).split("\n## 給老師")[1]
+    line = line_with(teacher, "`openai@gpt-realtime-2.1-mini`")
+    assert "「語音對話（Realtime）」" in line and "排第一個" in line
+    price = line_with(teacher, "即時通話", "US$")
+    assert all(words in price for words in ("30 個人各用 15 分鐘，約 US$10", "實際可能更高", "2026-12-26 的估計"))
+
+
+@pytest.mark.parametrize("path", [SETUP, REPO / ".env.example", REPO / "stage" / "ai.js", *FILES], ids=lambda path: path.name)
+def test_no_document_has_a_key(path):
+    assert re.findall(r"VCR_API_KEY[ \t]*=[ \t]*[\w-]+|Bearer +\S+|\bsk-\w+", text_of(path)) == []
