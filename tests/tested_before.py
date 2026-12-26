@@ -4,8 +4,8 @@
 
 The workflow Tests asks this after a push to master. It needs GH_TOKEN and GITHUB_REPOSITORY.
 A pull request that passed leaves an artifact with the name tested-<tree>. The tree is git's hash of all the files and
-their names, so the same tree is the same content. The artifact alone proves nothing: a fork can also make one with this
-name. GitHub itself says which repo and which workflow the run belongs to, and a run of a fork never counts.
+their names, so the same tree is the same content. The run must be a passed Tests run of a pull request, and its branch
+must be in this repo. GitHub gives these facts. A run of a fork never counts.
 """
 
 from __future__ import annotations

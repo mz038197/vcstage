@@ -126,7 +126,7 @@ jobs:
         if: env.TESTED_BEFORE == ''
         run: python3 tests/groups.py check results
 
-      # For the push to master after the merge. In a pull request, the checked files are the merge with master.
+      # tests/tested_before.py looks for this name after the merge. In a pull request, the checked files are the merge with master.
       - name: Give these files a name
         id: files
         if: github.event_name == 'pull_request'

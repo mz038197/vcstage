@@ -4,8 +4,10 @@
     python tests/groups.py check results                      make sure that all groups together ran each test once
     python tests/groups.py seconds results                    the seconds of each file, for group_seconds.json
 
-pytest gives the test files, so a new test file goes into a group by itself. When the groups do not end at about the same
-time any more, download the results of a run (gh run download <run> -D results), and write the seconds again.
+pytest gives the test files, so a new test file goes into a group by itself.
+When the groups do not end at about the same time any more, measure again:
+1. Download the results of a run: gh run download <run> -p "results-*" -D results
+2. Write the output of the command `seconds` to tests/group_seconds.json.
 """
 
 from __future__ import annotations
