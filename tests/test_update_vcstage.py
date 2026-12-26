@@ -182,8 +182,17 @@ def built(tmp_path_factory):
     place = tmp_path_factory.mktemp("built")
     with pytest.MonkeyPatch.context() as patch:
         only_the_git_settings_of(place, patch)
-        World(place).build()
+        world = World(place)
+        world.build()
+        make_small(world)
     return place
+
+
+def make_small(world):
+    """Fewer files, because each test copies them: one pack for each repo, and no examples of git hooks."""
+    for repo in (world.template, world.clone, world.project):
+        git(repo, "repack", "-a", "-d", "--quiet")
+        shutil.rmtree(repo / ".git" / "hooks")
 
 
 @pytest.fixture

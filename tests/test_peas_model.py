@@ -7,11 +7,12 @@ from pathlib import Path
 
 import pytest
 import window_project
+from clients import nobody_answers
 from fake_router import ROUTER_TEXT, refusal, router  # noqa: F401 (router is a fixture)
 from fake_router_oauth import LINKED_KEY
 from peas_project import peas, until  # noqa: F401 (peas is a fixture)
 
-from shell import peas_choices, server
+from shell import ai, peas_choices, server
 
 FIRST, SECOND = "openai@fake-chat-1", "openrouter@fake/chat-2"   # the open models of fake_router.py, in its order
 AUTO = {"id": None, "name": "自動"}
@@ -112,9 +113,10 @@ def test_a_message_without_a_list_says_why_and_uses_no_model(peas, router, answe
     assert peas.say("你好")[-1] == {"done": True}
 
 
-def test_without_a_network_the_student_reads_that(peas, router):  # noqa: F811
-    router.stop()
-    error = peas.error()
+def test_without_a_network_the_student_reads_that(peas, monkeypatch):  # noqa: F811
+    with nobody_answers() as address:
+        monkeypatch.setattr(ai, "ROUTER", f"{address}/v1")
+        error = peas.error()
     assert error["code"] == "network" and "連不到 router" in error["error"]
 
 

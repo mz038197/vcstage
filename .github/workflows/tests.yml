@@ -1,8 +1,9 @@
 # The publish workflow starts when the workflow with this name is complete. If you change the name, change it there too.
 name: Tests
 
-# Runs all tests on every pull request and on every push to master.
-# In series they take about 14 minutes, so tests/groups.py divides them into groups that run at the same time.
+# Runs all tests on every pull request, and on a push to master when no pull request passed with the same files.
+# In series they take about 32 minutes, so tests/groups.py divides them into groups that run at the same time, and each
+# group runs four tests at the same time.
 # This workflow needs no secrets.
 
 on:
@@ -28,8 +29,35 @@ env:
   UV_PYTHON: "3.14"
 
 jobs:
+  # After the merge of a pull request, master usually has exactly the files that the pull request passed with. Then the groups
+  # do not run again, and this run passes with that result. A pull request from a fork never counts: tests/tested_before.py
+  # says how. If this job fails, the groups run, but the publish workflow does not start.
+  tested-before:
+    name: tested before
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to find the run of the pull request
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for a pull request that passed with the same files
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tests/tested_before.py | tee -a "$GITHUB_OUTPUT"
+
   group:
     name: group ${{ matrix.group }}
+    needs: tested-before
+    # For a pull request, the job above is skipped and its output is empty.
+    if: ${{ !cancelled() && needs.tested-before.outputs.run == '' }}
     # Some tests run only on Windows. The students also use Windows.
     runs-on: windows-latest
     timeout-minutes: 20
@@ -38,7 +66,7 @@ jobs:
       fail-fast: false
       matrix:
         # To change the number of groups, change only this list.
-        group: [1, 2, 3, 4, 5, 6]
+        group: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,15 +77,18 @@ jobs:
           enable-cache: true
 
       - name: Install Python and dependencies
-        run: uv sync --locked
+        run: |
+          uv sync --locked
+          uv pip install --require-hashes --no-deps -r tests/ci-packages.txt
 
+      # The computer has four processors. Each test goes to the next free process.
       - name: Run the tests of this group
-        run: uv run python tests/groups.py run ${{ matrix.group }} ${{ strategy.job-total }} results/tests.xml
+        run: uv run --no-sync python tests/groups.py run ${{ matrix.group }} ${{ strategy.job-total }} results/tests.xml -n 4 --dist loadgroup
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: results-${{ matrix.group }}
-          path: results/tests.xml
+          path: results
           if-no-files-found: error
           overwrite: true # when somebody runs a failed group again
           retention-days: 7
@@ -65,29 +96,49 @@ jobs:
   # A skipped job counts as passed for GitHub, so this job also runs, and fails, when a group failed.
   every-test-ran:
     name: every test ran
-    needs: group
+    needs: [tested-before, group]
     if: ${{ !cancelled() }}
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      TESTED_BEFORE: ${{ needs.tested-before.outputs.run }}
     steps:
-      - name: Make sure that each group passed
-        run: test "${{ needs.group.result }}" = success
+      - name: Make sure that each group passed, now or in the pull request
+        run: |
+          if [ -n "$TESTED_BEFORE" ]; then
+            echo "::notice::The pull request passed with the same files: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$TESTED_BEFORE"
+          else
+            test "${{ needs.group.result }}" = success
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.TESTED_BEFORE == ''
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-
-      - name: Install Python and dependencies
-        run: uv sync --locked
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.TESTED_BEFORE == ''
         with:
           pattern: results-*
           path: results
 
       - name: Make sure that every test ran one time and no test was skipped
-        run: uv run python tests/groups.py check results
+        if: env.TESTED_BEFORE == ''
+        run: python3 tests/groups.py check results
+
+      # tests/tested_before.py looks for this name after the merge. In a pull request, the checked files are the merge with master.
+      - name: Give these files a name
+        id: files
+        if: github.event_name == 'pull_request'
+        run: |
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SHA" > tested.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'pull_request'
+        with:
+          name: tested-${{ steps.files.outputs.tree }}
+          path: tested.txt
+          if-no-files-found: error
+          overwrite: true # when somebody runs this job again
+          retention-days: 30 # a later merge runs the tests again

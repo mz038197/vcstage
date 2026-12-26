@@ -9,6 +9,7 @@ import sys
 
 import pytest
 import requests
+from clients import is_closed
 
 from shell import server, tool_port
 
@@ -170,9 +171,15 @@ def run_app(tmp_path, monkeypatch):
 
 
 def test_the_app_opens_the_tool_port_and_closes_it_at_the_end(run_app):
-    run_app(lambda: post(run_app.root).raise_for_status())
-    with pytest.raises(requests.ConnectionError):
-        post(run_app.root)
+    seen = []
+
+    def while_open():
+        seen.append(server.STATE.tool_port)
+        post(run_app.root).raise_for_status()
+        assert not is_closed(seen[0])
+
+    run_app(while_open)
+    assert is_closed(seen[0])
 
 
 def test_the_tool_port_stays_on_127_0_0_1_when_the_stage_is_open_to_the_network(run_app):

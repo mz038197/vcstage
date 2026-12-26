@@ -3,7 +3,6 @@ PEAS are not here: fake_peas.py takes the place of its program. The router is a 
 
 import json
 import os
-import socket
 import sys
 import threading
 import time
@@ -160,13 +159,11 @@ class Stage:
     and close VCStage."""
 
     def __init__(self):
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            self.port = free.getsockname()[1]
-        self._server = uvicorn.Server(uvicorn.Config(server.app, port=self.port, log_level="warning", timeout_graceful_shutdown=1))
+        self._server = uvicorn.Server(uvicorn.Config(server.app, port=0, log_level="warning", timeout_graceful_shutdown=1))
         self._thread = threading.Thread(target=self._server.run, daemon=True)
         self._thread.start()
         until(lambda: self._server.started)
+        self.port = self._server.servers[0].sockets[0].getsockname()[1]
 
     def chat(self, text, **more):
         """(the open answer, an iterator over its events)"""

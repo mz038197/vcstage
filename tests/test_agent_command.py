@@ -638,10 +638,10 @@ def write_key(root, text):
 
 
 def test_an_old_key_whose_port_is_closed(tmp_path):
-    with socket.create_server(("127.0.0.1", 0)) as free:
-        port = free.getsockname()[1]
-    write_key(tmp_path, json.dumps({"port": port, "code": "old-code"}))
-    code, answer = run(tmp_path, "status")
+    with socket.socket() as closed:   # it has the port and does not listen, so no other test can get the port
+        closed.bind(("127.0.0.1", 0))
+        write_key(tmp_path, json.dumps({"port": closed.getsockname()[1], "code": "old-code"}))
+        code, answer = run(tmp_path, "status")
     assert (code, answer["code"]) == (1, "not_reached") and "old-code" not in answer["message"]
 
 

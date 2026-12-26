@@ -140,7 +140,7 @@ def test_words_appear_while_the_person_speaks_and_the_final_text_replaces_them(r
     assert one.words() == ("我要一碗芋圓。", "")
     there.words("item_2", "還要")
     assert one.words() == ("我要一碗芋圓。", "還要")
-    assert there.sound == sound(1)
+    there.wait_for(lambda: there.sound == sound(1))   # the words do not wait for the sound
 
 
 def test_the_order_is_right_when_the_second_part_is_final_first(router, page):  # noqa: F811

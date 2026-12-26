@@ -41,6 +41,7 @@ class Vcstage(Project):
         self.port.calls._now = lambda: time.monotonic() + self.later   # a test can let time pass
         self.later = 0.0
         self.read_all = threading.Event()   # set when VCStage has read the events of the reply
+        self.replies: list[tuple[threading.Thread, str]] = []   # each reply of chat(), and its reply_id
 
     def chat(self, *events, reply_id="r1") -> threading.Thread:
         """Send a message. The platform sends these events, and then the reply waits, as for a tool that has no answer."""
@@ -54,6 +55,7 @@ class Vcstage(Project):
 
         self.read_all.clear()
         thread = threading.Thread(target=read, daemon=True)
+        self.replies.append((thread, reply_id))
         thread.start()
         assert self.read_all.wait(5)
         return thread
@@ -100,6 +102,9 @@ def vcstage(tmp_path, platform, monkeypatch):
 
     monkeypatch.setattr(server, "for_browser", watch)
     yield vcstage
+    for thread, reply_id in vcstage.replies:   # an open reply counts in STATE.messages, also in the next test of this process
+        if thread.is_alive():
+            vcstage.stop(thread, reply_id)
     vcstage.port.stop()
     server.STATE.client, server.STATE.chat_session = None, None
     server.STATE.reply, server.STATE.ended_reply, server.STATE.stopped_reply = None, None, None
