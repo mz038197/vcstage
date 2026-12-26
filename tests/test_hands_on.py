@@ -34,6 +34,7 @@ class Platform(FakePlatform):
     def __init__(self):
         super().__init__()
         self.spaces = [{"id": 2, "name": "Vans測試"}]
+        self.total = None   # how many Spaces the platform says there are, when it says a number
         self.logins = 0
         self.refuse = self.account
 
@@ -43,7 +44,8 @@ class Platform(FakePlatform):
             if body != {"email": EMAIL, "password": PASSWORD}:
                 return 401, {"detail": f"wrong password {body['password']}"}
             return 200, {"access_token": "token", "user_id": "7"}
-        return (200, {"spaces": self.spaces}) if path == "/api/v1/spaces" else None
+        total = {} if self.total is None else {"total": self.total}
+        return (200, {"spaces": self.spaces, **total}) if path == "/api/v1/spaces" else None
 
 
 @pytest.fixture
@@ -93,7 +95,7 @@ def test_vcstage_opens_and_is_signed_in(target, platform, opened, tmp_path, caps
     assert opened == [["--no-browser", "--port", "8899"]]
     status = server.AGENT_BUILDER.status()
     assert (status["logged_in"], status["email"], status["base_url"]) == (True, EMAIL, platform.client().base)
-    assert not (tmp_path / ".env").exists()   # the .env of the folder can hold another account
+    assert not (tmp_path / ".env").exists()   # the sign-in writes no account there: it can hold another one
     assert PASSWORD not in "".join(capsys.readouterr())
     assert PASSWORD not in os.environ.values()
 
@@ -113,6 +115,15 @@ def test_an_account_with_other_spaces_does_not_open_vcstage(target, platform, op
 
     assert "只能進「Vans測試」" in str(stop.value)
     assert all(space["name"] in str(stop.value) for space in spaces)
+    assert opened == [] and server.STATE.client is None
+
+
+def test_a_space_that_the_list_does_not_show_also_stops_it(target, platform, opened):
+    save(platform)
+    platform.total = 2
+
+    with pytest.raises(SystemExit, match="只能進「Vans測試」"):
+        hands_on.main([])
     assert opened == [] and server.STATE.client is None
 
 
@@ -167,9 +178,11 @@ def test_save_keeps_nothing_when_an_answer_is_missing(target, monkeypatch, addre
     assert credential.read() is None
 
 
-def test_the_password_cannot_be_a_word_of_the_command(target):
-    with pytest.raises(SystemExit):
-        hands_on.main(["save", PASSWORD])
+@pytest.mark.parametrize("words", [["save", PASSWORD], [PASSWORD], ["--port", PASSWORD]])
+def test_a_password_in_the_command_is_refused_and_not_shown(target, capsys, words):
+    with pytest.raises(SystemExit) as stop:
+        hands_on.main(words)
+    assert PASSWORD not in str(stop.value) + "".join(capsys.readouterr())
     assert credential.read() is None
 
 

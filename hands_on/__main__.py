@@ -17,13 +17,20 @@ import sys
 from hands_on import credential
 from shell import page_question_cleanup, server
 from shell.mitac import MitacClient, MitacError
+from shell.platform_errors import CHECK_SPACE
 
 TEST_SPACE = "Vans測試"
 SAVE = "uv run python -m hands_on save"
 
 
+class Words(argparse.ArgumentParser):
+    def error(self, message: str):
+        """Without the message of argparse: it repeats the wrong word, and that word can be a password."""
+        raise SystemExit("指令不對。密碼不要寫在指令裡。\n" + self.format_usage())
+
+
 def main(words: list[str]) -> None:
-    parser = argparse.ArgumentParser(prog="python -m hands_on", description="實測用：VCStage 用測試帳號自己登入")
+    parser = Words(prog="python -m hands_on", description="實測用：VCStage 用測試帳號自己登入")
     parser.add_argument("action", nargs="?", choices=["start", "save"], default="start")
     parser.add_argument("--port", type=int, default=server.DEFAULT_PORT)
     args = parser.parse_args(words)
@@ -55,12 +62,15 @@ def sign_in() -> None:
     client = MitacClient(account.base_url)
     try:
         client.login(account.email, account.password)
-        spaces = [space["name"] for space in client.list_spaces()]
+        # not list_spaces(): it does not say when the platform has more Spaces than it lists
+        listed, more = client._read_page("/api/v1/spaces", "spaces", CHECK_SPACE, "平台回傳的清單格式不對。")
     except MitacError as error:
         raise SystemExit(f"測試帳號沒有登入：{error}") from None
-    if spaces != [TEST_SPACE]:
-        raise SystemExit(f"停止：測試帳號要只能進「{TEST_SPACE}」，現在能進 {len(spaces)} 個：{'、'.join(spaces)}")
-    # As server.login does, but .env does not change: it can hold the account of somebody else.
+    spaces = [space["name"] for space in listed]
+    if more or spaces != [TEST_SPACE]:
+        rest = "，還有沒列出的" if more else ""
+        raise SystemExit(f"停止：測試帳號要只能進「{TEST_SPACE}」，現在看到 {len(spaces)} 個{rest}：{'、'.join(spaces)}")
+    # As server.login does, but this account does not go into .env: the one of somebody else can be there.
     os.environ.update(MITAC_BASE_URL=account.base_url, MITAC_EMAIL=account.email)
     server.STATE.client = client
     page_question_cleanup.start(client, server.apps_of_project)
