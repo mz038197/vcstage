@@ -107,7 +107,7 @@ def test_the_limits_are_the_limits_of_vcstage():
 def test_the_explanation_says_which_language_the_ai_speaks():
     """The words are in the rule that the AI gets, and in the explanation."""
     told = RULES.partition("- AI 說的語言：")[2].partition("//   - ")[0]
-    for words in ("平常", "台灣中文", "明白寫", "整通電話", "打招呼、複誦和說明失敗", "「你是英文老師」", "不算", "通話中要求換語言", "寫明可以換"):
+    for words in ("平常", "台灣中文", "明白寫", "整通電話", "打招呼、複誦和說明失敗", "「你是英文老師」", "不算", "使用者說別的語言", "通話中要求換語言", "跟著換", "寫明可以換"):
         assert words in ai_call.LANGUAGE_RULE and words in told, words
     assert "不是鎖" in told
 

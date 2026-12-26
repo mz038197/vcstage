@@ -127,10 +127,11 @@ def test_the_fixed_rules_come_before_the_words_of_the_student(router, call):  # 
 
 
 @pytest.mark.parametrize("starts, says", [
-    ("- 平常用台灣中文說話。", ["角色和工作", "明白寫", "什麼語言", "整通電話", "打招呼", "複誦", "失敗"]),
-    ("- 只寫角色", ["「你是英文老師」", "不算", "台灣中文"]),
-    ("- 使用者在通話中要求換語言", ["不要換", "角色和工作寫明可以換時才換"]),
-], ids=["the language", "only a role", "the user asks"])
+    ("- 先決定整通電話", ["角色和工作", "明白寫", "什麼語言", "第一句話", "打招呼", "複誦", "失敗", "不代表你要說中文"]),
+    ("- 沒有寫時", ["台灣中文", "「你是英文老師」", "不算"]),
+    ("- 決定的語言優先", ["使用者說別的語言", "要求換語言", "不要跟著換", "角色和工作寫明可以換時才換"]),
+    ("- 對方還沒說話", ["打招呼", "上面決定的語言"]),
+], ids=["the language", "no language or only a role", "the user speaks another language", "the greeting"])
 def test_the_ai_speaks_another_language_only_when_the_student_wrote_it(router, call, starts, says):  # noqa: F811
     teacher = "你是英文老師，請用英文和我聊天。"
     call().starts(instructions=teacher)
@@ -138,6 +139,14 @@ def test_the_ai_speaks_another_language_only_when_the_student_wrote_it(router, c
     assert rules and not rest   # the words of the student come last, and nothing changes them
     [rule] = [line for line in rules.splitlines() if line.startswith(starts)]
     assert [words for words in says if words not in rule] == []
+
+
+def test_the_language_of_the_student_comes_before_the_usual_one(router, call):  # noqa: F811
+    """The AI greeted in Chinese when the usual language came first (VC-616)."""
+    call().starts()
+    rules, _, _ = settings_at(router)["instructions"].partition(SHOPKEEPER)
+    assert rules.index("明白寫了你用什麼語言說話") < rules.index("平常用台灣中文說話")
+    assert rules.index("平常用台灣中文說話") < rules.index("- 對方還沒說話")
 
 
 def test_without_a_greeting_the_ai_waits_for_the_user(router, call):  # noqa: F811
