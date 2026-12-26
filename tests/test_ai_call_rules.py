@@ -173,6 +173,44 @@ def test_words_is_true_or_false(router, call, words):  # noqa: F811
     assert router.realtime.connections == []
 
 
+# --- the languages of both sides
+
+
+def heard_languages(router):  # noqa: F811
+    there = router.realtime.connection()
+    there.wait_for(lambda: there.sent("session.update"))
+    return there.sent("session.update")[0]["session"]["audio"]["input"].get("transcription")
+
+
+def test_the_languages_of_the_page_go_to_the_router(router, call):  # noqa: F811
+    call().starts(languages=["ja", "zh-tw"])
+    assert heard_languages(router) == {"languages": ["ja", "zh-tw"]}
+
+
+@pytest.mark.parametrize("options", [{}, {"languages": None}], ids=["nothing", "null"])
+def test_without_languages_they_are_chinese_and_english(router, call, options):  # noqa: F811
+    call().starts(**options)
+    assert heard_languages(router) == {"languages": ["zh-tw", "en"]}
+
+
+def test_without_words_the_languages_do_not_go_to_the_router(router, call):  # noqa: F811
+    call().starts(languages=["ja"], words=False)
+    assert heard_languages(router) is None
+
+
+@pytest.mark.parametrize("words", [True, False], ids=["words", "no words"])
+@pytest.mark.parametrize("mock", [False, True], ids=["router", "mock"])
+@pytest.mark.parametrize("languages, says", [
+    ("ja", "清單"), (["ja", 1], "清單"), ([], "至少"), (["zh-TW"], "小寫"), (["en-us"], "代碼"), (["en"] * 11, "最多 10 個"),
+], ids=str)
+def test_wrong_languages_are_refused_in_chinese_and_the_router_gets_no_connection(  # noqa: F811
+        router, call, monkeypatch, mock, languages, says, words):
+    monkeypatch.setattr(server, "MOCK", mock)
+    end = call().asks(languages=languages, words=words).gets()
+    assert end["code"] == "wrong_languages" and says in end["message"]
+    assert router.realtime.connections == [] and router.lists_asked == []
+
+
 def test_the_mock_mode_shows_words_of_both_sides(router, call, monkeypatch):  # noqa: F811
     monkeypatch.setattr(server, "MOCK", True)
     one = call().starts()

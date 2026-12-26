@@ -17,7 +17,7 @@ from test_ai_call_my_tools import project  # noqa: F401 (a fixture)
 from test_ai_captions import page, vcstage  # noqa: F401 (fixtures)
 from window_project import folder  # noqa: F401 (a fixture)
 
-from shell import ai, ai_call, ai_call_tools, my_tools
+from shell import ai, ai_call, ai_call_tools, ai_captions, my_tools
 
 TESTS = Path(__file__).resolve().parent
 AI_JS = TESTS.parent / "stage" / "ai.js"
@@ -77,7 +77,8 @@ def test_each_reason_why_a_call_does_not_start_is_in_the_explanation():
     of_a_call = {code for file in (ai_call, ai_call_tools)
                  for code in re.findall(r'AiError\("(\w+)"', Path(file.__file__).read_text(encoding="utf-8"))}
     of_the_page = {"microphone_blocked", "no_microphone", "microphone_failed", "call_failed", "not_this_computer"}
-    assert codes(STARTS) == set(ai.ERRORS) - {"too_long"} | of_a_call | of_the_page
+    shared = {"wrong_languages"}   # the check of 即時字幕
+    assert codes(STARTS) == set(ai.ERRORS) - {"too_long"} | of_a_call | of_the_page | shared
     assert [code for code in of_the_page if f'"{code}"' not in PROGRAM] == []
 
 
@@ -109,6 +110,13 @@ def test_the_explanation_says_which_language_the_ai_speaks():
     for words in ("平常", "台灣中文", "明白寫", "整通電話", "打招呼、複誦和說明失敗", "「你是英文老師」", "不算", "通話中要求換語言", "寫明可以換"):
         assert words in ai_call.LANGUAGE_RULE and words in told, words
     assert "不是鎖" in told
+
+
+def test_the_explanation_of_the_languages_is_the_one_of_vcstage():
+    told = RULES.partition("- languages：")[2].partition("//   - ")[0]
+    assert f"不寫時是 {json.dumps(list(ai_captions.LANGUAGES))}" in told and f"1 到 {ai_captions.MOST_LANGUAGES} 個" in told
+    assert all(words in told for words in ("雙方會說的語言", '["ja", "zh-tw"]', "不改變 AI 說的語言", "簡體字", "words 是 false"))
+    assert '"wrong_languages"' in STARTS
 
 
 def test_the_explanation_says_when_the_microphone_is_off():

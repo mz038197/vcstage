@@ -172,7 +172,7 @@
 //   ai.stopCall();                          // 掛斷。接通以前的等待和通話中都可以用。沒有通話時也可以呼叫
 //   call.stop();                            // 一樣是掛斷，可以呼叫很多次
 //   const { code, message } = await call.finished;   // 等它結束。message 是結束的原因，可以直接顯示
-//   await ai.call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting: false, words: false, voice: "cedar" });   // 全部的選項
+//   await ai.call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting: false, words: false, languages: ["ja", "zh-tw"], voice: "cedar" });   // 全部的選項
 //   - instructions：AI 是誰、要做什麼。VCStage 會在前面加上固定的規則，所以不用再寫：說話簡短，
 //     改資料以前先複誦並等對方同意，工具失敗時照實說，缺少值時問使用者。
 //   - AI 說的語言：平常是台灣中文。要說別的語言時，在 instructions 明白寫，例如「你是英文老師，請用英文和我聊天」。
@@ -184,7 +184,11 @@
 //   - 雙方的文字每次有變化，就呼叫 onWords(turns)。turns 是全部的話，照順序，每一句是 { who, text, done }。
 //     who 是 "user" 或 "ai"。done 是 true 時，這一句不會再有新的字。每次都是全部，所以直接換掉畫面上的字，不要接在後面。
 //     words 是 false 時只有聲音，不會呼叫 onWords。
-//     字會轉成台灣繁體，少數字可能轉錯，例如「余先生」變成「餘先生」。工具的值和結果不轉。
+//     字會轉成台灣繁體，少數字可能轉錯，例如「余先生」變成「餘先生」。languages 可以讓它不轉。工具的值和結果不轉。
+//   - languages：雙方會說的語言。不寫時是 ["zh-tw", "en"]，所以英文會話不用寫。用小寫的代碼，1 到 10 個。
+//     日文會話要寫 ["ja", "zh-tw"]，使用者說的日文才比較容易寫對，日文的漢字也不會被改壞。
+//     有 "zh-tw"，而且沒有日文或其他中文時，雙方的字才轉成台灣繁體。不轉時，字照 AI 服務給的顯示，所以中文可能有簡體字。
+//     它不改變 AI 說的語言，那要寫在 instructions。words 是 false 時沒有作用，但是格式還是要對。
 //   - onMicrophoneOff：接通以後，麥克風關掉而通話還沒結束時呼叫一次，不管是使用者掛斷，或麥克風斷了。
 //     從這時起，網頁不可以再顯示「通話中」。自己結束、斷線或出錯時，通話直接結束，只有 finished。
 //   - 使用者可以插話，AI 的聲音馬上停。被打斷的那一句，文字是照播放的時間估計的，可能差幾個字。
@@ -229,10 +233,11 @@
 //     "key_missing"、"key_rejected"   沒有課堂金鑰，或金鑰不對、過期
 //     "no_instructions"     沒有寫 instructions
 //     "unknown_voice"       沒有這個聲音，message 會列出可以用的
+//     "wrong_languages"     languages 的格式不對，message 會說怎麼寫
 //     "wrong_tools"         tools 有一個不能用，例如名字不存在、重複，或格式不對。message 會說是哪一個、怎麼改
 //     "bad_request"         greeting 或 words 不是 true 或 false
 //     "time_limit"          15 秒還沒接通
-//     "failed"              AI 服務不能用
+//     "failed"              AI 服務不能用。也可能是它不認識 languages 裡的代碼
 //     "call_failed"         這個瀏覽器不能用
 //     另外有 "network"、"too_many" 和 "not_this_computer"
 //
@@ -975,7 +980,7 @@ const ai = (() => {
   }
 
   // 即時通話. The rules are in shell/ai_call.py: it also has the form of the messages.
-  async function call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting, words, voice } = {}) {
+  async function call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting, words, languages, voice } = {}) {
     const { definitions, functions } = readTools(tools);
     let hungUp = false;
     let turns = [];   // all words of both sides: { who, text, done } for each turn
@@ -989,7 +994,7 @@ const ai = (() => {
       use: "即時通話",
       path: "/api/ai/call",
       running: calling,
-      settings: { instructions, tools: definitions, greeting, words, voice },
+      settings: { instructions, tools: definitions, greeting, words, languages, voice },
       stoppedText: "即時通話結束了。",
       unusable: "call_failed",
       audio: { echoCancellation: true },   // without it, the AI hears its own voice and interrupts itself
