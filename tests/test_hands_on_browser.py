@@ -112,7 +112,8 @@ def run(vcstage):
 
 def stops(vcstage, monkeypatch, words):
     """The command stops with these words, and it leaves no browser data."""
-    monkeypatch.setattr(browser, "SIGN_IN", 3.0)
+    if "登出" not in words:   # that page must sign in first, so it has the full time
+        monkeypatch.setattr(browser, "SIGN_IN", 3.0)
     with pytest.raises(SystemExit, match=words) as stop:
         run(vcstage)
     assert PASSWORD not in str(stop.value) and TOKEN not in str(stop.value)
@@ -193,7 +194,8 @@ with browser.signed_in(Account(base, {EMAIL!r}, "x"), {TOKEN!r}, base):
     with subprocess.Popen([sys.executable, "-c", code], cwd=REPO, stdout=subprocess.PIPE, text=True) as program:
         number = program.stdout.readline().strip()
         assert number and (folder / "lockfile").exists()
-        subprocess.run([*command, number], check=True, capture_output=True)
+        # no check of its answer: a child that ends by itself in this moment is an error for taskkill
+        subprocess.run([*command, number], capture_output=True)
         end = time.monotonic() + 20
         while folder.exists() and time.monotonic() < end:   # Windows keeps "lockfile" while Chrome runs
             time.sleep(0.1)
@@ -211,8 +213,22 @@ def test_chrome_writes_no_cookie_into_a_file(platform, commands):
         clean.call("Browser.close")
         clean.process.wait(20)
         files = [path for path in chrome.FOLDER.rglob("*") if path.is_file()]
-        assert files and not [path for path in files if b"access_token" in path.read_bytes()
-                              or TOKEN.encode() in path.read_bytes()]
+        found = [(path, content(path)) for path in files]
+        assert found and not [path for path, data in found if b"access_token" in data or TOKEN.encode() in data]
+
+
+def content(path):
+    """The last helper programs of Chrome can still hold or delete a file for a moment."""
+    end = time.monotonic() + 10
+    while True:
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return b""
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.1)
 
 
 def test_data_that_an_earlier_stop_left_is_deleted(commands):
