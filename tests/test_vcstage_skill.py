@@ -196,7 +196,7 @@ def test_the_student_reads_how_to_ask_for_another_language_in_a_call():
     call = part_of(SETUP, "### 使用即時通話")
     line = line_with(call, "平常說台灣中文")
     assert all(words in line for words in ("別的語言", "告訴 Coding Agent", "英文"))
-    assert "簡體字" in line_with(call, "- 日文會話的字")
+    assert all(words in line_with(call, "- 日文會話") for words in ("設定語言", "沒有設定時", "可能被改壞", "簡體字"))
 
 
 def test_the_skill_has_the_call_in_the_part_about_the_key():
