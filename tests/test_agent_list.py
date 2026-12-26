@@ -10,6 +10,7 @@ import pytest
 from clients import this_computer
 
 from shell import agent_list, server
+from shell.page_hint import PageHint
 
 PIRATE = {"name": "海盜店長", "purpose": "用海盜的口氣和客人聊天", "app_id": 76, "app_name": "pirate_shop"}
 TEACHER = {"name": "出題老師", "purpose": "", "app_id": 81, "app_name": "quiz_teacher"}
@@ -94,6 +95,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(server.STATE, "client", FakeClient())
     monkeypatch.setattr(server.STATE, "chat_session", None)
     monkeypatch.setattr(server.STATE, "chat_session_app", None)
+    monkeypatch.setattr(server, "PAGE_HINT", PageHint())   # the hint of a page must not reach the next test
     return Project(tmp_path, server.STATE.client)
 
 
