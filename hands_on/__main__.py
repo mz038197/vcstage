@@ -1,0 +1,80 @@
+"""VCStage for the hands-on test: it signs in to Agent Builder by itself with the test account.
+
+    uv run python -m hands_on save           Vans saves the account in the Windows Credential Manager, in a terminal
+    uv run python -m hands_on [--port 8790]  start VCStage signed in. It opens no browser
+
+An agent runs only the second one. The password is only in the Credential Manager and, for a moment, in the memory:
+not in a file, not in a log and not in the command. Students do not get this folder, and they sign in as before.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import os
+import sys
+
+from hands_on import credential
+from shell import page_question_cleanup, server
+from shell.mitac import MitacClient, MitacError
+from shell.platform_errors import CHECK_SPACE
+
+TEST_SPACE = "Vans測試"
+SAVE = "uv run python -m hands_on save"
+
+
+class Words(argparse.ArgumentParser):
+    def error(self, message: str):
+        """Without the message of argparse: it repeats the wrong word, and that word can be a password."""
+        raise SystemExit("指令不對。密碼不要寫在指令裡。\n" + self.format_usage())
+
+
+def main(words: list[str]) -> None:
+    parser = Words(prog="python -m hands_on", description="實測用：VCStage 用測試帳號自己登入")
+    parser.add_argument("action", nargs="?", choices=["start", "save"], default="start")
+    parser.add_argument("--port", type=int, default=server.DEFAULT_PORT)
+    args = parser.parse_args(words)
+    if args.action == "save":
+        save()
+        return
+    sign_in()
+    sys.argv[1:] = ["--no-browser", "--port", str(args.port)]
+    server.main()
+
+
+def save() -> None:
+    base_url = input("平台網址（http:// 開頭）：").strip().rstrip("/")
+    email = input("測試帳號的 Email：").strip()
+    password = getpass.getpass("密碼（打字時不會顯示）：")
+    if not base_url.startswith(("http://", "https://")) or not email or not password:
+        raise SystemExit("沒有存。網址要用 http:// 或 https:// 開頭，Email 和密碼不能空白。")
+    credential.save(credential.Account(base_url, email, password))
+    print("存好了。以後改密碼時，再執行一次這個指令。")
+
+
+def sign_in() -> None:
+    """Sign in one time, and stop when the account can enter another Space than the test Space."""
+    if server.MOCK:
+        raise SystemExit("現在是模擬模式。請先拿掉 MITAC_MOCK，再試一次。")
+    account = credential.read()
+    if account is None:
+        raise SystemExit(f"還沒有存測試帳號。請 Vans 在終端機執行：{SAVE}")
+    client = MitacClient(account.base_url)
+    try:
+        client.login(account.email, account.password)
+        # not list_spaces(): it does not say when the platform has more Spaces than it lists
+        listed, more = client._read_page("/api/v1/spaces", "spaces", CHECK_SPACE, "平台回傳的清單格式不對。")
+    except MitacError as error:
+        raise SystemExit(f"測試帳號沒有登入：{error}") from None
+    spaces = [space["name"] for space in listed]
+    if more or spaces != [TEST_SPACE]:
+        rest = "，還有沒列出的" if more else ""
+        raise SystemExit(f"停止：測試帳號要只能進「{TEST_SPACE}」，現在看到 {len(spaces)} 個{rest}：{'、'.join(spaces)}")
+    # As server.login does, but this account does not go into .env: the one of somebody else can be there.
+    os.environ.update(MITAC_BASE_URL=account.base_url, MITAC_EMAIL=account.email)
+    server.STATE.client = client
+    page_question_cleanup.start(client, server.apps_of_project)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
