@@ -6,10 +6,12 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 import zipfile
 from pathlib import Path
 
 import pytest
+from packaging.markers import Marker
 
 from test_update_vcstage import (PROGRAM, SECRET, World, contents, git, only_the_git_settings_of, section, world,  # noqa: F401
                                  write)
@@ -42,6 +44,7 @@ dependencies = [
 [dependency-groups]
 dev = ["checks>=1.0"]
 '''
+REPO = Path(__file__).resolve().parent.parent
 TITLE = "留著你加的 Python 套件"
 
 
@@ -77,7 +80,7 @@ def built(tmp_path_factory):
         only_the_git_settings_of(place, patch)
         only_our_packages(place, patch)
         make_packages(place / "packages", "web 1.0", "old_one 1.0", "checks 1.0", "tools 1.0", "limits 2.0", "limits 3.0",
-                      "graphs 1.0 web", "My_Maps 1.0")
+                      "graphs 1.0 web", "My_Maps 1.0", "opencc 1.4.2")
         made = World(place)
         made.build()
         for number, text in (("3", FIRST), ("4", SECOND)):
@@ -419,6 +422,45 @@ def test_the_check_opens_the_project_that_it_gets_and_not_another_one(tmp_path, 
             "print(app_opens.why_it_does_not_open(Path('good')))")
     done = subprocess.run([sys._base_executable, "-I", "-c", code], cwd=tmp_path, env={**os.environ, **OTHER}, capture_output=True)
     assert done.stdout.decode("utf-8", "replace").strip() == "None", done.stderr.decode("utf-8", "replace")
+
+
+# --- opencc (VC-600), which not every computer can install
+def opencc_line():
+    settings = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    line, = [line for line in settings["project"]["dependencies"] if line.startswith("opencc")]
+    return line
+
+
+@pytest.mark.parametrize("system, machine, python, is_needed", [
+    ("win32", "AMD64", "3.10", True), ("win32", "AMD64", "3.14", True), ("win32", "ARM64", "3.12", False),
+    ("win32", "AMD64", "3.15", False), ("win32", "ARM64", "3.15", False), ("win32", "AMD64", "3.16", False),
+    ("darwin", "arm64", "3.14", True), ("darwin", "arm64", "3.15", False), ("linux", "x86_64", "3.14", True),
+    ("linux", "x86_64", "3.15", False)])
+def test_our_lock_asks_for_opencc_only_where_it_can_be_installed(system, machine, python, is_needed):
+    """opencc 1.4.2 has no wheel for Windows ARM, and none for Python 3.15 or later."""
+    packages = tomllib.loads((REPO / "uv.lock").read_text(encoding="utf-8"))["package"]
+    asking = [(package["name"], need) for package in packages for need in package.get("dependencies", [])
+              if need["name"] == "opencc"]
+    assert [name for name, _ in asking] == ["vcstage"]
+    computer = {"sys_platform": system, "platform_machine": machine, "python_version": python,
+                "python_full_version": f"{python}.0"}
+    assert Marker(asking[0][1]["marker"]).evaluate(computer) == is_needed
+
+
+@pytest.mark.parametrize("own_package", [False, True])
+def test_an_update_brings_opencc_into_an_old_project(world, own_package):
+    write(world.template, {"pyproject.toml": SECOND.replace('    "web>=1.0",', f'''    "web>=1.0",
+    "{opencc_line()}",''')})
+    uv(world.template, "lock")
+    world.publish({}, "5")
+    if own_package:
+        add(world, "graphs==1.0")
+    assert "opencc" not in versions(world)
+    world.ok("start")
+    world.ok("finish")
+    assert f'"{opencc_line()}"' in world.text("pyproject.toml")
+    assert versions(world)["opencc"] == "1.4.2" and ("graphs" in versions(world)) == own_package
+    uv(world.project, "lock", "--check")
 
 
 # --- the Python that runs the program

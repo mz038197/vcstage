@@ -1,5 +1,6 @@
-"""The WebSocket part of the fake router, for each live function (docs/adr/0015): GET /v1/realtime with an upgrade. What only
-即時字幕 has is in fake_router_captions.py, and what only 即時通話 has is in fake_router_call.py.
+"""The WebSocket part of the fake router, for each live function (docs/adr/0015): GET /v1/realtime, or an address
+below it, with an upgrade. What only one function has is in fake_router_captions.py, fake_router_call.py and
+fake_router_translation.py.
 
 As in vans_coding_router, it accepts the connection first and looks at the key after that, so "connected" is not "started".
 A refusal is one error event, and then the close with 1008 and the code as its reason: _close_realtime in
@@ -31,7 +32,8 @@ class Realtime:
     """The connections that VCStage opened, the oldest first."""
 
     def __init__(self, own_words, functions):
-        """functions: the intent in the address of a function ("" without one), and its kind of Connection."""
+        """functions: its kind of Connection for each function. Its name is the intent in the address ("" without one), or
+        the path when that is not PATH."""
         self.functions = functions
         self.connections: list[Connection] = []
         self.refuses = None       # a code: the router refuses each new connection with it, before the start
@@ -39,6 +41,7 @@ class Realtime:
         self.names_model = True   # False: a router that sends no session.update of its own
         self.starts = True        # False: no answer to the session.update of VCStage
         self.refuses_settings = None   # a code: OpenAI refuses the session.update of VCStage, and the connection stays open
+        self.answers_close = True   # False: no answer to the session.close of VCStage (即時口譯)
         self.reads = True         # False: the router hangs after the start
         self.go_on = threading.Event()   # it ends the hanging
         self.own_words = own_words   # the message of a refusal: no page may get it
@@ -52,8 +55,8 @@ class Realtime:
         return self.connections[number]
 
     def serve(self, sock, refusal_of):
-        """One connection, from its first byte to its end. The caller has not read from sock. refusal_of(intent, key,
-        model) gives the code when the router refuses this key or this model."""
+        """One connection, from its first byte to its end. The caller has not read from sock. refusal_of(function,
+        key, model) gives the code when the router refuses this key or this model."""
         http = ServerConnection(sock, ServerProtocol(), self._server, close_timeout=1)
         redirect = self.redirects
 
@@ -68,12 +71,13 @@ class Realtime:
         if http.response is None or http.response.status_code != 101:   # VCStage went away, or the redirect
             http.close_socket()
             return
-        intent = dict(parse_qsl(urlsplit(http.request.path).query)).get("intent", "")
-        connection = self.functions.get(intent, Connection)(http, self._changed)
+        address = urlsplit(http.request.path)
+        function = dict(parse_qsl(address.query)).get("intent", "") if address.path == PATH else address.path
+        connection = self.functions.get(function, Connection)(http, self._changed)
         with self._changed:
             self.connections.append(connection)
             self._changed.notify_all()
-        code = self.refuses or refusal_of(intent, connection.key, connection.query.get("model"))
+        code = self.refuses or refusal_of(function, connection.key, connection.query.get("model"))
         if code:
             connection.fails(code, self.own_words)
         if self.reads:
@@ -93,6 +97,7 @@ class Realtime:
 class Connection:
     """One connection. Each function can give its own session."""
     session_type = "realtime"
+    sound_event = "input_audio_buffer.append"
     first_settings = {}   # the session after the session.update of the router itself
 
     def __init__(self, http, changed):
@@ -115,7 +120,7 @@ class Connection:
 
     @property
     def sound(self):
-        return b"".join(base64.b64decode(event["audio"], validate=True) for event in self.sent("input_audio_buffer.append"))
+        return b"".join(base64.b64decode(event["audio"], validate=True) for event in self.sent(self.sound_event))
 
     def wait_for(self, ready):
         """Wait until ready() is true. It looks after each event of VCStage."""
@@ -138,6 +143,10 @@ class Connection:
     def drops(self):
         """The connection is lost, without a close."""
         self._http.close_socket()
+
+    def is_read(self):
+        """VCStage read all that the router said. It answers a ping only after it read what came before."""
+        return self._http.ping().wait(WAIT)
 
     # --- what the router does by itself
 

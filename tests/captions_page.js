@@ -1,6 +1,6 @@
 // A page with stage/ai.js, for tests/test_ai_captions_page.py: node captions_page.js <ai.js> <test>
 // The browser parts are fakes: the test is the user, the microphone and VCStage. The sound code of ai.js runs for real.
-// captions_rules_page.js and call_page.js use the same page for their own tests.
+// captions_rules_page.js, call_page.js and interpret_page.js use the same page for their own tests.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");

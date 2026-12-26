@@ -1,4 +1,4 @@
-"""一直開著連線的聲音功能（即時字幕和即時通話）共用的部分：和 router 的 WebSocket、麥克風的鎖，和網頁那一邊從連上到結束的順序
+"""一直開著連線的聲音功能（即時字幕、即時通話和即時口譯）共用的部分：和 router 的 WebSocket、麥克風的鎖，和網頁那一邊從連上到結束的順序
 （docs/adr/0015）。金鑰和模型的選法在 ai_access.py，錯誤的說明在 ai.py。
 
 每一種功能用 Entry 寫出它在 router 的入口：網址、模型清單、什麼時候算開始，和 router 的 code。
@@ -31,6 +31,8 @@ from .page_question import PageLeft
 
 TRANSCRIPT = "conversation.item.input_audio_transcription."   # 使用者的文字：後面是 delta、completed 或 failed
 RATE = 24000             # 每秒幾個聲音的點。每一點 2 個 byte（PCM16、單聲道）
+
+MOST_BYTES = 16 * 1024 * 1024   # router 的一個事件最多這麼大，和 router 從 OpenAI 收的上限一樣。聲音可以很長
 
 # 等待的上限。估計值。
 CLOSE_SECONDS = 0.5      # 關掉 router 的連線時，等它回答。要比 VCStage 關閉時等的 1 秒短
@@ -225,7 +227,7 @@ class RouterLine:
     async def _open(self, key: str, model: str, session: dict, secure: ssl.SSLContext | None) -> None:
         connection = self._connection = await DirectConnect(
             self._entry.address(model), additional_headers={"Authorization": f"Bearer {key}"}, ssl=secure,
-            logger=SILENT_LOG, compression=None, open_timeout=None, close_timeout=CLOSE_SECONDS)
+            logger=SILENT_LOG, compression=None, max_size=MOST_BYTES, open_timeout=None, close_timeout=CLOSE_SECONDS)
         try:
             with suppress(ConnectionClosed):   # router 可能已經拒絕並關閉。原因還沒讀，在下面的 recv()
                 await self.send({"type": "session.update", "session": session})

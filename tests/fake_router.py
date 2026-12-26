@@ -1,6 +1,6 @@
 """The classroom router on a real local socket, for 朗讀, 語音輸入 and 決策 (docs/adr/0012). For 連結 it has the entries of
-fake_router_oauth.py, and for 即時字幕 and 即時通話 the WebSocket of fake_router_realtime.py with
-fake_router_captions.py and fake_router_call.py.
+fake_router_oauth.py, and for 即時字幕, 即時通話 and 即時口譯 the WebSocket of fake_router_realtime.py with
+fake_router_captions.py, fake_router_call.py and fake_router_translation.py.
 
 It only keeps what VCStage sends and gives the answer that the test chose. The bodies of refusal() have the form of
 vans_coding_router: make_openai_error_body in src/presentation/fastapi/openai_errors.py.
@@ -25,6 +25,8 @@ from fake_router_captions import CaptionsConnection
 from fake_router_oauth import OAuth
 from fake_router_realtime import PATH as REALTIME
 from fake_router_realtime import Realtime
+from fake_router_translation import PATH as TRANSLATIONS
+from fake_router_translation import TranslationConnection
 
 from shell import ai, ai_access, server
 
@@ -34,7 +36,8 @@ GOOGLE_SPEECH = "openrouter@google/gemini-3.8-flash-tts"   # the model of 朗讀
 CLOSED = {"/v1/audio/speech": "tts_disabled", "/v1/audio/transcriptions": "speech_transcription_disabled",
           "/v1/decisions": "decision_disabled",
           "/v1/realtime/transcription": "realtime_transcription_disabled",
-          "/v1/realtime": "voice_conversation_disabled"}   # path: the code when its shelf is empty
+          "/v1/realtime": "voice_conversation_disabled",
+          TRANSLATIONS: "realtime_translation_disabled"}   # path: the code when its shelf is empty
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,7 @@ class FakeRouter:
                         "/v1/audio/transcriptions": ["openai@fake-listen-1", "openai@fake-listen-2"],
                         "/v1/decisions": ["openrouter@fake/decide-1", "openrouter@fake/decide-2"],
                         "/v1/realtime/transcription": ["openai@fake-captions-1", "openai@fake-captions-2"],   # 即時字幕
+                        TRANSLATIONS: ["openai@fake-translate-1", "openai@fake-translate-2"],   # 即時口譯
                         "/v1/realtime": ["openai@fake-call-1", "openai@fake-call-2"],   # 即時通話
                         "/v1": ["openai@fake-chat-1", "openrouter@fake/chat-2"]}   # the list of /v1/models: for a PEAS agent
         self.arrived = threading.Event()      # set when a request arrived
@@ -67,7 +71,8 @@ class FakeRouter:
         self.may_answer.set()
         self.closed = threading.Event()       # set when VCStage closed the connection of a held request
         self.chat = None                      # the model of a PEAS agent: see stream(). None: answers() counts for it too
-        self.realtime = Realtime(ROUTER_TEXT, {CAPTIONS: CaptionsConnection, CALL: CallConnection})
+        self.realtime = Realtime(ROUTER_TEXT, {CAPTIONS: CaptionsConnection, CALL: CallConnection,
+                                               TRANSLATIONS: TranslationConnection})
         self.answers()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
@@ -107,11 +112,13 @@ class FakeRouter:
         open_now = self.shelves[path] if self.picked else ["vcr-auto"]
         return None if model_in(body) in open_now else (403, refusal("model_not_allowed"))
 
-    def refusal_of_live(self, intent, key, model):
-        """The code when the router refuses a connection with this intent."""
-        if intent == CAPTIONS:
+    def refusal_of_live(self, function, key, model):
+        """The code when the router refuses a connection of this function: see Realtime."""
+        if function == CAPTIONS:
             return self.refusal_of_captions(key, model)
-        if intent == CALL:
+        if function == TRANSLATIONS:
+            return self.refusal_on_shelf(TRANSLATIONS, "realtime_translation_not_supported", key, model)
+        if function == CALL:
             return self.refusal_on_shelf("/v1/realtime", "voice_conversation_not_supported", key, model)
         return "invalid_intent"   # no function of VCStage asks for this
 
@@ -220,8 +227,8 @@ class FakeRouter:
     def _handler(router):
         class Handler(BaseHTTPRequestHandler):
             def handle(self):
-                start = self.connection.recv(len(REALTIME) + 5, socket.MSG_PEEK)
-                if start in (f"GET {REALTIME}?".encode(), f"GET {REALTIME} ".encode()):
+                start = self.connection.recv(len(TRANSLATIONS) + 5, socket.MSG_PEEK).decode("latin-1")
+                if any(start.startswith((f"GET {path}?", f"GET {path} ")) for path in (REALTIME, TRANSLATIONS)):
                     router.realtime.serve(self.connection, router.refusal_of_live)
                 else:
                     super().handle()

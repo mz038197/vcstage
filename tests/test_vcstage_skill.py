@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from shell import ai_call, ai_call_tools, ai_captions, page_question, peas_agreement, peas_tools
+from shell import ai_call, ai_call_tools, ai_captions, ai_interpret, page_question, peas_agreement, peas_tools
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / ".agents" / "skills" / "vcstage"
@@ -124,8 +124,9 @@ def test_the_limits_of_the_captions_in_the_documents_are_the_limits_of_vcstage()
                          ids=lambda path: path.name)
 def test_no_document_has_the_list_without_the_live_functions(path):
     text = text_of(path)
-    assert "即時字幕" in text and "即時通話" in text
-    assert re.findall(r"朗讀(?:、|, )語音輸入(?:(?:、|, )即時字幕)?(?:和| and )決策|(?:這|用|^)[三四]種(?:功能|都| AI|不能用)", text, re.MULTILINE) == []
+    assert "即時字幕" in text and "即時通話" in text and "即時口譯" in text
+    assert re.findall(r"朗讀(?:、|, )語音輸入(?:(?:、|, )即時字幕)?(?:(?:、|, )即時通話)?(?:和| and )決策|(?:這|用|^)[三四五]種(?:功能|都| AI|不能用)",
+                      text, re.MULTILINE) == []
 
 
 def test_the_teacher_reads_which_model_to_open_and_the_price():
@@ -169,19 +170,19 @@ def test_the_skill_has_the_rules_of_a_call():
     assert "即時通話" in line_with(rules, "使用者做了動作才呼叫", "掛斷", "重撥")
     assert "`ai.stopCall()`" in line_with(rules, "等待時也要能按")
     assert all(words in line_with(rules, "  - 即時通話") for words in ("聲音會送到 AI 服務", "這是 AI 的聲音", "建議戴耳機"))
-    assert "`busy`" in line_with(rules, "**即時通話、即時字幕和語音輸入")
+    assert "`busy`" in line_with(rules, "**即時通話、即時字幕、即時口譯和語音輸入")
     assert "重畫" in line_with(tools, "`db.watch`")
     assert "通話就結束" in line_with(tools, "`stage/`", "重新整理")
 
 
 def test_the_skill_has_the_call_in_the_part_about_the_key():
     key = part_of(VOICE, "## 課堂金鑰")
-    assert "五種功能都要用課堂金鑰" in key and "不要寫進網頁" in key
-    assert "即時字幕和即時通話用老師開放的第一個 OpenAI 模型" in line_with(key, "`not_open`")
+    assert "六種功能都要用課堂金鑰" in key and "不要寫進網頁" in key
+    assert "即時字幕、即時通話和即時口譯用老師開放的第一個 OpenAI 模型" in line_with(key, "`not_open`")
 
 
-def minutes(router_code):
-    return re.search(r"\d+ 分鐘", ai_call.ENTRY.router_codes[router_code][1])[0]
+def minutes(router_code, function=ai_call):
+    return re.search(r"\d+ 分鐘", function.ENTRY.router_codes[router_code][1])[0]
 
 
 def test_the_student_reads_how_a_call_works():
@@ -207,6 +208,64 @@ def test_the_teacher_reads_which_model_to_open_for_a_call_and_the_price():
     assert "「語音對話（Realtime）」" in line and "排第一個" in line
     price = line_with(teacher, "即時通話", "US$")
     assert all(words in price for words in ("30 個人各用 15 分鐘，約 US$10", "實際可能更高", "2026-12-26 的估計"))
+
+
+# --- 即時口譯 in the documents. The explanation in ai.js is in test_ai_interpret_words.py
+
+
+NOTICE = "聲音會送到 AI 服務翻譯。翻譯是 AI 語音，會模仿說話的人的語氣。"
+INTERPRET_LIMIT, INTERPRET_QUIET = (minutes(f"realtime_translation_{code}", ai_interpret) for code in ("time_limit", "idle"))
+
+
+def test_the_skill_says_when_to_use_each_function_that_hears_a_person():
+    choice = part_of(VOICE, "## 用哪一種")
+    assert "`ai.interpret`" in line_with(choice, "| ", "即時口譯")
+    assert "語音輸入" in line_with(choice, "- ", "**放進輸入框**")
+    assert "即時字幕" in line_with(choice, "- ", "**一直顯示**")
+    other = line_with(choice, "- ", "**別的語言**")
+    assert "`ai.interpret`" in other and f"最多 {INTERPRET_LIMIT}" in other
+    assert "即時通話" in line_with(choice, "- ", "**用聲音**") and "即時口譯只翻譯，不會回答" in choice
+
+
+def test_the_skill_has_the_rules_of_an_interpretation():
+    rules = part_of(VOICE, "## 規則")
+    assert "即時口譯" in line_with(rules, "使用者做了動作才呼叫", "自動停止", "不可以自己重新開始")
+    assert "`ai.stopInterpreting()`" in line_with(rules, "等待時也要能按")
+    assert "即時口譯" in line_with(rules, "`finished` 的 `message`")
+    assert all(words in line_with(rules, "  - 即時口譯") for words in (NOTICE, "正在口譯", "戴耳機"))
+    assert all(words in line_with(rules, "即時口譯", "使用者按了才存") for words in ("VCStage 不存聲音和文字", "「存起來」", "資料庫"))
+    assert "`busy`" in line_with(rules, "**即時通話、即時字幕、即時口譯和語音輸入不可以同時用**")
+    assert "即時口譯" in line_with(rules, "不可以朗讀", "`busy`")
+    assert "先停止" in line_with(rules, "**即時口譯一次一個方向")
+
+
+def test_the_example_has_the_text_of_the_skill_next_to_the_button():
+    assert NOTICE in text_of(REPO / "stage" / "ai.js")
+
+
+def test_the_student_reads_how_an_interpretation_works():
+    interpret = part_of(SETUP, "### 使用即時口譯")
+    ends = line_with(interpret, "它會自己停")
+    assert f"一次最多 {INTERPRET_LIMIT}" in ends and f"連續 {INTERPRET_QUIET}沒有新的譯文" in ends and "下課" in ends
+    assert "再按一次" in line_with(interpret, "斷線")
+    assert "戴耳機" in line_with(interpret, "聽的人")
+    assert "只有開這個專案的電腦能用" in interpret
+    assert all(words in line_with(interpret, "老師開了對話紀錄") for words in ("可能看得到譯文", "打開原文", "也看得到原文"))
+    assert "簡體" in line_with(interpret, "Windows ARM", "Python 是 3.15 以上")
+    assert "VCStage 不存聲音和文字" in interpret
+
+
+def test_the_student_reads_about_each_language():
+    line = line_with(part_of(SETUP, "### 使用即時口譯"), "平常翻成英文")
+    assert [name for name in ai_interpret.LANGUAGES.values() if name not in line] == []
+
+
+def test_the_teacher_reads_which_model_to_open_for_an_interpretation_and_the_price():
+    teacher = text_of(SETUP).split("\n## 給老師")[1]
+    line = line_with(teacher, "`openai@gpt-realtime-translate`")
+    assert "「即時口譯」" in line and "排第一個" in line
+    price = line_with(teacher, "即時口譯", "US$")
+    assert all(words in price for words in ("每分鐘約 US$0.034", "安靜", "打開原文時，每分鐘多約 US$0.017", "2026-12-26 的價格"))
 
 
 @pytest.mark.parametrize("path", [SETUP, REPO / ".env.example", REPO / "stage" / "ai.js", *FILES], ids=lambda path: path.name)
