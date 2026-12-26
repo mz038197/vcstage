@@ -4,6 +4,7 @@ shell/taiwan.py, and test_ai_captions_taiwan.py has their cases. The values and 
 As in test_ai_call.py, the test is the page and the router is a local fake. The router gives simplified characters.
 """
 
+import pytest
 from fake_router import router  # noqa: F401 (router is a fixture)
 from test_ai_call import call  # noqa: F401 (a fixture)
 from test_ai_call_my_tools import answers_with, asked, project, results, talk  # noqa: F401 (project and talk are fixtures)
@@ -30,6 +31,25 @@ def test_the_words_of_both_sides_are_traditional_as_a_draft_and_at_the_end(route
     shows(one, ai, ("user", "我要兩個", False))
     there.user_words("user_1", "我要两个面包。")
     shows(one, ai, ("user", "我要兩個麵包。", True))
+
+
+@pytest.mark.parametrize("languages, text", [
+    (["zh-tw", "en"], "過國"), (["ja", "zh-tw"], "过国"), (["en"], "过国"), (["zh-tw", "zh-cn"], "过国"), (["yue", "zh-tw"], "过国"),
+], ids=str)
+def test_the_languages_of_the_page_decide_for_both_sides(router, call, languages, text):  # noqa: F811
+    one = call().starts(languages=languages)
+    there = router.realtime.connection()
+    there.all_words("item_1", "过国")
+    there.user_words("user_1", "过国")
+    shows(one, ("ai", text, True), ("user", text, True))
+
+
+def test_japanese_characters_do_not_change(router, call):  # noqa: F811
+    one = call().starts(languages=["ja", "zh-tw"])
+    there = router.realtime.connection()
+    there.all_words("item_1", "学校の図書館で会いましょう。")
+    there.user_words("user_1", "国会の写真を見ました。")
+    shows(one, ("ai", "学校の図書館で会いましょう。", True), ("user", "国会の写真を見ました。", True))
 
 
 def test_a_word_in_two_parts_is_converted_as_one(router, call):  # noqa: F811

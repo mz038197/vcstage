@@ -13,7 +13,7 @@ description: >-
   reads text aloud, takes spoken input, shows live captions, lets a person talk with an AI by voice, interprets speech
   into another language, or sorts, judges
   or scores a text, or to make, change, connect or delete an agent, or to update VCStage, or to repair or restore a broken VCStage.
-version: "1.16.0"
+version: "1.17.0"
 updated: "2026-12-26"
 ---
 

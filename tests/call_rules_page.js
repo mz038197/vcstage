@@ -45,6 +45,11 @@ const tests = {
     assert.deepEqual(shown, []);
   },
 
+  async the_shell_gets_the_languages() {
+    const { socket } = await start({ languages: ["ja", "zh-tw"] });
+    assert.deepEqual(socket.messages, [{ type: "start", instructions: SHOPKEEPER, languages: ["ja", "zh-tw"] }]);
+  },
+
   async when_vcstage_stops_the_words_stay_and_are_done() {
     const { call, socket, shown } = await start();
     socket.says({ type: "words", turns: [HELLO, ORDER] });

@@ -5,7 +5,7 @@
 聲音只在記憶體，不存檔，也不寫進記錄。兩個方向的聲音都是 PCM16、24 kHz、單聲道，用二進位的訊息送。
 
 網頁送來：
-  {"type": "start", "instructions"}，可以加上 greeting、words、voice 和 tools，然後是麥克風的聲音
+  {"type": "start", "instructions"}，可以加上 greeting、words、languages、voice 和 tools，然後是麥克風的聲音
   {"type": "heard", "item", "ms"}：回答 interrupted。AI 的這一句只播到 ms 毫秒。沒有在播時不送
   {"type": "tool_result", "id", "ok"}：回答 run_tool。ok 是 true 時可以有 result，是給 AI 的文字。
     ok 是 false 時有 message，是失敗的原因。沒有要求過的、第二次的和太晚的結果不算，通話會繼續
@@ -15,7 +15,8 @@
   {"type": "speaking", "item"}：後面的聲音是 AI 的這一句
   {"type": "interrupted"}：使用者開始說話，馬上丟掉還沒播的聲音
   {"type": "words", "turns"}：雙方到現在的全部文字，照對話的順序。每一句是 {"who": "user" 或 "ai", "text", "done"}。
-    done 是 true 時，這一句不會再有新的字。words 是 false 時不送。字會轉成台灣繁體（taiwan.py），工具的值和結果不轉
+    done 是 true 時，這一句不會再有新的字。words 是 false 時不送。languages 有台灣中文，而且沒有日文或其他中文時，
+    字會轉成台灣繁體（taiwan.py）。不寫 languages 時也會轉。工具的值和結果不轉
   {"type": "tool", "name", "title", "state"}：AI 用工具。state 是 started、done 或 failed。failed 時還有 message，是完整的原因
   {"type": "run_tool", "id", "name", "values"}：請網頁執行它自己的功能，再用同一個 id 送 tool_result
   {"type": "ended", "code", "message"}：最後一定是這個
@@ -39,17 +40,22 @@ from . import ai, taiwan
 from .ai import AiError
 from .ai_access import Access, FirstOf
 from .ai_call_tools import CallTool, PageRuns, ToolCalls, read_tools
+from .ai_captions import is_for_taiwan, read_languages
 from .ai_live import RATE, TRANSCRIPT, Entry, InOrder, Live, RouterLine, answers_to, first, sound_event
 
-# AI 說什麼語言。例外（例如練習英文）也只寫在這裡。畫面上的字一律轉成台灣繁體，所以開放別的語言時，也要改 _tell_words
-LANGUAGE_RULE = "- 用台灣中文說話。"
+# AI 說什麼語言。只寫在這裡。VCStage 不讀懂學生寫的 instructions，由 AI 照這個規則判斷。
+# 學生指定的語言寫在平常的語言前面：先寫「平常用台灣中文」時，AI 用中文打招呼，等使用者說英文才換（VC-616 的實測）
+LANGUAGE_RULE = """\
+- 先決定整通電話用的語言。下面的角色和工作明白寫了你用什麼語言說話時，例如「請用英文和我聊天」，就用那個語言。除非也寫明可以換，從第一句話到掛斷都用它，包括打招呼、複誦和說明失敗。這些規則用中文寫，不代表你要說中文。
+- 沒有寫時，平常用台灣中文說話。只寫角色，例如「你是英文老師」，不算寫了用什麼語言。
+- 決定的語言優先於使用者說的語言。使用者說別的語言，或在通話中要求換語言時，不要跟著換。下面的角色和工作寫明可以換時才換。"""
 
 # 每一通電話都有的規則，放在學生寫的 instructions 前面。這是給 AI 的指示，不是鎖（docs/adr/0016）
 RULES = f"""\
 你正在用聲音和使用者即時通話。一定要先遵守這些規則：
 {LANGUAGE_RULE}
 - 說話簡短，一次一兩句，不要唸出符號或清單。
-- 對方還沒說話就輪到你說時，用一句話打招呼。
+- 對方還沒說話就輪到你說時，用一句話打招呼，用上面決定的語言。
 - 新增、修改或刪除資料以前，先複誦你聽到的內容，問對方對不對。等對方同意，才使用工具。
 - 工具失敗時照實說沒有做成，不要說已經做好了，也不要自己再試。
 - 缺少需要的值時，問使用者，不要自己猜。
@@ -60,9 +66,6 @@ RULES = f"""\
 # 可以用的聲音。第一個是預設。來自 https://developers.openai.com/api/docs/guides/realtime-conversations（2026-12-26），
 # 文件建議 marin 和 cedar。
 VOICES = ("marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse")
-
-# 使用者會說的語言，讓 AI 服務比較容易寫對字
-LANGUAGES = ("zh-tw", "en")
 
 START_SECONDS = 15.0     # 從按開始到接通，也包括換金鑰和換模型。估計值
 AGAIN = "再按一次就可以重打。"
@@ -100,6 +103,7 @@ class Call(Live):
         self._greets = True              # AI 先說話
         self._turns = Turns()
         self._shows_words = True
+        self._to_taiwan = False          # 雙方的字要不要轉成台灣繁體。整通電話一樣
         self._told: list[dict] = []      # 網頁有的文字
         self._in_taiwan = lru_cache(maxsize=None)(taiwan.traditional)   # 每次都送全部的話，所以沒有變的不再轉一次
         self._new_words = asyncio.Event()
@@ -121,7 +125,9 @@ class Call(Live):
     async def _tell_words(self) -> None:
         if not self._shows_words:
             return
-        turns = [{**turn, "text": self._in_taiwan(turn["text"])} for turn in self._turns.shown()]
+        turns = self._turns.shown()
+        if self._to_taiwan:
+            turns = [{**turn, "text": self._in_taiwan(turn["text"])} for turn in turns]
         if turns != self._told:
             await self.tell(type="words", turns=turns)
             self._told = turns
@@ -149,11 +155,12 @@ class Call(Live):
             elif kind == "start":
                 self._shows_words = read_words(told.get("words"))
                 instructions, voice = read_instructions(told.get("instructions")), read_voice(told.get("voice"))
-                self._greets = read_greeting(told.get("greeting"))
+                self._greets, languages = read_greeting(told.get("greeting")), read_languages(told.get("languages"))
+                self._to_taiwan = self._shows_words and is_for_taiwan(languages)
                 tools = await asyncio.to_thread(read_tools, told.get("tools"), self._root,
                                                 self._page_runs.run)
                 self._tools = ToolCalls(tools, self._to_router.put_nowait, self.tell)
-                self._session = session(instructions, voice, self._shows_words, tools)
+                self._session = session(instructions, voice, languages if self._shows_words else None, tools)
                 self._begun.set()
             elif kind == "heard":
                 self._cut_item(told.get("item"), told.get("ms"))
@@ -178,7 +185,7 @@ class Call(Live):
     async def _work(self) -> tuple[str, str]:
         await self._begun.wait()
         await self._microphone.take()
-        if self._shows_words:
+        if self._to_taiwan:
             await asyncio.to_thread(taiwan.load)   # 第一次要讀檔案，所以不在 event loop
         await self._line.start(self._session)
         await self.tell(type="started")
@@ -315,10 +322,10 @@ def read_voice(voice) -> str:
     return voice
 
 
-def session(instructions: str, voice: str, words: bool, tools: list[CallTool]) -> dict:
-    """router 會自己寫上模型的名稱，所以這裡沒有。"""
+def session(instructions: str, voice: str, languages: list[str] | None, tools: list[CallTool]) -> dict:
+    """router 會自己寫上模型的名稱，所以這裡沒有。languages：雙方會說的語言，讓 AI 服務比較容易寫對使用者的字。None：不要使用者的字。"""
     sound = {"type": "audio/pcm", "rate": RATE}
-    transcription = {"transcription": {"languages": list(LANGUAGES)}} if words else {}
+    transcription = {"transcription": {"languages": languages}} if languages else {}
     return {
         "type": "realtime",
         "instructions": RULES + instructions,
