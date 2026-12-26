@@ -203,7 +203,7 @@ def test_the_next_one_can_start_after_each_end(router, page, monkeypatch, end): 
         there.drops()
     elif end == "a bug":
         monkeypatch.setattr(ai_captions, "volume", lambda _sound: 1 / 0)
-        one.speaks(1)
+        one.speaks(0.1)   # one part: VCStage closes the connection at the first one
     assert there.closed.wait(5)
     router.realtime.starts, router.realtime.refuses = True, None
     monkeypatch.setattr(ai_captions, "START_SECONDS", 15)

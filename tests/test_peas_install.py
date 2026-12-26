@@ -2,8 +2,10 @@
 Only the HTTP entries of VCStage are used. fake_uv.py takes the place of uv, so no test needs a network."""
 
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -177,28 +179,34 @@ def test_a_computer_without_uv_says_so(computer, monkeypatch):
 
 
 OTHER_VCSTAGE = """
-import sys, time
+import os, sys, time
 from pathlib import Path
 from shell import peas_install
 peas_install.UV = sys.argv[2:]
 peas_install.PeasInstall().start(Path(sys.argv[1]), lambda: None)
+print(os.getpid(), flush=True)
 time.sleep(60)
 """
 
 
 def test_a_vcstage_that_closes_in_the_middle(computer):
     computer.hold()
-    other = subprocess.Popen([sys.executable, "-c", OTHER_VCSTAGE, str(computer.root), *peas_install.UV], cwd=REPO)
+    other = subprocess.Popen([sys.executable, "-c", OTHER_VCSTAGE, str(computer.root), *peas_install.UV], cwd=REPO,
+                             stdout=subprocess.PIPE)
     try:
+        pid = int(other.stdout.readline())   # on Windows, other is only the launcher of the .venv
         end = time.monotonic() + 60
         while len(computer.calls()) < 2 and time.monotonic() < end:
             time.sleep(0.05)
         assert computer.install() == {"state": "running", "text": peas_install.ELSEWHERE}
         refused = computer.choose("peas")
         assert refused.status_code == 409 and "另一個 VCStage" in refused.json()["error"]
+        os.kill(pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)   # when the launcher ends, the lock is free
+        other.wait(10)
     finally:
         other.kill()
         other.wait()
+        other.stdout.close()
     now = computer.install()
     assert now["state"] == "failed" and "一半" in now["text"] and computer.source() == "agent_builder"
     computer.go_on()
