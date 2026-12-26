@@ -83,7 +83,7 @@ const nobodyFound = () => `沒有找到「${SET.find.trim()}」。`;
 // ---------- the rows
 function agentRows(){
   if (SET.project === null) return `<p class="meta">讀取中&hellip;</p>`;
-  if (!SET.project.length) return `<p class="nobody">還沒有 agent。按「＋ 建立 agent」，或告訴 Coding Agent 你想做什麼。</p>`;
+  if (!SET.project.length) return "";   // the title says 還沒有
   const found = foundAgents();
   if (!found.length) return `<p class="nobody">${esc(nobodyFound())}</p>`;
   const scrolls = found.length > MOST_ROWS ? `class="box scrolls" role="region" tabindex="0" aria-label="agent 清單，可以捲動"` : `class="box"`;

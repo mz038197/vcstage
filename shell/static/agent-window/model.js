@@ -21,6 +21,7 @@ function makeModel({provider_id, model_name, providers, models, standard, note, 
     return made;
   }
   const label = (text, ...inside) => el("label", {class: "fld"}, text, ...inside);
+  const unnamed = (...inside) => el("div", {class: "fld"}, ...inside);   // the title 模型 is over it. A field in it has an aria-label
   const changed = () => { if (part.onChange) part.onChange(); };
 
   const about = el("small", {}), place = el("div", {class: "modelplace"});
@@ -55,17 +56,18 @@ function makeModel({provider_id, model_name, providers, models, standard, note, 
   }
 
   function modelField(list){
-    if (list.reading) return [label("模型", el("small", {role: "status"}, "讀取中…"))];
+    if (list.reading) return [unnamed(el("small", {role: "status"}, "讀取中…"))];
     if (!list.models){
-      field = el("input", {id: "model", type: "text", autocomplete: "off", placeholder: "例：gemini-2.5-flash",
+      field = el("input", {id: "model", "aria-label": "模型", "aria-describedby": "model-why", type: "text", autocomplete: "off", placeholder: "例：gemini-2.5-flash",
                            oninput: () => { now.model_name = field.value; changed(); }});
       field.value = now.model_name;
-      return [label("模型", field, el("small", {}, list.says || "讀不到有哪些模型，請自己打名字。")), ...details(list.details)];
+      return [unnamed(field, el("small", {id: "model-why"}, list.says || "讀不到有哪些模型，請自己打名字。")), ...details(list.details)];
     }
     const isLost = now.model_name && !list.models.includes(now.model_name);
     field = select("model", [option("", "請選一個", true), ...(isLost ? [option(now.model_name, `${now.model_name}（找不到了）`)] : []),
       ...list.models.map(name => option(name, name))], now.model_name, value => { now.model_name = value; changed(); });
-    return [label("模型", field)];
+    field.setAttribute("aria-label", "模型");
+    return [unnamed(field)];
   }
 
   function lock(on){

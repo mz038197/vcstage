@@ -11,7 +11,7 @@ function makePeasModel({chosen, open, note}){
   const part = {canChange: open.length > 0, onChange: null};
   const option = (value, text) => el("option", {value}, text);
   const warning = el("p", {role: "status"});
-  const select = part.canChange && el("select", {id: "model", onchange: () => {
+  const select = part.canChange && el("select", {id: "model", "aria-label": "模型", onchange: () => {
     now = select.value === "" ? null : select.value;
     draw();
     if (part.onChange) part.onChange();
@@ -29,7 +29,7 @@ function makePeasModel({chosen, open, note}){
 
   return Object.assign(part, {
     element: el("div", {class: "part"}, el("h2", {}, "模型"), ...(note ? [el("p", {}, note)] : []),
-      ...(select ? [warning, el("div", {class: "model"}, el("label", {class: "fld"}, "模型", select))] : [])),
+      ...(select ? [warning, el("div", {class: "model"}, el("div", {class: "fld"}, select))] : [])),
     lock(on){ if (select) select.disabled = on; },
     changed: () => now !== chosen,
     changes: () => ({id: now}),

@@ -72,7 +72,7 @@ WINDOWS.agent = {
   open(failure = null){
     const a = PLAN.agent, close = button("關閉", askClose);
     const go = form && button(failure && failure.retry ? "再試一次" : "儲存", () => this.save(), "main");
-    const hint = () => working ? this.working : form && form.changed() ? form.lacks() || "有修改，還沒儲存" : SAID ? SAID.text : form ? "沒有修改" : "";
+    const hint = () => working ? this.working : form && form.changed() ? form.lacks() || "有修改，還沒儲存" : SAID ? SAID.text : "";
     const draw = () => {
       document.getElementById("hint").textContent = hint();
       go.disabled = working || !form.changed() || !!form.lacks();

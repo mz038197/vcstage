@@ -4,10 +4,9 @@
 
 const SOURCES = [
   {id: "agent_builder", name: "Agent Builder",
-   about: "要登入，有時要先開 VPN。可以和隊友共用 agent。對話存在 Agent Builder。"},
+   about: "要登入，可以和隊友共用"},
   {id: "peas", name: "PEAS",
-   about: "不用登入，要老師的邀請碼。agent 在這台電腦執行，不能和隊友共用同一個。對話只存在這台電腦。"
-     + "老師開了對話紀錄時，可能看得到你們的對話，還有 agent 讀過的檔案內容和指令結果。"},
+   about: "用邀請碼，在這台電腦執行。老師可能看得到對話和檔案內容"},
 ];
 let SOURCE_SHOWN = null;   // the source that the chat and the 連線設定 show now
 let SOURCE_BUSY = false, SOURCE_MSG = "";   // why the last choice did not work
@@ -23,7 +22,7 @@ function sourceChoice(){
       ${one.id === id && !problem ? "checked" : ""} ${wait ? "disabled" : ""} onchange="chooseSource(this.value)">
       <span><b>${one.name}</b><small>${one.about}</small>${why ? `<small class="why">${esc(why)}</small>` : ""}</span></label>`;
   }).join("");
-  return `<fieldset class="sources"><legend>agent 在哪裡執行</legend>${options}</fieldset>
+  return `<fieldset class="sources"><legend class="sr-only">agent 在哪裡執行</legend>${options}</fieldset>
     <p class="small" id="source-wait" ${SENDING ? "" : "hidden"}>它正在回答。等它說完，或先按「停止」，才能換。</p>
     ${installNote()}
     ${problem ? `<div class="note">${esc(problem)}</div>` : ""}
@@ -79,12 +78,12 @@ function sourceStep(){
 }
 
 function peopleStep(){
-  if (sourceIsClosed()) return stepCard(2, "選擇 agent", `<p>先完成第 1 步。</p>`, {locked: true});
+  if (sourceIsClosed()) return stepCard(2, "選擇 agent", "", {locked: true});
   return stepCard(2, "選擇 agent", `<div id="project-agents">${agentList()}</div>`, {ok: !!STATUS.app_id});
 }
 
 function noLinksStep(){
-  if (sourceIsClosed()) return stepCard(3, "授權 MCP 工具", `<p>先完成第 1 步。</p>`, {locked: true});
+  if (sourceIsClosed()) return stepCard(3, "授權 MCP 工具", "", {locked: true});
   if (sourceHas("router_link") && !STATUS.mock) return routerLinkStep();   // router-link.js
   return stepCard(3, "授權 MCP 工具", `<p>模擬模式不用授權。</p>`, {ok: true});
 }

@@ -35,8 +35,7 @@ WINDOWS.create = {
     const hint = () => {
       const chosen = this.checkSpace();
       go.disabled = !form.hasName() || !chosen;
-      return !form.hasName() ? "先寫名字，才能建立。" : !chosen ? "先選「用那一個」或「再做一個」。"
-        : inPeas(PLAN) ? "按建立就會存進專案，馬上可以和它聊。" : "按建立就會在 Agent Builder 做一個新的。";
+      return !form.hasName() ? "先寫名字，才能建立。" : !chosen ? "先選「用那一個」或「再做一個」。" : "";
     };
     form.onType = () => { document.getElementById("hint").textContent = hint(); };
     show(this.heading(), [form.element, ...(failure ? [failedBox(failure)] : [])], [button("取消", askClose), go],

@@ -97,8 +97,9 @@ const tests = {
   async step_1_has_two_choices_that_say_the_difference(){
     await open();
     assert.ok(isOn("agent_builder") && !isOn("peas") && !isOff("peas"));
-    for (const said of ["要登入", "和隊友共用", "對話存在 Agent Builder", "不用登入", "老師的邀請碼", "對話只存在這台電腦", "對話紀錄", "檔案內容和指令結果"])
+    for (const said of ["Agent Builder 要登入，可以和隊友共用", "PEAS 用邀請碼，在這台電腦執行。老師可能看得到對話和檔案內容"])
       assert.ok(words(1).includes(said), said);
+    assert.match(step(1), /<legend class="sr-only">agent 在哪裡執行<\/legend>/);   // only for a screen reader
   },
 
   async agent_builder_keeps_its_steps(){
@@ -106,10 +107,18 @@ const tests = {
     assert.match(words(1), /^1 登入 Agent Builder .*已登入： a@b\.c （http:\/\/p） 用別的帳號登入$/);
     assert.match(words(2), /^2 選擇 Space 和 agent .*Agent 設定.*＋ 建立 agent/);
     assert.match(words(3), /^3 授權 MCP 和 API 工具/);
-    assert.match(words(4), /^4 測試/);
+    assert.match(words(4), /^4 測試 送出測試訊息$/);
     server.loggedIn = false;
     await run("refreshSettings()");
     assert.ok(step(1).includes(`id="f-pass"`) && isOn("agent_builder"));
+  },
+
+  async an_empty_chat_has_only_the_name_of_the_agent(){
+    server.noChats = true;
+    await open();
+    assert.equal(boxes.messages.innerHTML, `<div class="empty">和「海盜店長」聊聊看</div>`);
+    await choose("peas");
+    assert.equal(boxes.messages.innerHTML, `<div class="empty">和「船長」聊聊看</div>`);
   },
 
   async peas_hides_the_parts_of_agent_builder(){
@@ -130,7 +139,7 @@ const tests = {
     server.source = "peas";
     await open();
     for (const url of ["/api/spaces", "/api/oauth_links", "/api/project-agents/check?opened=1"]) assert.ok(!asked.includes(url), url);
-    assert.match(words(4), /看看「船長」有沒有回答/);
+    assert.match(words(4), /^4 測試 送出測試訊息$/);
     assert.doesNotMatch(step(4), /class="card locked/);
   },
 
@@ -286,20 +295,21 @@ const tests = {
     assert.ok(isOn("peas") && !isOff("agent_builder"));
     assert.match(words(1), /這台電腦還沒有安裝 PEAS。 安裝 PEAS$/);
     for (const n of [2, 3, 4]) assert.match(step(n), /class="card locked/);
+    assert.doesNotMatch(words(2) + words(3), /先完成/);   // gray is enough
     Object.assign(server, { peasWorks: true, install: { state: "ready", text: null } });
     await run("loadStatus()");
     await settle();
     assert.doesNotMatch(step(2), /class="card locked/);
   },
 
-  async without_a_link_the_chat_and_step_4_name_step_3(){
+  async without_a_link_the_chat_names_step_3_and_step_4_is_only_gray(){
     Object.assign(server, { source: "peas", link: "none", connection: "unlinked", noChats: true });
     await open();
     assert.equal(run("connState()"), "unlinked");
     assert.doesNotMatch(step(3), /我的工具/);   // it connects by itself (docs/adr/0014)
     assert.equal(boxes["conn-text"].textContent, "還沒連結");
     assert.match(boxes.messages.innerHTML, /還沒連結 vans-mcp.*在第 3 步按「連結」.*打開連線設定/);
-    assert.match(words(4), /先完成第 3 步/);
+    assert.equal(words(4), "4 測試 送出測試訊息");
     assert.match(step(4), /class="card locked/);
     server.link = "expired";
     await run("loadStatus()");

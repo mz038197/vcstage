@@ -287,7 +287,7 @@ const tests = {
 
   async only_a_change_can_be_saved(){
     await show(withTools());
-    assert.deepEqual([button("儲存").disabled, hint()], [true, "沒有修改"]);
+    assert.deepEqual([button("儲存").disabled, hint()], [true, ""]);
     tick("send_email");
     assert.deepEqual([button("儲存").disabled, hint()], [false, "有修改，還沒儲存"]);
     assert.match(text(byClass("group")[0]), /勾了 3 個/);
@@ -620,9 +620,11 @@ const tests = {
   async the_model_comes_before_the_tools_and_shows_what_the_agent_has(){
     await show(withModel());
     assert.deepEqual(byClass("part").map(one => one.all[0].textContent).slice(-2), ["模型", "工具"]);
+    assert.equal(text(byClass("model")[0]).includes("模型"), false);   // the title is the only one that the student sees
+    assert.equal(field("model").attributes["aria-label"], "模型");
     assert.deepEqual([options("provider"), field("provider").value], [["用 Space 的預設", "學校的 OpenAI", "教室的 Ollama"], "5"]);
     assert.deepEqual([options("model"), field("model").value], [["請選一個 (x)", "gpt-5-mini", "gpt-5"], "gpt-5"]);
-    assert.deepEqual([asked, hint(), button("儲存").disabled], [[], "沒有修改", true]);
+    assert.deepEqual([asked, hint(), button("儲存").disabled], [[], "", true]);
     assert.doesNotMatch(text(), /金鑰|網址|現在是/);
   },
 
@@ -667,7 +669,7 @@ const tests = {
     lists_of = { 6: { ok: true, models: ["qwen3:8b"], details: null } };
     await choose("provider", "6");
     await choose("provider", "5");
-    assert.deepEqual([field("model").value, hint(), asked], ["gpt-5", "沒有修改", [6]]);
+    assert.deepEqual([field("model").value, hint(), asked], ["gpt-5", "", [6]]);
   },
 
   async a_late_list_is_not_the_list_of_another_provider(){
@@ -690,6 +692,8 @@ const tests = {
     await choose("provider", "6");
     assert.deepEqual([field("model").tag, button("儲存").disabled], ["input", true]);
     assert.match(text(), /讀不到有哪些模型，請自己打名字。/);
+    assert.equal(field("model").attributes["aria-label"], "模型");
+    assert.match(text(field(field("model").attributes["aria-describedby"])), /^讀不到有哪些模型/);   // a screen reader says why
     const input = field("model");
     type("  ");
     assert.equal(button("儲存").disabled, true);
@@ -831,7 +835,7 @@ const tests = {
   async a_window_says_when_it_opens_what_is_missing_after_an_unknown_end(){
     await show({ ...withTools(), unknown_save: NOTE });
     assert.equal(text(byClass("right")[0]).indexOf(NOTE), 0);
-    assert.deepEqual([hint(), button("儲存").disabled], ["沒有修改", true]);
+    assert.deepEqual([hint(), button("儲存").disabled], ["", true]);
     tick("send_email");
     [result, answer] = [DONE, planOf(GROUPS)];
     await press("儲存");
