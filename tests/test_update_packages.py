@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 from packaging.markers import Marker
 
-from test_update_vcstage import (PROGRAM, SECRET, World, contents, git, only_the_git_settings_of, section, world,  # noqa: F401
-                                 write)
+from test_update_vcstage import (PROGRAM, SECRET, World, contents, git, make_small, only_the_git_settings_of,  # noqa: F401
+                                 section, world, write)
 
 FIRST = '''[project]
 name = "vcstage"
@@ -90,6 +90,7 @@ def built(tmp_path_factory):
             if number == "3":
                 made.make_project()
         make_packages(place / "packages", "web 1.5", "graphs 2.0 web", "tools 2.0")
+        make_small(made)
     return place
 
 

@@ -2,7 +2,8 @@
 The second one is a real process (second_vcstage.py). Only the HTTP entries of both are used."""
 
 import json
-import socket
+import os
+import signal
 import subprocess
 import sys
 import threading
@@ -24,12 +25,10 @@ class Other:
     """The student in the window of the second VCStage."""
 
     def __init__(self, peas):  # noqa: F811
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            port = free.getsockname()[1]
-        self.url = f"http://127.0.0.1:{port}"
         self.process = subprocess.Popen([sys.executable, str(Path(__file__).with_name("second_vcstage.py")),
-                                         str(peas.root), str(peas.control), ai.ROUTER, str(port)])
+                                         str(peas.root), str(peas.control), ai.ROUTER], stdout=subprocess.PIPE)
+        port, self._pid = map(int, self.process.stdout.readline().split())
+        self.url = f"http://127.0.0.1:{port}"
         until(self._answers, "the second VCStage did not start")
 
     def _answers(self):
@@ -38,6 +37,11 @@ class Other:
             return requests.get(self.url + "/api/status", timeout=NEVER).ok
         except requests.ConnectionError:
             return False
+
+    def crashes(self):
+        """On Windows, self.process is only the launcher of the .venv. It ends after the real one, and then the lock is free."""
+        os.kill(self._pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
+        self.process.wait(NEVER)
 
     def post(self, path, **body):
         return requests.post(self.url + path, json=body, timeout=NEVER)
@@ -75,6 +79,7 @@ def other(peas):  # noqa: F811
     yield found
     found.process.kill()
     found.process.wait(NEVER)
+    found.process.stdout.close()
 
 
 @pytest.fixture
@@ -157,7 +162,6 @@ def test_an_agent_that_answers_in_the_other_one_cannot_be_deleted(peas, busy):  
 
 def test_after_a_crash_of_the_other_one_the_chat_is_free(peas, other, busy):  # noqa: F811
     assert ELSEWHERE in peas.error("再來")["error"]
-    other.process.kill()
-    other.process.wait(NEVER)
+    other.crashes()
     assert words(peas.say("再來")) == "你說：再來"
     assert peas.history("你好") == [*HELLO, ("user", "再來"), ("agent", "你說：再來")]
