@@ -348,7 +348,7 @@ async function doTest(){
   SET.testState = "running"; SET.testText = ""; SET.testErr = ""; SET.testDetails = null; SET.testOpen = false;
   renderSettings();
   let failed = false;
-  const app = chatAppId();   // the agent that this step names. Another tab can change it
+  const app = chatAppId();   // the agent of the chat now. Another tab can change it
   await streamChat({message: "請用一句話介紹你自己", test: true, app_id: app}, ev => {
     if (ev.delta){ SET.testText += ev.delta; renderSettings(); }
     if (ev.error){ failed = true; SET.testErr = ev.error; SET.testDetails = ev.details; if (ev.code === "auth") resetLoginData(); }
