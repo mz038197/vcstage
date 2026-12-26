@@ -1,0 +1,4 @@
+# What the workflow Tests adds to run several tests at the same time. It is not in pyproject.toml, because the students get
+# that file. The hashes make sure that nobody changed the packages.
+pytest-xdist==3.9.0 --hash=sha256:e382b84c0dbd00d6183b03ca2e10a1f39778e0fadc9f36a50096417bbb577186
+execnet==2.1.2 --hash=sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec

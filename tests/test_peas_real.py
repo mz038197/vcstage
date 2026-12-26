@@ -23,6 +23,8 @@ from test_peas_my_tools import SNACK
 from shell import peas_agreement, peas_client, peas_install, peas_tools, server
 from shell.peas_install import python as ready_python   # the fixture peas puts another one in its place
 
+pytestmark = pytest.mark.xdist_group("the installed packages of PEAS")   # they are installed one time for this file
+
 PROGRAM = peas_client.PROGRAM   # the real one, as above
 INSTALL_SECONDS = 10 * 60   # for all the tries together: the workflow Tests gives a group 20 minutes
 INSTALL_TRIES = 3   # GitHub or PyPI can fail for a moment

@@ -2,6 +2,7 @@
 
 The commands run as in the workflow. Except for the first test, they run in a small project."""
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -15,15 +16,22 @@ TWO_TESTS = "import pytest\n@pytest.mark.parametrize('x', ['a::b', '中文'])\nd
 
 
 def test_each_test_file_is_in_exactly_one_group():
-    planned = groups.plan(groups.collect(REPO), 6)
-    assert len(planned) == 6 and all(planned)
+    planned = groups.plan(groups.collect(REPO), 8, groups.measured())
+    assert len(planned) == 8 and all(planned)
     on_disk = sorted(file.relative_to(REPO).as_posix() for file in (REPO / "tests").rglob("test_*.py"))
     assert sorted(file for group in planned for file in group) == on_disk
 
 
 def test_the_groups_have_about_the_same_time():
-    counts = {"tests/test_a.py": 60, "tests/test_b.py": 50, "tests/test_c.py": 40, "tests/test_d.py": 30}
-    assert groups.plan(counts, 2) == [["tests/test_a.py", "tests/test_d.py"], ["tests/test_b.py", "tests/test_c.py"]]
+    """The measured seconds count. For a file without them, the number of its tests counts."""
+    counts = {"tests/test_a.py": 1, "tests/test_b.py": 1, "tests/test_c.py": 1, "tests/test_new.py": 100}
+    new = 100 * groups.SECONDS_PER_TEST
+    seconds = {"tests/test_a.py": new + 30, "tests/test_b.py": new + 20, "tests/test_c.py": new + 10}
+    assert groups.plan(counts, 2, seconds) == [["tests/test_a.py", "tests/test_new.py"], ["tests/test_b.py", "tests/test_c.py"]]
+
+
+def test_the_measured_seconds_are_of_files_that_exist():
+    assert [file for file in groups.measured() if not (REPO / file).is_file()] == []
 
 
 class Project:
@@ -39,7 +47,7 @@ class Project:
 
     def command(self, *words):
         done = subprocess.run([sys.executable, str(REPO / "tests/groups.py"), *words], cwd=self.folder,
-                              capture_output=True)
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return done.returncode, done.stdout.decode("utf-8", "replace")
 
     def run(self, group):
@@ -82,6 +90,36 @@ def test_a_skipped_test_is_a_failure(project):
     code, said = project.check()
     assert code == 1
     assert "skipped: tests.test_b test_no" in said
+
+
+def test_groups_that_found_other_tests_are_a_failure(project):
+    project.run(1)
+    project.write("test_b", "def test_other(): pass\ndef test_more(): pass\n")
+    project.run(2)
+    code, said = project.check()
+    assert code == 1
+    assert "did not find the same tests" in said
+
+
+def test_without_a_result_the_check_is_a_failure(project):
+    assert project.check()[0] == 1
+
+
+def test_the_options_after_the_result_file_go_to_pytest(project):
+    assert project.command("run", "1", "1", "results/1/tests.xml", "-k", "TestB")[0] == 0
+    code, said = project.check()
+    assert code == 1
+    assert "tests/test_a.py: 2 tests, but 0 ran" in said and "test_b" not in said
+
+
+def test_the_seconds_of_each_file_come_from_the_results(project):
+    project.write("test_b", "import time\nclass TestB:\n    def test_it(self): time.sleep(1.1)\n")
+    for group in (1, 2):
+        project.run(group)
+    code, said = project.command("seconds", "results")
+    seconds = json.loads(said)
+    assert code == 0 and list(seconds) == ["tests/test_a.py", "tests/test_b.py"]
+    assert seconds["tests/test_a.py"] < 1 <= seconds["tests/test_b.py"]
 
 
 def test_a_failed_test_makes_its_group_fail(project):

@@ -3,6 +3,7 @@
 The rules run on small git repos. The last tests use the real list with the last commit of this repo."""
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -23,7 +24,11 @@ class Repos:
     """vcstage with its origin, and an empty vcstage-template."""
 
     def __init__(self, place):
+        self.place = place
         self.source, self.origin, self.template = place / "vcstage", place / "origin.git", place / "template.git"
+
+    def build(self):
+        place = self.place
         for bare in (self.origin, self.template):
             git(place, "init", "--quiet", "--bare", "-b", "main", str(bare))
         git(place, "init", "--quiet", "-b", "master", str(self.source))
@@ -51,19 +56,41 @@ class Repos:
         return git(self.template, "ls-tree", "-r", "--name-only", "main").split()
 
 
-@pytest.fixture
-def repos(tmp_path, monkeypatch):
+def commit_as_test(patch):
     for who in ("AUTHOR", "COMMITTER"):
-        monkeypatch.setenv(f"GIT_{who}_NAME", "Test")
-        monkeypatch.setenv(f"GIT_{who}_EMAIL", "test@example.com")
+        patch.setenv(f"GIT_{who}_NAME", "Test")
+        patch.setenv(f"GIT_{who}_EMAIL", "test@example.com")
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """The repos for all tests. Each test gets a copy, because git is slow on Windows."""
+    repos = Repos(tmp_path_factory.mktemp("built"))
+    with pytest.MonkeyPatch.context() as patch:
+        commit_as_test(patch)
+        repos.build()
+        fill(repos)
+    for folder in (repos.source / ".git", repos.origin, repos.template):
+        shutil.rmtree(folder / "hooks")   # only examples
+    return repos.place
+
+
+@pytest.fixture
+def repos(built, tmp_path, monkeypatch):
+    commit_as_test(monkeypatch)
     monkeypatch.setattr(template, "why_it_does_not_open", lambda folder: None)
     monkeypatch.setattr(template, "today", lambda: "2026-12-22")
+    shutil.copytree(built, tmp_path, dirs_exist_ok=True)
     repos = Repos(tmp_path)
+    git(repos.source, "remote", "set-url", "origin", str(repos.origin))
+    return repos
+
+
+def fill(repos):
     repos.write(**{template.LIST: "# a comment\nSETUP.md\nshell/\n!shell/old/\n", "SETUP.md": SETUP,
                    "shell/a.py": "a\n", "shell/old/b.py": "b\n", "AGENTS.md": "teacher\n",
                    "publish/student-AGENTS.md": "這是學生的\n"})
     repos.commit()
-    return repos
 
 
 def test_the_first_publish_gives_only_the_listed_files(repos):
@@ -332,9 +359,7 @@ def test_an_app_that_stops_at_once_does_not_open(tmp_path):
 
 # --- the real list
 def test_the_student_gets_a_project_that_opens(tmp_path, monkeypatch):
-    for who in ("AUTHOR", "COMMITTER"):
-        monkeypatch.setenv(f"GIT_{who}_NAME", "Test")
-        monkeypatch.setenv(f"GIT_{who}_EMAIL", "test@example.com")
+    commit_as_test(monkeypatch)
     empty = tmp_path / "template.git"
     git(tmp_path, "init", "--quiet", "--bare", str(empty))
     files = [line.split("  ")[1] for line in template.publish(REPO, "HEAD", str(empty), push=False)]
