@@ -4,7 +4,7 @@
 import json
 
 import pytest
-from clients import another_computer, this_computer
+from clients import another_computer, nobody_answers, this_computer
 from fake_platform import FakePlatform
 
 from shell import platform_errors, server
@@ -181,8 +181,8 @@ def test_a_tool_that_does_not_work_points_at_the_authorization(platform, error_t
 
 
 def test_no_answer_from_the_platform_has_no_status(platform):
-    platform.stop()
-    [answer] = chat()
+    with nobody_answers() as server.STATE.client.base:
+        [answer] = chat()
     assert (answer["error"], answer["code"]) == ("連不到 Agent Builder。請檢查網路，再試一次。", "network")
     assert (answer["details"]["step"], answer["details"]["status"]) == ("聊天", None)
 
