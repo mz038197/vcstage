@@ -175,6 +175,30 @@ def test_the_skill_has_the_rules_of_a_call():
     assert "通話就結束" in line_with(tools, "`stage/`", "重新整理")
 
 
+def test_the_skill_says_how_the_ai_of_a_call_speaks_another_language():
+    language = part_of(VOICE, "### 即時通話的語言")
+    said = line_with(language, "AI 平常說台灣中文")
+    assert all(words in said for words in ("`instructions`", "明白寫", "請用英文和我聊天", "「你是英文老師」", "不算"))
+    assert "不用寫 `languages`" in line_with(language, "- 英文會話")
+    japanese = line_with(language, "- 日文會話還要寫")
+    assert all(words in japanese for words in ('`languages: ["ja", "zh-tw"]`', "漏寫", "漢字可能被改壞"))
+    assert ai_captions.read_languages(["ja", "zh-tw"]) and not ai_captions.is_for_taiwan(["ja", "zh-tw"])
+    assert "`instructions`" in line_with(language, "通話中", "換語言")
+    assert "`wrong_languages`" in language
+
+
+def test_the_skill_says_when_the_words_of_a_call_are_not_converted():
+    line = line_with(part_of(VOICE, "### 即時通話"), "雙方的字轉成台灣繁體")
+    assert all(words in line for words in ("`languages`", "不轉", "簡體字"))
+
+
+def test_the_student_reads_how_to_ask_for_another_language_in_a_call():
+    call = part_of(SETUP, "### 使用即時通話")
+    line = line_with(call, "平常說台灣中文")
+    assert all(words in line for words in ("別的語言", "告訴 Coding Agent", "英文"))
+    assert "簡體字" in line_with(call, "- 日文會話的字")
+
+
 def test_the_skill_has_the_call_in_the_part_about_the_key():
     key = part_of(VOICE, "## 課堂金鑰")
     assert "六種功能都要用課堂金鑰" in key and "不要寫進網頁" in key
