@@ -41,8 +41,11 @@ from .ai_access import Access, FirstOf
 from .ai_call_tools import CallTool, PageRuns, ToolCalls, read_tools
 from .ai_live import RATE, TRANSCRIPT, Entry, InOrder, Live, RouterLine, answers_to, first, sound_event
 
-# AI 說什麼語言。例外（例如練習英文）也只寫在這裡。畫面上的字一律轉成台灣繁體，所以開放別的語言時，也要改 _tell_words
-LANGUAGE_RULE = "- 用台灣中文說話。"
+# AI 說什麼語言。只寫在這裡。VCStage 不讀懂學生寫的 instructions，由 AI 照這個規則判斷
+LANGUAGE_RULE = """\
+- 平常用台灣中文說話。下面的角色和工作明白寫了你用什麼語言說話時，例如「請用英文和我聊天」，整通電話都用那個語言，包括打招呼、複誦和說明失敗。
+- 只寫角色，例如「你是英文老師」，不算寫了用什麼語言，所以還是用台灣中文。
+- 使用者在通話中要求換語言時，不要換，繼續用原來的語言。下面的角色和工作寫明可以換時才換。"""
 
 # 每一通電話都有的規則，放在學生寫的 instructions 前面。這是給 AI 的指示，不是鎖（docs/adr/0016）
 RULES = f"""\

@@ -173,8 +173,12 @@
 //   call.stop();                            // 一樣是掛斷，可以呼叫很多次
 //   const { code, message } = await call.finished;   // 等它結束。message 是結束的原因，可以直接顯示
 //   await ai.call({ instructions, tools, onWords, onTool, onMicrophoneOff, greeting: false, words: false, voice: "cedar" });   // 全部的選項
-//   - instructions：AI 是誰、要做什麼。VCStage 會在前面加上固定的規則，所以不用再寫：AI 說台灣中文、說話簡短，
+//   - instructions：AI 是誰、要做什麼。VCStage 會在前面加上固定的規則，所以不用再寫：說話簡短，
 //     改資料以前先複誦並等對方同意，工具失敗時照實說，缺少值時問使用者。
+//   - AI 說的語言：平常是台灣中文。要說別的語言時，在 instructions 明白寫，例如「你是英文老師，請用英文和我聊天」。
+//     整通電話就都用那個語言，包括打招呼、複誦和說明失敗。只寫「你是英文老師」不算，AI 還是說台灣中文。
+//     使用者在通話中要求換語言時，AI 不換。要讓他換時，在 instructions 寫明可以換。
+//     這是給 AI 的指示，不是鎖，所以 AI 偶爾可能沒有照做。
 //   - greeting：不寫時 AI 先打招呼。false 是等使用者先說話。
 //   - voice：marin（預設）、cedar、alloy、ash、ballad、coral、echo、sage、shimmer、verse。
 //   - 雙方的文字每次有變化，就呼叫 onWords(turns)。turns 是全部的話，照順序，每一句是 { who, text, done }。

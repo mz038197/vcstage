@@ -103,8 +103,12 @@ def test_the_limits_are_the_limits_of_vcstage():
     assert f"{ai_call.START_SECONDS:.0f} 秒還沒接通" in STARTS
 
 
-def test_the_explanation_names_the_language_of_the_ai():
-    assert "台灣中文" in ai_call.LANGUAGE_RULE and "AI 說台灣中文" in RULES
+def test_the_explanation_says_which_language_the_ai_speaks():
+    """The words are in the rule that the AI gets, and in the explanation."""
+    told = RULES.partition("- AI 說的語言：")[2].partition("//   - ")[0]
+    for words in ("平常", "台灣中文", "明白寫", "整通電話", "打招呼、複誦和說明失敗", "「你是英文老師」", "不算", "通話中要求換語言", "寫明可以換"):
+        assert words in ai_call.LANGUAGE_RULE and words in told, words
+    assert "不是鎖" in told
 
 
 def test_the_explanation_says_when_the_microphone_is_off():

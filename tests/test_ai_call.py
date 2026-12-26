@@ -126,6 +126,20 @@ def test_the_fixed_rules_come_before_the_words_of_the_student(router, call):  # 
         assert rule in rules, rule
 
 
+@pytest.mark.parametrize("starts, says", [
+    ("- 平常用台灣中文說話。", ["角色和工作", "明白寫", "什麼語言", "整通電話", "打招呼", "複誦", "失敗"]),
+    ("- 只寫角色", ["「你是英文老師」", "不算", "台灣中文"]),
+    ("- 使用者在通話中要求換語言", ["不要換", "角色和工作寫明可以換時才換"]),
+], ids=["the language", "only a role", "the user asks"])
+def test_the_ai_speaks_another_language_only_when_the_student_wrote_it(router, call, starts, says):  # noqa: F811
+    teacher = "你是英文老師，請用英文和我聊天。"
+    call().starts(instructions=teacher)
+    rules, _, rest = settings_at(router)["instructions"].rpartition(teacher)
+    assert rules and not rest   # the words of the student come last, and nothing changes them
+    [rule] = [line for line in rules.splitlines() if line.startswith(starts)]
+    assert [words for words in says if words not in rule] == []
+
+
 def test_without_a_greeting_the_ai_waits_for_the_user(router, call):  # noqa: F811
     one = call().starts(greeting=False)
     one.speaks(0.5)
