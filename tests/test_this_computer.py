@@ -1,11 +1,13 @@
 """Entries that use the student's account accept only this computer (docs/adr/0007, docs/design/this-computer.md)."""
 
 import asyncio
+import re
 import shutil
+from pathlib import Path
 
 import pytest
 from clients import another_computer, this_computer
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, APIWebSocketRoute
 from fastapi.testclient import TestClient
 
 from shell import server
@@ -30,6 +32,7 @@ class FakeClient:
 def student(tmp_path, monkeypatch):
     """A student who is logged in and has an open Session. The .env file and the stage are copies."""
     shutil.copytree(server.STAGE / "db" / "migrations", tmp_path / "stage" / "db" / "migrations")
+    monkeypatch.setattr(server, "ROOT", tmp_path)   # no test reads or revokes the key of a real 連結
     monkeypatch.setattr(server, "STAGE", tmp_path / "stage")
     monkeypatch.setattr(server, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(server, "AGENTS_FILE", tmp_path / "agents.json")
@@ -99,6 +102,17 @@ def test_each_entry_outside_the_open_list_refuses_another_computer():
     for method, path in entries - OPEN:
         response = client.request(method, path)
         assert (response.status_code, response.json()["code"]) == (403, "not_this_computer"), path
+
+
+def test_the_design_document_lists_each_entry_of_the_ai_functions_and_quotes_setup_md():
+    """docs/design/this-computer.md: the table of the protected entries, and the text about classmates."""
+    repo = Path(__file__).resolve().parent.parent
+    document = (repo / "docs" / "design" / "this-computer.md").read_text(encoding="utf-8")
+    listed = set(re.findall(r"`(?:POST|WebSocket) (/api/ai/[^`]+)`", document.split("**只接受這台電腦**")[1].split("\n## ")[0]))
+    entries = {route.path for route in server.app.routes if isinstance(route, (APIRoute, APIWebSocketRoute))}
+    assert listed == {path for path in entries if path.startswith("/api/ai/")}
+    sentence = re.search(r"^- 同學不可以：.*$", (repo / "SETUP.md").read_text(encoding="utf-8"), re.MULTILINE)[0]
+    assert f"> {sentence}\n" in document
 
 
 def test_a_path_with_no_entry_is_also_refused():
@@ -173,7 +187,7 @@ def test_a_refused_request_changes_nothing(student, path, body):
 
 def test_the_refusal_of_speech_and_decisions_names_them():
     text = another_computer().post("/api/ai/speak", json={"text": "你好"}).json()["error"]
-    assert text == "只有開這個專案的電腦可以用朗讀、語音輸入和決策。如果這就是那台電腦，請改開 http://127.0.0.1:8790/。"
+    assert text == "只有開這個專案的電腦可以用朗讀、語音輸入、即時字幕和決策。如果這就是那台電腦，請改開 http://127.0.0.1:8790/。"
 
 
 def test_this_computer_can_still_log_out():

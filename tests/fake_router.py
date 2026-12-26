@@ -1,5 +1,5 @@
 """The classroom router on a real local socket, for 朗讀, 語音輸入 and 決策 (docs/adr/0012). For 連結 it has the entries of
-fake_router_oauth.py.
+fake_router_oauth.py, and for 即時字幕 the WebSocket of fake_router_realtime.py.
 
 It only keeps what VCStage sends and gives the answer that the test chose. The bodies of refusal() have the form of
 vans_coding_router: make_openai_error_body in src/presentation/fastapi/openai_errors.py.
@@ -11,12 +11,15 @@ only vcr-auto for 自動, and an empty list for 學生自選.
 
 import json
 import re
+import socket
 import threading
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from fake_router_oauth import OAuth
+from fake_router_realtime import PATH as REALTIME
+from fake_router_realtime import Realtime
 
 from shell import ai, ai_access, server
 
@@ -24,7 +27,8 @@ KEY = "fake-classroom-key-1"
 ROUTER_TEXT = "router-own-words"   # the message of each refusal: no page may get it
 GOOGLE_SPEECH = "openrouter@google/gemini-3.8-flash-tts"   # the model of 朗讀 (docs/adr/0012)
 CLOSED = {"/v1/audio/speech": "tts_disabled", "/v1/audio/transcriptions": "speech_transcription_disabled",
-          "/v1/decisions": "decision_disabled"}   # path: the code when its shelf is empty
+          "/v1/decisions": "decision_disabled",
+          "/v1/realtime/transcription": "realtime_transcription_disabled"}   # path: the code when its shelf is empty
 
 
 @dataclass(frozen=True)
@@ -44,16 +48,19 @@ class FakeRouter:
         self.lists_asked: list[Received] = []   # the questions for a list of models. They are not in received
         self.list_answer = None               # (status, body): a list that does not work
         self.dead_keys: set[str] = set()      # the router answers 401 to these
+        self.early_keys: set[str] = set()     # the class session of these did not start yet
         self.picked = False                   # True: the teacher chose 學生自選. False: 自動
         self.shelves = {"/v1/audio/speech": ["openai@fake-speech", GOOGLE_SPEECH],
                         "/v1/audio/transcriptions": ["openai@fake-listen-1", "openai@fake-listen-2"],
                         "/v1/decisions": ["openrouter@fake/decide-1", "openrouter@fake/decide-2"],
+                        "/v1/realtime/transcription": ["openai@fake-captions-1", "openai@fake-captions-2"],   # 即時字幕
                         "/v1": ["openai@fake-chat-1", "openrouter@fake/chat-2"]}   # the list of /v1/models: for a PEAS agent
         self.arrived = threading.Event()      # set when a request arrived
         self.may_answer = threading.Event()   # clear it to hold the answer
         self.may_answer.set()
         self.closed = threading.Event()       # set when VCStage closed the connection of a held request
         self.chat = None                      # the model of a PEAS agent: see stream(). None: answers() counts for it too
+        self.realtime = Realtime(ROUTER_TEXT)   # 即時字幕
         self.answers()
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self._server.daemon_threads = True
@@ -79,6 +86,8 @@ class FakeRouter:
 
     def refusal_of_key(self, headers):
         key = headers.get("authorization", "").removeprefix("Bearer ")
+        if key in self.early_keys:
+            return 403, refusal("api_key_not_started")
         if key in self.dead_keys or (key == self.oauth.key and not self.oauth.usable):
             return 401, refusal("api_key_expired")
         return None
@@ -90,6 +99,17 @@ class FakeRouter:
             return 403, refusal(CLOSED[path])
         open_now = self.shelves[path] if self.picked else ["vcr-auto"]
         return None if model_in(body) in open_now else (403, refusal("model_not_allowed"))
+
+    def refusal_of_captions(self, key, model):
+        """The code, as in open_realtime of api_use_case.py there. A WebSocket does not say what is wrong with the key."""
+        if self.refusal_of_key({"authorization": f"Bearer {key}"}):
+            return "invalid_api_key"
+        path = "/v1/realtime/transcription"
+        refused = self.refusal_of_model(path, json.dumps({"model": model}))
+        if refused:
+            return refused[1]["error"]["code"]
+        usable = [name for name in ([model] if self.picked else self.shelves[path]) if name.startswith("openai@")]
+        return None if usable else "realtime_transcription_not_supported"
 
     def list_of_models(self, path, headers):
         """(status, JSON) for GET <path of a function>/models, or None."""
@@ -175,11 +195,19 @@ class FakeRouter:
 
     def stop(self):
         self.may_answer.set()
+        self.realtime.stop()
         self._server.shutdown()
         self._server.server_close()
 
     def _handler(router):
         class Handler(BaseHTTPRequestHandler):
+            def handle(self):
+                start = self.connection.recv(len(REALTIME) + 5, socket.MSG_PEEK)
+                if start in (f"GET {REALTIME}?".encode(), f"GET {REALTIME} ".encode()):
+                    router.realtime.serve(self.connection, router.refusal_of_captions)
+                else:
+                    super().handle()
+
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 headers = {name.lower(): value for name, value in self.headers.items()}

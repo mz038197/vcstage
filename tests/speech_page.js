@@ -34,6 +34,9 @@ class Audio {
   pause() { this.playing = false; if (!this.started) this.interrupt(); }
 }
 
+// Between two listeners of one click, a browser runs only the code after an await, and no timer.
+async function goOn() { for (let i = 0; i < 50; i++) await null; }
+
 class Button {
   constructor(id, textContent, label = null) { Object.assign(this, { id, textContent, label, disabled: false }); }
   closest() { return this; }
@@ -42,9 +45,9 @@ class Button {
     if (this.disabled) return;
     const event = page.window.event = { target: this };
     clickListeners.forEach((listener) => listener(event));
-    await new Promise(setImmediate);
+    await goOn();
     this.onclick?.();
-    await new Promise(setImmediate);
+    await goOn();
     page.window.event = undefined;
   }
 }
@@ -57,7 +60,7 @@ const source = fs.readFileSync(process.argv[2], "utf8").replaceAll("\r\n", "\n")
 const page = vm.createContext({
   fetch, Audio, AbortController, setTimeout, clearTimeout, Error, console,
   URL: { createObjectURL: () => "blob:1", revokeObjectURL() {} },
-  document: { addEventListener: (type, listener) => { if (type === "click") clickListeners.push(listener); } },
+  document: { scripts: [{ textContent: "" }], addEventListener: (type, listener) => { if (type === "click") clickListeners.push(listener); } },
   window: { isSecureContext: true },
   navigator: { mediaDevices: { getUserMedia: () => new Promise(() => {}) } },   // the user does not answer
   speakButton, stopButton, message, intro,
@@ -142,6 +145,36 @@ const tests = {
     assert.equal(speakButton.disabled, false);
   },
 
+  // sound.stop() is in the description of ai.speak since the first version. A page that uses it works without a change.
+  async sound_stop_while_it_plays() {   // the label says nothing, so only sound.stop() stops it
+    const quiet = new Button("quiet", "■");
+    for (const count of [1, 2]) {   // and again after a stop
+      const speaking = ai.speak("歡迎來到九份");
+      await until(() => calls.length === count);
+      calls[count - 1].answer();
+      const sound = await speaking;
+      quiet.onclick = () => sound.stop();
+      assert.equal(sounds[count - 1].playing, true);
+      await quiet.click();
+      assert.equal(sounds[count - 1].playing, false);
+      await sound.finished;
+      await quiet.click();   // a second stop is no error
+    }
+  },
+
+  async sound_stop_stops_only_that_sound() {
+    const first = ai.speak("第一個");
+    await until(() => calls.length === 1);
+    calls[0].answer();
+    const sound = await first;
+    const second = ai.speak("第二個");
+    await until(() => calls.length === 2);
+    calls[1].answer();
+    await second;
+    sound.stop();
+    assert.deepEqual(sounds.map(({ playing }) => playing), [false, true]);
+  },
+
   async another_label_or_id() {
     for (const button of [new Button("quiet", "■ 停止"), new Button("quiet", "停止朗讀"), new Button("quiet", "停止念介紹"),
                           new Button("quiet", "■", "停止"),
@@ -187,6 +220,37 @@ const tests = {
     calls[0].answer();
     await speaking;
     assert.equal(sounds[0].playing, true);
+  },
+
+  async a_stop_button_that_also_starts_a_new_one() {   // the new one waits until VCStage saw that the old one left
+    const again = new Button("again", "停止／重念");
+    const all = [ai.speak("歡迎")];
+    again.onclick = () => { all.push(ai.speak("歡迎")); };
+    for (const count of [1, 2]) {   // the second click stops what the first click started
+      await until(() => calls.length === count);
+      const clicked = Date.now();
+      await again.click();
+      await until(() => calls.length === count + 1);
+      assert.equal(calls[count - 1].signal.aborted, true);
+      assert.ok(Date.now() - clicked >= 250);
+    }
+    calls[2].answer();
+    await Promise.all(all);
+    assert.deepEqual(sounds.map(({ playing }) => playing), [true]);
+  },
+
+  async an_old_page_goes_on_before_its_own_onclick() {   // so the text of its onclick is the last one
+    speakButton.onclick = async () => {
+      await ai.speak("歡迎");
+      message.textContent = "正在念";
+    };
+    stopButton.onclick = () => { message.textContent = "已停止"; };
+    await speakButton.click();
+    await until(() => calls.length === 1);
+    await stopButton.click();
+    await settle();
+    assert.equal(calls[0].signal.aborted, true);
+    assert.equal(message.textContent, "已停止");
   },
 
   async stop_the_second_part_also() {   // a page that reads parts, and goes on after a stop
