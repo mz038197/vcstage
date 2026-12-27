@@ -72,7 +72,8 @@ function show(title, parts, buttons, {hint = "", focus = null, role = "dialog", 
   WIN.setAttribute("role", role);
   WIN.classList.toggle("wide", role === "dialog" && (wide || !!current && !!current.wide || !!form && parts.includes(form.element)));
   const tiny = el("p", {id: "hint", role: "status"}, hint);
-  const mock = MOCK ? [el("p", {class: "mock"}, "模擬模式：不會真的建立，也不會改檔案。")] : [];
+  const mock = MOCK ? [el("p", {class: "mock"}, PLAN && PLAN.agent && PLAN.agent.docs
+    ? "模擬模式：不會真的改 agent。參考資料會真的加和刪除。" : "模擬模式：不會真的建立，也不會改檔案。")] : [];
   const head = [...top, el("h1", {id: "title"}, title), ...mock], foot = el("div", {class: "foot"}, tiny, ...buttons);
   WIN.classList.toggle("large", !!layout);
   WIN.replaceChildren(...(layout ? layout(head, parts, foot) : [...head, ...parts, foot]));

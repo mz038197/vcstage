@@ -40,6 +40,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 
+from . import peas_docs, peas_docs_change
 from .agent_command import Commands
 from .agent_files import file_name_problem
 from .agent_work import Stop
@@ -51,6 +52,7 @@ from .this_computer import from_this_computer
 
 STATIC = Path(__file__).resolve().parent / "static"
 ELSEWHERE = "同一個資料夾已經開著另一個 VCStage。請在先開的那一個操作。"
+DocsRoot = Callable[[], Path | None]   # the project folder with the 參考資料, or None when the project uses Agent Builder
 Returned = Callable[[list[tuple[str, str]]], None]   # router_link.RouterLink.finish with the names and values of the address
 
 
@@ -67,9 +69,9 @@ class WindowPort(LocalPort):
     """The running window. It holds the lock of the project folder until stop()."""
 
     def __init__(self, stage_port: int, agents: AgentWork, lock: IO, key: Path, commands: Commands | None,
-                 returned: Returned | None):
+                 returned: Returned | None, docs_root: DocsRoot | None):
         self._lock, self._key, self._code = lock, key, secrets.token_urlsafe(32)
-        super().__init__(Guard(make_app(agents, commands, returned), stage_port, partial(is_allowed, code=self._code), refusal))
+        super().__init__(Guard(make_app(agents, commands, returned, docs_root), stage_port, partial(is_allowed, code=self._code), refusal))
         self.url = f"http://127.0.0.1:{self.number}/"
 
     def run(self) -> None:
@@ -84,7 +86,7 @@ class WindowPort(LocalPort):
 
 
 def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | None = None,
-          returned: Returned | None = None) -> WindowPort:
+          returned: Returned | None = None, docs_root: DocsRoot | None = None) -> WindowPort:
     """Open the window of this project, and write agent.key for its commands. Only the VCStage on stage_port can show it.
     Raises AlreadyOpen when another VCStage has the same folder open."""
     folder = root / ".vcstage"
@@ -92,7 +94,7 @@ def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | N
     lock = take_lock(folder / "agent.lock", ELSEWHERE)
     port = None
     try:
-        port = WindowPort(stage_port, agents, lock, folder / "agent.key", commands, returned)
+        port = WindowPort(stage_port, agents, lock, folder / "agent.key", commands, returned, docs_root)
         port.run()
         return port
     except BaseException:
@@ -102,7 +104,8 @@ def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | N
         raise
 
 
-def make_app(agents: AgentWork, commands: Commands | None = None, returned: Returned | None = None) -> FastAPI:
+def make_app(agents: AgentWork, commands: Commands | None = None, returned: Returned | None = None,
+             docs_root: DocsRoot | None = None) -> FastAPI:
     answers: dict[str, dict | None] = {}   # the request of the window: its answer, or None while the work runs
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=STATIC))
@@ -188,7 +191,45 @@ def make_app(agents: AgentWork, commands: Commands | None = None, returned: Retu
         add_commands(app, commands)
     if returned:
         add_return(app, returned)
+    if docs_root:
+        add_docs(app, docs_root)
     return app
+
+
+def add_docs(app: FastAPI, docs_root: DocsRoot) -> None:
+    """加檔案 and 刪除 of the 參考資料 (peas_docs_change.py). They count at once, so they need no plan."""
+    @app.post("/window/docs/add")
+    async def add(request: Request, name: str = "", replace: bool = False):
+        """The body is the file. replace: the student agreed to 換掉."""
+        root = docs_root()
+        if root is None:
+            return other_source()
+        content = await read_at_most(request, peas_docs.MOST_BYTES)
+        if content is None:
+            return failure("too_large", f"「{name}」不能用：{peas_docs.TOO_LARGE}。")
+        return await anyio.to_thread.run_sync(peas_docs_change.add, root, name, content, replace)
+
+    @app.post("/window/docs/delete")
+    async def delete(request: Request):
+        """{"name": as the window shows it}"""
+        name, root = text((await read_object(request)).get("name")), docs_root()
+        if root is None:
+            return other_source()
+        return await anyio.to_thread.run_sync(peas_docs_change.delete, root, name)
+
+
+async def read_at_most(request: Request, most: int) -> bytes | None:
+    """The body, or None as soon as it is larger. The rest does not come in then."""
+    content = bytearray()
+    async for piece in request.stream():
+        content += piece
+        if len(content) > most:
+            return None
+    return bytes(content)
+
+
+def other_source() -> dict:
+    return failure("other_source", "這個專案現在用 Agent Builder，不能用參考資料。請關掉這個視窗。")
 
 
 def add_return(app: FastAPI, returned: Returned) -> None:
