@@ -4,8 +4,9 @@
 // A setting of agent.js. Its changes are {id of a tick: true or false}, only of the ticks that the student changed.
 // A group with a warning shows it while a tick of it is on. When the student did not agree on this computer yet, a new tick
 // needs that first, and the changes have agree: true.
+// The Skill line is only text (docs/adr/0019): it has no tick, and it is no change of the student. It is there also without groups.
 const AGREE = "我看過了，我同意";
-function makePeasTools({groups, note}){
+function makePeasTools({groups, note, skills}){
   const ticks = (groups || []).flatMap(one => one.ticks), boxes = {}, warnings = [];
   const begin = Object.fromEntries(ticks.map(one => [one.id, one.on])), now = {...begin};
   const part = {canChange: groups !== null, onChange: null};
@@ -41,7 +42,13 @@ function makePeasTools({groups, note}){
     return el("label", {class: "tool"}, box, el("span", {}, one.name, ...(one.about ? [el("small", {}, one.about)] : [])));
   }
 
-  const element = el("div", {class: "part"}, el("h2", {}, "工具"), ...(note ? [el("p", {}, note)] : []),
+  function drawSkills({names, broken, note}){
+    const parts = [...(names.length ? [names.join("、")] : []),
+      ...broken.map(one => el("span", {class: "broken"}, `${one.name} 不能用：${one.reason}`)), ...(note ? [note] : [])];
+    return el("p", {class: "skills"}, el("b", {}, "Skill"), "：", ...parts.flatMap((part, n) => n ? ["；", part] : [part]));
+  }
+
+  const element = el("div", {class: "part"}, el("h2", {}, "工具"), ...(note ? [el("p", {}, note)] : []), drawSkills(skills),
     ...(groups || []).map(one => el("div", {class: "group", role: "group", "aria-label": one.name},
       el("div", {class: "grouphead"}, el("h3", {}, one.name)), ...(one.note ? [el("p", {}, one.note)] : []),
       el("div", {class: "ticks"}, ...one.ticks.map(drawTick)), ...(one === careful ? [drawAgreement()] : []), drawWarnings(one))));
