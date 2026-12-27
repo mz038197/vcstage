@@ -10,8 +10,12 @@ One conversation between the student and the student's agent. The agent remember
 _Avoid_: 對話檔, session file, chat
 
 **對話記錄** (chat history):
-The messages of one Session as the student sees them: only the student's text and the agent's text.
+The messages of one Session as the student sees them: only the student's text with its 圖片, and the agent's text. When the student sends only 圖片, the text is 「請看這張圖片。」 from VCStage.
 _Avoid_: log, transcript, events
+
+**圖片** (image):
+A picture that the student adds to a message in the chat on the right, so that the agent can see it. It belongs to the Session. A picture that an agent makes is not a 圖片.
+_Avoid_: 附件 (other files cannot go along), 照片 (it can also be a screenshot), 參考資料 (the PEAS agents search the text of those files)
 
 **agent 動態** (agent activity):
 One short line that tells what the Remote Agent does now while it replies, such as 思考中 or 正在使用：登記點心. It is never the agent's full thinking text, and it is not part of the 對話記錄.
