@@ -740,6 +740,17 @@ class MitacClient:
         except MitacError:   # 事件讀不到，或登入過期：再試也沒有用
             return False
 
+    def delete_images_later(self, space_id: int, app_id: int, session_id: str, names: list[str]) -> None:
+        """倒帶以後，被拒絕的圖片不在事件裡了，所以 delete_images 找不到它們。學生不用等，刪不掉時也不說。"""
+        def delete() -> None:
+            try:
+                for name in names:
+                    self._delete_image(space_id, app_id, session_id, name)
+            except MitacError:   # 登入過期
+                pass
+        if names:
+            threading.Thread(target=delete, daemon=True).start()
+
     def _delete_image(self, space_id: int, app_id: int, session_id: str, name: str) -> bool:
         path = f"{self._sessions_path(space_id, app_id)}/{session_id}/artifacts/{quote(name, safe='')}"
         try:

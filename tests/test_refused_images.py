@@ -3,12 +3,14 @@ the next message takes a refused one out of its Session. The platform is a real 
 image and does the rewind as the real one did on 2026-12-27. The table of all cases is in the ticket."""
 
 import json
+import threading
+import time
 
 import pytest
 from clients import nobody_answers, this_computer
-from fake_platform import COMPLETE, SILENT
+from fake_platform import COMPLETE, SILENT, image_names
 from fake_router import router  # noqa: F401 (router is a fixture)
-from peas_project import peas  # noqa: F401 (a fixture)
+from peas_project import peas, until  # noqa: F401 (peas is a fixture)
 from test_chat_images import PNG, image, platform, reopen, send  # noqa: F401 (platform is a fixture)
 from test_reply_stream import chat_in_thread, stop
 
@@ -501,6 +503,69 @@ def test_the_platform_does_not_know_the_id(picky):
     picky.refuse_once = refuse_once
     assert failed(message="你好") == (USUAL, True)
     assert send("你好")[-1] == {"done": True} and picky.rewinds[-1] is None
+
+
+# --- the files of a refused message: after the rewind, 刪除 of the Session does not find them any more
+
+
+def files_left(platform, *names, session="s1"):  # noqa: F811
+    until(lambda: platform.artifacts[session] == list(names), platform.artifacts)
+    return True
+
+
+def test_after_the_rewind_the_refused_images_are_deleted_and_no_other(picky):
+    send("第一則", images=[image()])
+    [kept] = picky.artifacts["s1"]
+    failed(message="看", images=[BAD, image()])
+    assert len(picky.artifacts["s1"]) == 3 and not [one for one in picky.calls if one.startswith("delete")]
+    picky.artifacts["s1"].append("report.png")   # of the agent
+    assert send("這張呢", images=[image()])[-1] == {"done": True}
+    assert files_left(picky, kept, "report.png", image_names(picky.histories["s1"][-1])[0])
+
+
+def test_no_image_is_deleted_while_its_message_can_still_be_there(picky):
+    failed(message="看", images=[BAD])
+    picky.can_rewind = False
+    failed(message="你好")
+    failed(message="再來")
+    picky.histories["s1"] = [event for event in picky.histories["s1"][:1]] + [answer("看到了")]
+    picky.refuses_image = lambda one: False
+    send("謝謝")
+    time.sleep(0.2)
+    assert len(picky.artifacts["s1"]) == 1
+
+
+def test_a_message_that_got_an_answer_after_all_keeps_its_image(picky):
+    failed(message="看", images=[BAD])
+    picky.histories["s1"].append(answer("看到了"))
+    picky.refuses_image = lambda one: False
+    send("謝謝")
+    time.sleep(0.2)
+    assert picky.rewinds[-1] is None and len(picky.artifacts["s1"]) == 1
+
+
+def test_the_reply_does_not_wait_for_the_delete_and_says_nothing_of_a_failure(picky):
+    failed(message="看", images=[BAD])
+    go = threading.Event()
+    picky.refuse = lambda method, path, body: (go.wait(5), (500, {"detail": "x"}))[1] if "/artifacts/" in path else None
+    start = time.monotonic()
+    assert send("你好") == [{"delta": "配司康"}, {"done": True}]
+    assert time.monotonic() - start < 3
+    go.set()
+    assert send("再來") == [{"delta": "配司康"}, {"done": True}]
+
+
+def test_after_a_lost_rewind_the_images_go_when_the_next_message_sees_that_it_worked(picky):
+    failed(message="看", images=[BAD])
+    picky.reply = SILENT
+    thread, _ = chat_in_thread("你好")
+    assert picky.asked.wait(5)
+    picky.drop()
+    thread.join(5)
+    picky.reply = COMPLETE
+    assert len(picky.artifacts["s1"]) == 1
+    send("再來")
+    assert files_left(picky)
 
 
 # --- a second tab, F5 and 刪除

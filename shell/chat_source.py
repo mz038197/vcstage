@@ -40,7 +40,8 @@ class ChatClient(Protocol):
     list_sessions gives mitac.session_list(), session_history gives mitac.chat_history(), and run_sse gives a
     mitac.ReplyStream with the items of mitac.reply_items. The first two arguments are the Ids.
     images: the 圖片 of this message. server.py gives it only when there are some.
-    refused_images.py uses more of the client of Agent Builder: rewind of run_sse, and session_events."""
+    refused_images.py uses more of the client of Agent Builder: rewind of run_sse, session_events and what is there for the
+    images of a refused message."""
 
     def list_sessions(self, space_id, app_id) -> list[dict]: ...
     def session_history(self, space_id, app_id, session_id: str) -> list[dict]: ...

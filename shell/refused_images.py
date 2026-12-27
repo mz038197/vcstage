@@ -18,7 +18,7 @@ from typing import Sequence
 
 from . import chat_images
 from .mitac import (IMAGE_TIMEOUT, REPLY_FAILED, REWIND_NOT_FOUND, AuthError, ForbiddenError, MitacError, NetworkError,
-                    NotFoundError, message_parts, without_images)
+                    NotFoundError, image_names, message_parts, without_images)
 
 Key = tuple   # (Space, App, the id of the Session)
 
@@ -37,6 +37,7 @@ class Refused:
     """A message that the next one must take out."""
     id: str                       # its invocation id
     after_stop: bool              # it had the note after 停止. The note goes away with it, so the next message needs one
+    images: list[str]             # their names on the platform. After the rewind, only VCStage knows them
     is_used: bool = False         # a message with this rewind is on its way
     hides_another: bool = False   # that one was refused too, and nobody could look for it
 
@@ -199,7 +200,7 @@ class Sending:
         id = self._id_of_this(events)
         if id is None and not error.maybe_images and not any(map(self._is_this, events)):
             return False   # the cause is another one, for example a tool, and the message did not get into the Session
-        self._remember(Refused(id, self._after_stop) if id else None)
+        self._remember(Refused(id, self._after_stop, image_names([newest_message(events)])) if id else None)
         return id is None
 
     def _is_this(self, event) -> bool:
@@ -223,6 +224,7 @@ class Sending:
         place = place_of(events, self._refused.id)
         if place == GONE:
             self._refused_gone = True
+            self._delete_its_images()
         if place == LATER or place == GONE and self._refused.hides_another:
             self._refused = None
             self._remember(None)
@@ -238,7 +240,11 @@ class Sending:
     def _worked(self) -> None:
         if self._refused:
             self._refused_gone = True
+            self._delete_its_images()
         self._forget()
+
+    def _delete_its_images(self) -> None:
+        self._client.delete_images_later(*self._key, self._refused.images)
 
     def _forget(self) -> None:
         is_mine = self._refused or self._found is None   # else another tab takes it out now
