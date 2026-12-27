@@ -749,6 +749,25 @@ def test_an_update_keeps_the_own_server_of_the_student_in_mcp_json(world_before_
 
 # --- the vcstage skill
 SKILL = ".agents/skills/vcstage/"
+# 參考資料 (docs/adr/0020): the files of the student as they are, also when nobody can use them
+DOCS = {".peas/docs/班規.txt": "遲到三次要打掃\r\n請假\n".encode(), ".peas/docs/手冊.pdf": b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\r\n\x00\xff\n%%EOF\n",
+        ".peas/docs/分數.xlsx": b"PK\x03\x04"}
+
+
+def write_docs(project):
+    for path, content in DOCS.items():
+        (project / path).parent.mkdir(parents=True, exist_ok=True)
+        (project / path).write_bytes(content)
+
+
+def docs_stayed(world):
+    """They have the same bytes in the folder, in the commit before the change and in the one after it. In a commit, git can write
+    the line ends of a text in its own way."""
+    def is_committed(path, content, at):
+        there = subprocess.run(["git", "show", f"{at}:{path}"], cwd=world.project, capture_output=True, check=True).stdout
+        return there == content or path.endswith(".txt") and there == content.replace(b"\r\n", b"\n")
+    return all((world.project / path).read_bytes() == content and is_committed(path, content, "HEAD~1") and is_committed(path, content, "HEAD")
+               for path, content in DOCS.items())
 
 
 def test_the_vcstage_skill_is_always_the_new_one(world):
@@ -1127,4 +1146,13 @@ def test_an_update_never_touches_the_skills_of_the_peas_agents(world):
     assert world.text("shell/a.py") == "a2\n"
     assert {path: world.files()[path].decode("utf-8") for path in skills} == skills
     assert set(skills) <= set(world.committed("HEAD~1")) & set(world.committed())
+    assert git(world.project, "status", "--porcelain", "-z") == ""
+
+
+def test_an_update_never_touches_the_reference_files_of_the_peas_agents(world):
+    write_docs(world.project)
+    for command in ("check", "start", "finish"):
+        assert ".peas" not in world.ok(command)
+    assert world.text("shell/a.py") == "a2\n"
+    assert docs_stayed(world)
     assert git(world.project, "status", "--porcelain", "-z") == ""

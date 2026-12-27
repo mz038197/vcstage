@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from shell import ai_call, ai_call_tools, ai_captions, ai_interpret, page_question, peas_agreement, peas_skills, peas_tools
+from shell import ai_call, ai_call_tools, ai_captions, ai_interpret, page_question, peas_agreement, peas_docs, peas_skills, peas_tools
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / ".agents" / "skills" / "vcstage"
@@ -358,3 +358,37 @@ def test_the_student_reads_how_to_give_the_agents_a_skill():
 def test_the_words_about_the_skill_line_are_the_words_of_the_window():
     window = text_of(REPO / "shell" / "static" / "agent-window" / "peas-tools.js")
     assert '"Skill"), "："' in window and "不能用：" in window and '"工具"' in window
+
+
+# --- the 參考資料 of the PEAS agents in the documents (docs/adr/0020)
+DOCS = "/".join(peas_docs.PLACE) + "/"
+
+
+@pytest.mark.parametrize("path, heading", [(SETUP, "### 給 PEAS agent 加參考資料"), (PEAS, "## 參考資料")], ids=["student", "Coding Agent"])
+def test_the_place_the_kinds_and_the_limits_of_the_reference_files_are_the_ones_of_vcstage(path, heading):
+    told = part_of(path, heading)
+    assert f"`{DOCS}`" in told and "不用勾" in told and "下一則訊息" in told and "資料夾時" in told
+    kinds = line_with(told, "`.docx`")
+    assert re.findall(r"`(\.\w+)`", kinds) == list(peas_docs.KINDS)
+    assert all(words in kinds for words in (f"{peas_docs.MOST_MB} MB", f"{peas_docs.MOST_CHARACTERS:,} 字", f"最多 {peas_docs.MOST_FILES} 份"))
+    assert all(words in told for words in ("掃描的 PDF", "UTF-8", "有密碼", "個人資料", "會進 git", "commit 裡還有", "先看過", "「不能用」", "「加檔案」", "字詞找"))
+
+
+def test_the_student_reads_how_to_use_the_reference_files():
+    told = part_of(SETUP, "### 給 PEAS agent 加參考資料")
+    assert "不用按「儲存」" in line_with(told, "- **加檔案**")
+    assert "Big5" in line_with(told, "- **不能用的檔案**")
+    assert "換一個說法" in told and "表格" in line_with(told, "`.docx`")
+    assert "直接放在這裡" in line_with(text_of(SETUP), f"{DOCS}  ")
+    assert "參考資料" in line_with(text_of(SETUP), "兩種都不會改你的")
+
+
+def test_the_coding_agent_reads_when_to_use_a_reference_file_and_what_comes_after():
+    told, rules = part_of(PEAS, "## 參考資料"), text_of(SKILL / "SKILL.md")
+    assert f"`{DOCS}`" in line_with(told, "| 照一份文件回答")
+    assert peas_skills.FOLDER in line_with(told, "| 照固定的步驟") and "app.db" in line_with(told, "| 網頁會顯示")
+    assert "視窗" in line_with(told, "請學生看") and "commit" in line_with(told, "2. 提醒學生")
+    assert "先問學生" in line_with(told, "同名")
+    assert DOCS in rules.split("\n---\n")[0] and DOCS in line_with(rules, "| `references/peas-agent.md` |")
+    assert all(f"`{tool}`" in line_with(rules, "- **PEAS agent**") for tool in (peas_docs.SEARCH, peas_docs.READ))
+    assert DOCS in line_with(text_of(SKILL / "references" / "update-vcstage.md"), "範本檔案是老師會更新的檔案")
