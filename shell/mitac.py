@@ -748,7 +748,7 @@ class MitacClient:
 
     def delete_images_later(self, space_id: int, app_id: int, session_id: str, names: list[str],
                             gone: Callable[[str], None]) -> None:
-        """倒帶以後，被拒絕的圖片不在事件裡了，所以 delete_images 找不到它們。學生不用等，刪不掉時也不說。
+        """倒帶以後，被拒絕的圖片不在事件裡了，所以刪對話時從事件找不到它們。學生不用等，刪不掉時也不說。
         gone：每刪掉一張，就用它的名字呼叫一次。"""
         def delete() -> None:
             try:

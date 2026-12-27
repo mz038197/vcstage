@@ -61,7 +61,7 @@ class RefusedMessages:
     def __init__(self):
         self.lock = threading.Lock()
         self.known: dict[Key, Refused | None] = {}
-        self.left_images: dict[Key, list[str]] = {}   # the rewind took their message out, but they can still be on the platform
+        self.left_images: dict[Key, list[str]] = {}   # images of refused messages that can still be there, but possibly not in the events
         self.unseen_images: set[Key] = set()   # the connection broke, so the Session can have 圖片 that the screen does not show
 
     def forget(self, key: Key) -> None:
@@ -251,7 +251,10 @@ class Sending:
 
     def _remember(self, refused: Refused | None) -> None:
         with self._messages.lock:
-            if self._messages.known.get(self._key, NOTHING) is not self._found:   # also refused in another tab: one id is not enough
+            other = self._messages.known.get(self._key, NOTHING)
+            if other is not self._found:   # also refused in another tab: one id is not enough
+                self._messages.left_images.setdefault(self._key, []).extend(
+                    name for one in (other, refused) if isinstance(one, Refused) for name in one.images)
                 refused = None
             self._messages.known[self._key] = self._found = refused
 

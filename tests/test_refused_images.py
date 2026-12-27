@@ -672,6 +672,17 @@ def test_row_9_after_a_restart_nobody_knows_the_image(picky):
     assert delete() == (200, {"ok": True}) and len(picky.artifacts["s1"]) == 1
 
 
+def test_row_10_another_tab_fails_after_a_stop_that_came_after_the_rewind(picky):
+    failed(message="看", images=[BAD])
+    [name] = picky.artifacts["s1"]
+    slow = refused_images.Sending(server.STATE.refused_messages, server.AGENT_BUILDER, server.STATE.client,
+                                  next(iter(server.STATE.refused_messages.known)), "另一個分頁", [], False, True)
+    slow._remember(refused_images.Refused("e-other", False, ["other"]))   # it started before the refused message
+    assert sorted(server.STATE.refused_messages.images_of(slow._key)) == sorted([name, "other"])
+    picky.histories["s1"] = []   # the platform did the rewind
+    assert delete() == (200, {"ok": True}) and picky.artifacts["s1"] == []
+
+
 # --- a second tab, F5 and 刪除
 
 
