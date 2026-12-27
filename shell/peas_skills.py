@@ -139,7 +139,7 @@ def _check(root: Path, path: str) -> None:
     if refused is None:
         return
     try:
-        if peas_files.leads_out_of_the_skills(str(root), path):   # first: it is the reason, whatever is there
+        if peas_files.leads_out(str(root), path, peas_files.SKILLS):   # first: it is the reason, whatever is there
             raise Unusable(LINK_OUT)
     except (OSError, ValueError, RuntimeError):   # for example links in a circle
         raise Unusable(CANNOT_OPEN) from None

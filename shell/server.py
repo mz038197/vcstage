@@ -33,7 +33,7 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands,
+               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands, peas_docs,
                peas_install, peas_model, peas_page, project_agents_list, router_link, router_models,
                space_agents, ai_decide)
 from .agent_work import Stop
@@ -1295,11 +1295,11 @@ def session_or_agent_gone(source: ChatSource, client, space, app_id, throwaway: 
 
 
 def for_browser(item: dict) -> dict:
-    """The reply item with the text of its agent 動態, when the agent uses a 我的工具."""
+    """The reply item with the text of its agent 動態, when the agent uses a 我的工具 or the 參考資料."""
     if item.get("activity") != "tool":
         return item
     shown = {"activity": "tool", "tool": item["tool"]}
-    text = my_tools.activity_text(item["tool"], item.get("tool_name"), ROOT)
+    text = my_tools.activity_text(item["tool"], item.get("tool_name"), ROOT) or peas_docs.ACTIVITY.get(item["tool"])
     return {**shown, "text": text} if text else shown
 
 

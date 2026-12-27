@@ -214,6 +214,28 @@ def test_the_agent_reads_a_skill_and_then_answers(real, router, way):  # noqa: F
     assert "只能讀 .peas/skills/" in other and "別人" not in other
 
 
+def test_the_agent_finds_a_part_of_a_reference_file_and_then_answers(tools, router):  # noqa: F811
+    folder = tools.root / ".peas" / "docs"
+    folder.mkdir(parents=True)
+    (folder / "班規.txt").write_text("遲到三次就要打掃教室。\n" + "這一行很長。" * 1500, encoding="utf-8")
+    asks = [("search_reference_files", {"words": ["遲到"]}), ("read_reference_file", {"name": "班規.txt"})]
+
+    def model(body):
+        done = len(results(body))
+        yield asks[done] if done < len(asks) else "班規.txt 說要打掃教室"
+    router.chat = model
+    events = tools.say("遲到會怎樣")
+    assert words(events) == "班規.txt 說要打掃教室" and "notice" not in str(events)
+    assert [one["text"] for one in events if one.get("activity") == "tool"] == ["正在使用：找參考資料", "正在使用：讀參考資料"]
+    first, last = router.received[0].json, router.received[-1].json
+    said = texts(first)[0][1]
+    assert "班規.txt" in said and "打掃" not in said
+    assert {one["name"] for one in first["tools"]} == {"list_my_tools", "use_my_tool", *(name for name, _args in asks)}
+    found, read = results(last)
+    assert "【班規.txt｜從第 1 字】\n遲到三次就要打掃教室。" in found
+    assert 7800 < len(read) <= 8000 and "start=" in read[-40:]   # PEAS cuts nothing off
+
+
 def test_a_page_gets_its_answer_during_a_chat(real, router, stage):  # noqa: F811
     answered = threading.Event()
 
