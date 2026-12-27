@@ -19,9 +19,10 @@ MOST_WORDS, LONGEST_WORD = 10, 50   # of one search
 PART = 400           # characters of one part, at most
 AFTER = 200          # characters after a part that count too, so that a word across two parts is found
 ROOM = 100           # characters for the lines around the text
+MOST_UNUSABLE = 5    # files that nobody can use, in an answer without a part
 
 CHINESE = "\u3005\u3007\u3040-\u30ff\u3100-\u312f\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"   # with the letters of Japanese
-SPACE_IN_CHINESE = re.compile(rf"(?<=[{CHINESE}])\s+(?=[{CHINESE}])")
+SPACE_IN_CHINESE = re.compile(rf"(?<=[{CHINESE}])\s+|\s+(?=[{CHINESE}])")   # also next to a number: 「第 5 條」 is 「第5條」
 PAIR = re.compile(rf"(?=([{CHINESE}]\w|\w[{CHINESE}]))")   # two characters next to each other, and one of them is Chinese
 OTHER_WORD = re.compile(rf"[^\W{CHINESE}]{{2,}}")          # for example an English word: it stays whole
 ENDS = ("\n\n", "\n", "。", "！", "？", "!", "?", ". ")     # where a part can end, the best one first
@@ -44,23 +45,24 @@ class Part:
 # --- the search
 
 
-def search(docs: list[Doc], words) -> str:
+def search(found: Found, words) -> str:
     """The best parts for these words, with the name of the file and the place."""
+    docs = found.usable
     if not docs:
-        return NO_FILES
+        return NO_FILES + _unusable(found)
     asked = _words(words)
     if asked is None:
         return WRONG_WORDS
     parts = [part for doc in docs for part in _parts(doc)]
     whole, score, longer, missing = [0] * len(parts), [0.0] * len(parts), set(), []
     for word, form in asked.items():
-        found = _with(parts, form)
-        for number in found:
+        there = _with(parts, form)
+        for number in there:
             whole[number] += 1
-        if not found:
+        if not there:
             missing.append(word)
-        for piece in [form] if found else _pieces(form):
-            hits = found or _with(parts, piece)
+        for piece in [form] if there else _pieces(form):
+            hits = there or _with(parts, piece)
             for number, crosses in hits.items():
                 score[number] += math.log(1 + len(parts) / len(hits))   # a rare word counts more
                 if crosses:
@@ -68,9 +70,16 @@ def search(docs: list[Doc], words) -> str:
     names = "、".join(f"「{word}」" for word in missing)
     best = sorted((number for number in range(len(parts)) if score[number]), key=lambda number: (-whole[number], -score[number], number))
     if not best:
-        return f"參考資料裡沒有找到{names}。{OTHER_WORDS}"
+        return f"參考資料裡沒有找到{names}。{OTHER_WORDS}{_unusable(found)}"
     first = [f"沒有找到整個詞：{names}。有些段落可能只符合一部分，不一定有關。"] if missing else []
     return _listed(first, [_shown(parts[number], number in longer) for number in best])
+
+
+def _unusable(found: Found) -> str:
+    """The answer can be in a file that nobody can use, for example one that changed during the answer."""
+    names = "；".join(f"「{one.name}」{one.reason}" for one in found.unusable[:MOST_UNUSABLE])
+    more = f"，還有 {len(found.unusable) - MOST_UNUSABLE} 份" if len(found.unusable) > MOST_UNUSABLE else ""
+    return f"\n這些檔案不能用，所以沒有找：{names}{more}。請告訴學生。" if names else ""
 
 
 def _words(words) -> dict[str, str] | None:
@@ -83,7 +92,7 @@ def _words(words) -> dict[str, str] | None:
 
 
 def _form(text: str) -> str:
-    """The form for the search. It has no letter case and no line break, and no space between two Chinese characters."""
+    """The form for the search. It has no letter case and no line break, and no space next to a Chinese character."""
     return re.sub(r"\s+", " ", SPACE_IN_CHINESE.sub("", text.casefold()))
 
 
@@ -162,8 +171,6 @@ def _listed(first: list[str], shown: list[str]) -> str:
 
 def read_part(found: Found, name, start) -> str:
     """The text of this file from the character start on, and where to go on. start: from 1."""
-    if not found.usable:
-        return NO_FILES
     doc = _named(found.usable, name)
     if doc is None:
         return _no_such_file(found, name)
@@ -207,5 +214,7 @@ def _named(listed: list, name):
 
 def _no_such_file(found: Found, name) -> str:
     broken = _named(found.unusable, name)
+    if not found.usable and not broken:
+        return NO_FILES
     why = f"「{broken.name}」不能用：{broken.reason}。請告訴學生。" if broken else "沒有這個名字的參考資料。name 只能是下面的名字，不能是路徑。"
-    return "\n".join([why, "現在有：", *(f"- {doc.name}" for doc in found.usable)])
+    return "\n".join([why, *(["現在有："] if found.usable else []), *(f"- {doc.name}" for doc in found.usable)])

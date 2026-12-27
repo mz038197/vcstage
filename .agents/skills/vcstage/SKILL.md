@@ -23,7 +23,7 @@ updated: "2026-12-27"
 VCStage 是學生的專案範本。學生在舞台（`stage/`）做自己的網頁，後端程式在 `shell/`，學生自己的 Python 工具（我的工具）在 `tools/`。學生不寫程式，也不寫 SQL：需求交給 Agent。這份 skill 給這些 Agent 用：
 
 - **Remote Agent**：學生在 Agent Builder 做的 agent。它在平台上執行，只能用 VansPod 的 Local Tool 操作學生的電腦：`local_status`、`bash`，讀檔案時用 `read_file`，使用我的工具時用 `list_my_tools` 和 `use_my_tool`。它也可能直接拿到每個工具，名字前面有 `my_`。
-- **PEAS agent**：agent 來源是 PEAS 時，代替 Remote Agent。它在學生的電腦執行，不用 VansPod。它只有學生在它的視窗打開的工具：`read_file`、`write_file`、`edit_file`、`list_dir` 是讀寫檔案，`exec` 是執行指令，`list_my_tools` 和 `use_my_tool` 是我的工具，其他的來自 vans-mcp。專案有能用的 Skill 時，它一定有 `read_file`。沒有打開讀寫檔案、還沒同意警告，或在網頁提問時，它只能讀 `.peas/skills/`。專案有能用的參考資料（`.peas/docs/`）時，它一定有 `search_reference_files` 和 `read_reference_file`，只能找和讀那些檔案。這份 skill 說 Remote Agent 不可以做的事，它也不可以做。
+- **PEAS agent**：agent 來源是 PEAS 時，代替 Remote Agent。它在學生的電腦執行，不用 VansPod。它只有學生在它的視窗打開的工具：`read_file`、`write_file`、`edit_file`、`list_dir` 是讀寫檔案，`exec` 是執行指令，`list_my_tools` 和 `use_my_tool` 是我的工具，其他的來自 vans-mcp。專案有能用的 Skill 時，它一定有 `read_file`。沒有打開讀寫檔案、還沒同意警告，或在網頁提問時，它只能讀 `.peas/skills/`。專案有能用的參考資料（`.peas/docs/`）時，它也有 `search_reference_files` 和 `read_reference_file`，只能找和讀那些檔案。同一個專案開了兩個 VCStage 時，後開的那一個沒有這兩個工具。這份 skill 說 Remote Agent 不可以做的事，它也不可以做。
 - **Coding Agent**：學生電腦上寫舞台程式的 agent。
 
 整個專案用一種 agent 來源，寫在 `agent-source.json`。沒有這個檔案時是 Agent Builder。

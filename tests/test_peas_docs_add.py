@@ -109,7 +109,7 @@ def test_there_is_no_21st_file(tools, window):  # noqa: F811
 
 
 BAD_NAMES = ["../a.txt", "..\\a.txt", "sub/a.txt", "C:a.txt", "C:\\a.txt", "", ".txt", ".a.txt", "con.txt", "NUL .txt", "com1.a.txt",
-             "a.txt.", "a.txt ", "a?.txt", "a\n.txt", "a" * 197 + ".txt"]
+             "a.txt.", "a.txt ", "a?.txt", "a\n.txt"]
 
 
 @pytest.mark.parametrize("name", BAD_NAMES)
@@ -117,6 +117,11 @@ def test_a_name_that_is_a_path_or_that_windows_cannot_use_is_refused(tools, wind
     before = outside_vcstage(tools)
     assert add(window, name)["code"] == "bad_name"
     assert outside_vcstage(tools) == before and not (tools.root.parent / "a.txt").exists()
+
+
+def test_a_name_that_is_too_long_says_so(tools, window):  # noqa: F811
+    answer = add(window, "字" * 66 + ".txt")
+    assert (answer["code"], answer["message"]) == ("bad_name", "這個檔案名字太長。請改短一點再加。") and there(tools) == {}
 
 
 @pytest.mark.parametrize("name", ["a..b.txt", "第 1 課（上）.txt", "console.txt", "com10.txt", "a" * 196 + ".txt"])

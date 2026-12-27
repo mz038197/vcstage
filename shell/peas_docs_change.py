@@ -25,6 +25,7 @@ OF_WINDOWS = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]
 LONGEST_NAME = 200   # bytes
 
 BAD_NAME = "這個檔案名字不能用。請換一個名字再加。"
+LONG_NAME = "這個檔案名字太長。請改短一點再加。"
 FULL = f"已經有 {peas_docs.MOST_FILES} 份，請先刪掉一份"
 FOLDER = "已經有同名的資料夾"
 
@@ -85,7 +86,9 @@ def _check_name(name: str) -> None:
         size = len(name.encode())
     except UnicodeEncodeError:   # half a letter
         raise Stop("bad_name", BAD_NAME) from None
-    if not 0 < size <= LONGEST_NAME or NOT_IN_A_NAME.search(name) or name[0] == "." or name[-1] in ". " or OF_WINDOWS.fullmatch(name):
+    if size > LONGEST_NAME:
+        raise Stop("bad_name", LONG_NAME)
+    if not name or NOT_IN_A_NAME.search(name) or name[0] == "." or name[-1] in ". " or OF_WINDOWS.fullmatch(name):
         raise Stop("bad_name", BAD_NAME)
 
 

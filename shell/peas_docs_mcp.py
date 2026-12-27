@@ -43,7 +43,7 @@ READ = types.Tool(
 
 def make_server(root: Path) -> Server:
     def search(given: dict) -> str:
-        return docs_search.search(peas_docs.read(root).usable, given.get("words"))
+        return docs_search.search(peas_docs.read(root), given.get("words"))
 
     def read(given: dict) -> str:
         return docs_search.read_part(peas_docs.read(root), given.get("name"), given.get("start", 1))

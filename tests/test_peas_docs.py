@@ -1,6 +1,6 @@
 """The 參考資料 of the PEAS agents (docs/adr/0020): the files in .peas/docs/ of the project. The tests go through the HTTP entries
 of VCStage and the real tool port. fake_peas.py takes the place of the program and calls the two tools. The reasons for the student
-come from peas_docs.read(), the only entry of the reader."""
+come from peas_docs.read()."""
 
 import json
 import re
@@ -16,7 +16,7 @@ from test_peas_computer import link
 from test_peas_skills import ask_page, got
 from test_reply_stream import chat, event, platform  # noqa: F401 (platform is a fixture)
 
-from shell import peas_docs, server
+from shell import peas_docs, server, tool_port
 
 RULES = "班規\n\n上課遲到三次就要打掃教室。\n請假要先告訴老師。\n"
 SEARCH, READ = "search_reference_files", "read_reference_file"
@@ -168,6 +168,14 @@ def test_without_the_tool_port_the_student_reads_why_and_the_agent_answers(peas,
     assert ask_page() == "你說：推薦"
 
 
+def test_a_second_vcstage_says_that_the_first_one_has_the_reference_files(peas, monkeypatch):  # noqa: F811
+    put(peas)
+    monkeypatch.setattr(server.STATE, "tool_port_problem", tool_port.ELSEWHERE)
+    of_the_tools, of_the_docs = [event["notice"] for event in peas.say("你好") if "notice" in event]
+    assert "「我的工具」由先開的 VCStage 提供" in of_the_tools
+    assert "另一個 VCStage" in of_the_docs and "「參考資料」由先開的 VCStage 提供" in of_the_docs and "我的工具" not in of_the_docs
+
+
 def test_the_student_reads_why_when_the_program_cannot_connect(docs):
     put(docs)
     docs.script(壞=[["no_server", "docs", "連不上（ConnectError）"], ["text", "我還在"]])
@@ -187,7 +195,14 @@ def test_the_student_reads_why_when_the_program_cannot_connect(docs):
     ("先去活動\n中  心集合。", "活動中心", "先去活動\n中  心集合。"),
     ("先去活動中心集合。", "活動 中心", "活動中心"),
     ("The late\n  fee is 5", "late fee", "late\n  fee"),
-], ids=["NFKC in the file", "NFKC in the word", "full width", "letter case", "a line break", "a space in the word", "English lines"])
+    ("規定在第 5 條。", "第5條", "第 5 條"),
+    ("規定在第5條。", "第 5 條", "第5條"),
+    ("在 2026\n年 5 月", "2026年5月", "2026\n年 5 月"),
+    ("用 PDF 檔交作業", "PDF檔", "PDF 檔"),
+    ("校⻑在⻄邊的辦公室", "校長", "校長在西邊的辦公室"),   # U+2ED1 and U+2EC4: NFKC does not change them
+    ("校長在西邊的辦公室", "⻄邊", "校長在西邊的辦公室"),
+], ids=["NFKC in the file", "NFKC in the word", "full width", "letter case", "a line break", "a space in the word", "English lines",
+        "a number with spaces", "a number without spaces", "a line break after a number", "English in Chinese", "a radical in the file", "a radical in the word"])
 def test_different_forms_of_a_word_are_found(docs, content, word, part):
     put(docs, content=content)
     said = search(docs, word)
@@ -434,6 +449,30 @@ def test_the_first_20_files_that_work_count(docs):
     assert problems(docs) == {"00.csv": peas_docs.KIND, "21.txt": peas_docs.TOO_MANY, "22.txt": peas_docs.TOO_MANY}
     said = got(docs)["instructions"]
     assert "20.txt" in said and "21.txt" not in said
+
+
+@pytest.mark.parametrize("tool, args", [(SEARCH, {"words": ["遲到"]}), (READ, {"name": "班規.txt"})])
+@pytest.mark.parametrize("others", [True, False], ids=["another file", "no file"])
+def test_a_file_that_nobody_can_use_any_more_during_the_answer_has_its_reason(docs, tool, args, others):
+    file = put(docs)
+    if others:
+        put(docs, "社團.txt", "星期三練習。")
+    docs.script(用=[["wait", "go"], ["use", "docs", tool, args]])
+    talk = docs.begins("用")
+    docs.got("用")
+    file.write_bytes("遲到".encode("big5"))
+    docs.put("go")
+    said = words(talk.end())
+    assert "「班規.txt」" in said and peas_docs.NOT_UTF8 in said
+
+
+def test_an_answer_without_a_part_names_only_some_of_the_files_that_nobody_can_use(docs):
+    put(docs)
+    for one in range(7):
+        put(docs, f"{one}.csv")
+    said = search(docs, "恐龍")
+    assert "「4.csv」" in said and "「5.csv」" not in said and "還有 2 份" in said
+    assert ".csv" not in search(docs, "遲到")
 
 
 @pytest.mark.parametrize("tool, args", [(SEARCH, {"words": ["遲到"]}), (READ, {"name": "班規.txt"})])

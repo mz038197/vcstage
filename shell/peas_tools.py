@@ -196,6 +196,7 @@ def choices_of(root: Path, file: str, ticks) -> tuple[dict, bool]:
 def no_server(server: str, why: str) -> str:
     """What the student reads about a server of servers() that does not connect."""
     name, repair = MISSING[server]
+    why = why.replace(f"「{MISSING[MY_TOOLS][0]}」", f"「{name}」")   # they are on the same port, and its reason names only 我的工具
     return f"這次接不上「{name}」，所以 agent 不能用它。其他的照常。原因：{why.rstrip('。')}。{repair}"
 
 
