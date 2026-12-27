@@ -230,9 +230,9 @@ def commands():
 
 
 @pytest.fixture
-def ask(agents, commands):
+def ask(agents, commands, tmp_path):
     """ask(method, path, ...) gives the HTTP status."""
-    app = agent_window.Guard(agent_window.make_app(as_work(agents), commands), STAGE_PORT,
+    app = agent_window.Guard(agent_window.make_app(as_work(agents), commands, docs_root=lambda: tmp_path), STAGE_PORT,
                              partial(agent_window.is_allowed, code=CODE), agent_window.refusal)
 
     def ask_window(method="GET", path="/window/work", host="127.0.0.1:50123", source="127.0.0.1", **headers):
@@ -279,6 +279,24 @@ def test_a_code_does_not_replace_the_origin(ask, agents):
     assert ask("POST", "/window/answer", x_vcstage_code=CODE) == 403
     assert agents.asked == []
     assert ask("POST", "/window/answer", x_vcstage_code=CODE, origin=WINDOW) == 200
+
+
+@pytest.mark.parametrize("path", ["/window/docs/add?name=a.txt", "/window/docs/delete"])
+def test_only_the_window_on_this_computer_changes_the_reference_files(ask, tmp_path, path):
+    """docs/adr/0020. The body of ask() has no name, so 刪除 finds no file here. test_peas_docs_add.py deletes one."""
+    file = tmp_path / ".peas" / "docs" / "a.txt"
+    send = partial(ask, "POST", path)
+    for origin in (STAGE, "http://localhost:50123", "https://example.com", "null"):
+        assert send(origin=origin) == 403
+    assert send() == 403
+    assert send(x_vcstage_code=CODE) == 403   # a command of the Coding Agent
+    assert send(origin=WINDOW, source="192.168.1.35") == 403
+    assert send(origin=WINDOW, host="stage.example.com:50123") == 403
+    assert send(origin=WINDOW, x_forwarded_for="127.0.0.1") == 403
+    assert not file.exists()
+    assert send(origin=WINDOW) == 200
+    assert file.exists() == ("add" in path)
+    assert ask("POST", "/command/docs/add", x_vcstage_code=CODE) == 404
 
 
 def test_the_frame_in_vcstage_can_open_the_outside_but_not_the_work(ask):

@@ -7,7 +7,8 @@
 // when the window opened, and sides(mine, before): two lists of elements, or null when nothing is different. mine: the
 // changes() of the older one. before: its start(). What only somebody else changed has the version of the platform on both
 // sides. split(mine): [what the student can still choose here, what not], each as changes(), or null. tell(mine): a text for
-// each of these changes of its own. A setting that nobody understands has only its element, and so have the 參考資料. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
+// each of these changes of its own. A setting that nobody understands has only its element. The 參考資料 have only element
+// and lock(on). lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
 const whereItIs = plan => inPeas(plan) ? "專案裡" : "平台上";   // PEAS has no platform
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
@@ -26,7 +27,7 @@ function makeSettings(a, typed = {}){
     parts,
     elements: made.map(([, part]) => part.element),
     onType: null,
-    lock: on => all.forEach(part => part.lock(on)),
+    lock: on => made.forEach(([, part]) => part.lock && part.lock(on)),
     changed: () => all.some(part => part.changed()),
     lacks: () => all.map(part => part.changed() && part.lacks ? part.lacks() : "").find(Boolean) || "",
     changes: () => Object.fromEntries(Object.entries(parts).filter(([, part]) => part.changed()).map(([key, part]) => [key, part.changes()])),

@@ -24,6 +24,7 @@ KINDS = (".pdf", ".docx", ".txt", ".md")   # in small letters
 PACKED = (".pdf", ".docx")  # of them, the ones that another process reads (peas_docs_files.py)
 MOST_FILES = 20             # that work
 MOST_MB = 10                # of one file
+MOST_BYTES = MOST_MB * 1024 * 1024
 MOST_CHARACTERS = 300_000   # of one file
 MOST_UNPACKED_MB = 50       # of a Word file, which is a zip file
 
@@ -79,7 +80,7 @@ class Found:
 def read(root: Path) -> Found:
     """The 參考資料 of this project folder now, in the order of their names. It raises nothing for a broken file."""
     found, store = Found(), peas_docs_store.Store(root, LASTING)
-    for name in _names(root):
+    for name in names(root):
         try:
             _check_kind(name)
             if len(found.usable) == MOST_FILES:   # before the file is opened
@@ -123,7 +124,17 @@ def checked(text: str) -> str:
     return text
 
 
-def _names(root: Path) -> list[str]:
+def check(root: Path, name: str, content: bytes) -> None:
+    """Unusable when nobody could use a file with this name and this content. The file is not in the folder yet."""
+    _check_kind(name)
+    if len(content) > MOST_BYTES:
+        raise Unusable(TOO_LARGE)
+    if peas_files.PRIVATE_KEY.search(content.decode("latin-1")):
+        raise Unusable(SECRET)
+    _doc(name, content, peas_docs_store.Store(root, LASTING))
+
+
+def names(root: Path) -> list[str]:
     """The rule which files count: only the ones directly in the folder, and none that starts with a dot. A link to a file that is
     not there any more counts too, so that the student sees why it does not work."""
     folder = root.joinpath(*PLACE)
@@ -143,7 +154,7 @@ def _content(root: Path, name: str) -> bytes:
     try:
         if peas_files.leads_out(str(root), path, PLACE):   # first: then nobody opens it
             raise Unusable(LINK_OUT)
-        if (root / path).stat().st_size > MOST_MB * 1024 * 1024:
+        if (root / path).stat().st_size > MOST_BYTES:
             raise Unusable(TOO_LARGE)
         refused = peas_files.why(str(root), "read_file", {"path": path}, skills_only=False)
         if refused:

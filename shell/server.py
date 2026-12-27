@@ -1025,7 +1025,8 @@ def start_agent_window(stage_port: int):
         # ROOT, not the copy of 模擬模式: the commands look for agent.key in the project
         STATE.agent_window = agent_window.start(ROOT, stage_port, agent_window.AgentWork(
             **{name: of_source(name) for name in ("plan", "answer", "models", "work")}), commands,
-            returned=lambda query: STATE.router_link.finish(AGENTS_FILE.parent, query))
+            returned=lambda query: STATE.router_link.finish(AGENTS_FILE.parent, query),
+            docs_root=lambda: None if uses_agent_builder() else ROOT)   # as project_root of make_peas_agents()
         STATE.commands = commands
     except agent_window.AlreadyOpen as error:
         STATE.agent_window_problem, STATE.router_link_problem = str(error), router_link.ELSEWHERE
