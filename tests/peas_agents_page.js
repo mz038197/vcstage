@@ -89,6 +89,9 @@ const boxNamed = name => page.win.all.find(one => one.tag === "label" && one.tex
 const mark = (name, on = true) => { const box = boxNamed(name); box.checked = on; box.onchange(); };
 const warning = () => page.win.all.find(one => one.attributes.class === "careful");
 const skillLine = () => page.win.all.find(one => one.attributes.class === "skills");
+const withDocs = (files, note = null) => { const made = tools(true); made.agent.docs = { files, note }; return made; };
+const partNamed = name => page.win.all.find(one => one.attributes.class === "part" && one.children[0].textContent === name);
+const docRows = () => partNamed("參考資料").all.filter(one => one.tag === "li").map(one => one.textContent);
 const flip = on => { tick().checked = on; tick().onchange?.(); tick().events.change?.(); };
 
 const tests = {
@@ -418,6 +421,55 @@ const tests = {
     await press("儲存");   // nobody asks which version counts
     assert.deepEqual(sent.map(one => [one.plan_id, one.changes]), [["p1", { tools: { my_tools: false } }], ["p2", { tools: { my_tools: false } }]]);
     assert.equal(skillLine().textContent, "Skill：new-one");
+  },
+
+  // docs/adr/0020: all agents have the same 參考資料, in a part of their own.
+  async the_reference_files_are_a_part_of_their_own(){
+    const works = { name: "班規.txt", reason: null }, broken = { name: "舊的.txt", reason: "不是 UTF-8，請用 UTF-8 重新存檔" };
+    const shows = async (...given) => { plan = withDocs(...given); await open("#do=agent&file=captain"); return docRows(); };
+    assert.deepEqual(await shows([works, broken]), ["班規.txt", "舊的.txt 不能用：不是 UTF-8，請用 UTF-8 重新存檔"]);
+    const docs = partNamed("參考資料"), other = partNamed("工具");
+    assert.ok(!docs.all.some(one => one.tag === "input"));   // no tick
+    assert.ok(!other.contains(docs) && !docs.contains(other));
+    assert.ok(page.win.all.indexOf(docs) < page.win.all.indexOf(other));   // the tools are long, and the student sees it without a scroll
+    noAgentBuilder();
+    assert.deepEqual(await shows([broken]), ["舊的.txt 不能用：不是 UTF-8，請用 UTF-8 重新存檔"]);
+    assert.deepEqual(await shows([], "還沒有，可以放在 .peas/docs/"), []);
+    assert.equal(partNamed("參考資料").textContent, "參考資料還沒有，可以放在 .peas/docs/");
+  },
+
+  async the_reference_files_are_only_text(){
+    const bad = "<img src=x onerror=alert(1)>.txt";
+    plan = withDocs([{ name: bad, reason: null }, { name: bad, reason: bad }]);
+    await open("#do=agent&file=captain");
+    assert.deepEqual(docRows(), [bad, `${bad} 不能用：${bad}`]);
+    assert.ok(!page.win.all.some(one => one.tag === "img" || "innerHTML" in one));
+  },
+
+  async the_reference_files_stay_when_nobody_can_read_the_ticks(){
+    plan = withDocs([{ name: "班規.txt", reason: null }]);
+    plan.agent.tools = { ...plan.agent.tools, groups: null, note: "agents/captain.peas.json 不是正確的 JSON。" };
+    await open("#do=agent&file=captain");
+    assert.equal(button("儲存"), undefined);
+    assert.deepEqual(docRows(), ["班規.txt"]);
+  },
+
+  async an_agent_without_reference_files_in_its_plan_does_not_show_them(){
+    plan = tools(true);   // as the plan of an agent of Agent Builder
+    await open("#do=agent&file=captain");
+    assert.doesNotMatch(text(), /參考資料/);
+  },
+
+  async a_reference_file_that_changed_is_no_change_to_save(){
+    plan = withDocs([{ name: "班規.txt", reason: null }]);
+    await open("#do=agent&file=captain");
+    assert.deepEqual([button("儲存").disabled, hint()], [true, ""]);
+    flip(false);
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false }, { ...DONE, kind: "look" });
+    plan = { ...withDocs([{ name: "新的.md", reason: null }]), plan_id: "p2" };
+    await press("儲存");   // nobody asks which version counts
+    assert.deepEqual(sent.map(one => [one.plan_id, one.changes]), [["p1", { tools: { my_tools: false } }], ["p2", { tools: { my_tools: false } }]]);
+    assert.deepEqual(docRows(), ["新的.md"]);
   },
 
   async with_auto_there_is_only_auto(){

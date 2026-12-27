@@ -163,12 +163,14 @@ def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str |
 def _shown_skills(root: Path) -> dict:
     """The Skill line, the same for each agent: {names, broken: [{name, reason}], note}. note: the text when there is no Skill, or None."""
     found = peas_skills.read(root)
-
-    def name_of(one) -> str:   # a folder can have a name that is no text, and the window could not open with it
-        return one.name.encode("utf-8", "replace").decode("utf-8")
-    return {"names": [name_of(one) for one in found.usable],
-            "broken": [{"name": name_of(one), "reason": one.reason} for one in found.unusable],
+    return {"names": [name_for_window(one.name) for one in found.usable],
+            "broken": [{"name": name_for_window(one.name), "reason": one.reason} for one in found.unusable],
             "note": None if found.usable or found.unusable else NO_SKILL}
+
+
+def name_for_window(name: str) -> str:
+    """A file or a folder can have a name that is no text, and the window could not open with it."""
+    return name.encode("utf-8", "replace").decode("utf-8")
 
 
 def choices_of(root: Path, file: str, ticks) -> tuple[dict, bool]:
