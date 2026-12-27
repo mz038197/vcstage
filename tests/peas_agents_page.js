@@ -80,7 +80,7 @@ const withModel = (model, more) => base("agent", { do: "agent", kind: "look", ag
 const options = () => field("model").children.map(one => [one.textContent, one.disabled]);
 const pick = value => { field("model").value = value; field("model").onchange(); };
 const noProvider = () => { assert.doesNotMatch(text(), /provider|openai|openrouter/); assert.equal(field("provider"), undefined); };
-const tools = (on, ...more) => base("agent", { do: "agent", kind: "look", agent: { ...AGENT, tools: { peas: true, note: null,
+const tools = (on, ...more) => base("agent", { do: "agent", kind: "look", agent: { ...AGENT, tools: { peas: true, note: null, skills: { names: ["check-order"], broken: [], note: null },
   groups: [{ name: "我的工具", note: null, ticks: [{ id: "my_tools", name: "可以用我的工具", about: "", on }, ...more] }] } } });
 const tick = () => page.win.all.find(one => one.tag === "input");
 const computer = (agreed, files, commands) => { const made = tools(true); made.agent.tools.groups.push({ name: "這台電腦", note: null, warning: { text: "指令可能會刪掉專案外的檔案。", agreed },
@@ -88,6 +88,7 @@ const computer = (agreed, files, commands) => { const made = tools(true); made.a
 const boxNamed = name => page.win.all.find(one => one.tag === "label" && one.textContent.startsWith(name)).all.find(one => one.tag === "input");
 const mark = (name, on = true) => { const box = boxNamed(name); box.checked = on; box.onchange(); };
 const warning = () => page.win.all.find(one => one.attributes.class === "careful");
+const skillLine = () => page.win.all.find(one => one.attributes.class === "skills");
 const flip = on => { tick().checked = on; tick().onchange?.(); tick().events.change?.(); };
 
 const tests = {
@@ -374,10 +375,49 @@ const tests = {
     await open("#do=agent&file=captain");
     assert.match(text(), /接不上「我的工具」/);
     plan = tools(true);
-    plan.agent.tools = { peas: true, groups: null, note: "agents/captain.peas.json 不是正確的 JSON。" };
+    plan.agent.tools = { ...plan.agent.tools, groups: null, note: "agents/captain.peas.json 不是正確的 JSON。" };
     await open("#do=agent&file=captain");
     assert.match(text(), /不是正確的 JSON/);
     assert.equal(button("儲存"), undefined);
+    assert.equal(skillLine().textContent, "Skill：check-order");   // two problems do not mix
+  },
+
+  // docs/adr/0019: all agents have the same Skills, so the student changes nothing here.
+  async the_skill_line_names_the_skills_and_why_one_is_broken(){
+    const shows = async skills => { plan = tools(true); plan.agent.tools.skills = skills; await open("#do=agent&file=captain"); return skillLine().textContent; };
+    const broken = [{ name: "old", reason: "打不開 SKILL.md" }, { name: "x", reason: "資料夾裡沒有 SKILL.md" }];
+    assert.equal(await shows({ names: ["be-a-manager", "check-order"], broken: [], note: null }), "Skill：be-a-manager、check-order");
+    assert.equal(await shows({ names: ["check-order"], broken, note: null }),
+                 "Skill：check-order；old 不能用：打不開 SKILL.md；x 不能用：資料夾裡沒有 SKILL.md");
+    assert.equal(await shows({ names: [], broken: broken.slice(0, 1), note: null }), "Skill：old 不能用：打不開 SKILL.md");
+    assert.equal(await shows({ names: [], broken: [], note: "還沒有，可以放在 .peas/skills/" }), "Skill：還沒有，可以放在 .peas/skills/");
+    assert.equal(page.win.all.filter(one => one.tag === "input").length, 1);   // no tick of its own
+    assert.equal(page.win.all.filter(one => one.attributes.role === "group").length, 1);   // and no group
+    const all = page.win.all, group = all.findIndex(one => one.attributes.role === "group");
+    assert.ok(all.indexOf(skillLine()) < group);   // the groups are long, and the student sees the line without a scroll
+    noAgentBuilder();
+  },
+
+  async the_skill_line_is_only_text(){
+    const bad = "<img src=x onerror=alert(1)>";
+    plan = tools(true);
+    plan.agent.tools.skills = { names: [bad], broken: [{ name: bad, reason: bad }], note: null };
+    await open("#do=agent&file=captain");
+    assert.equal(skillLine().textContent, `Skill：${bad}；${bad} 不能用：${bad}`);
+    assert.ok(!page.win.all.some(one => one.tag === "img" || "innerHTML" in one));
+  },
+
+  async a_skill_that_changed_is_no_change_to_save(){
+    plan = tools(true);
+    await open("#do=agent&file=captain");
+    assert.deepEqual([button("儲存").disabled, hint()], [true, ""]);
+    flip(false);
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false }, { ...DONE, kind: "look" });
+    plan = { ...tools(true), plan_id: "p2" };
+    plan.agent.tools.skills = { names: ["new-one"], broken: [], note: null };
+    await press("儲存");   // nobody asks which version counts
+    assert.deepEqual(sent.map(one => [one.plan_id, one.changes]), [["p1", { tools: { my_tools: false } }], ["p2", { tools: { my_tools: false } }]]);
+    assert.equal(skillLine().textContent, "Skill：new-one");
   },
 
   async with_auto_there_is_only_auto(){

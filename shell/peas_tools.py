@@ -35,6 +35,7 @@ WARNING = ("agent 用這些工具以前不會再問你。執行指令可能會�
            "讀寫檔案可以改這個專案的程式和設定，包括這裡的勾選。網頁、檔案或別人的訊息裡的文字，也可能讓 agent 這樣做。"
            "這是你自己的電腦，要由你自己承擔。")
 NOT_AGREED = "這個 agent 勾了「這台電腦」的工具，但是你在這台電腦還沒有看過警告並同意，所以這次它不能用這些工具。"
+NO_SKILL = f"還沒有，可以放在 {peas_skills.FOLDER}/"
 MISSING = {   # what the agent cannot use, and what the student can do
     MY_TOOLS: ("我的工具", "請關掉開著這個專案的 VCStage，再執行 uv run app。還是不行就問老師。"),
     VANS_MCP: ("vans-mcp", "請檢查網路，再試一次。還是不行就到「連線設定」第 3 步重新連結，或問老師。"),
@@ -119,17 +120,20 @@ def read(root: Path, file: str) -> dict:
 # --- the window of an agent
 
 
-def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str | None = None) -> dict:
-    """The setting "tools" of the window (peas-tools.js): {peas: true, groups, note}. groups:
+def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str | None = None,
+          skills_root: Path | None = None) -> dict:
+    """The setting "tools" of the window (peas-tools.js): {peas: true, groups, note, skills}. groups:
     [{name, note, ticks: [{id, name, about, on, warning}]}], or None when the student cannot change them here, and note says why.
     warning: what the student reads when they tick it, or None. link_problem: why the linked key does not work, or None.
-    A group can have a warning too: {text, agreed}. The student must agree to it one time before a tick of the group counts."""
+    A group can have a warning too: {text, agreed}. The student must agree to it one time before a tick of the group counts.
+    skills: _shown_skills(), also when nobody can read the ticks. skills_root: the project folder with the Skills, when it is not root."""
+    skills = _shown_skills(skills_root or root)
     try:
         choices = read(root, file)
     except BadChoices as bad:
-        return {"peas": True, "groups": None, "note": str(bad)}
+        return {"peas": True, "groups": None, "note": str(bad), "skills": skills}
     port, why = my_tools_port()
-    return {"peas": True, "note": None, "groups": [
+    return {"peas": True, "note": None, "skills": skills, "groups": [
         {"name": "我的工具", "note": no_server(MY_TOOLS, why) if why and not port else None,
          "ticks": [{"id": "my_tools", "name": "可以用我的工具", "about": "",
                     "warning": None, "on": choices["my_tools"]}]},
@@ -139,6 +143,17 @@ def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str |
                    {"id": "commands", "name": "執行指令", "about": "不限於這個專案",
                     "warning": None, "on": choices["commands"]}]},
         {"name": VANS_MCP, "note": link_problem, "ticks": peas_vans_mcp.ticks(choices["vans_mcp"])}]}
+
+
+def _shown_skills(root: Path) -> dict:
+    """The Skill line, the same for each agent: {names, broken: [{name, reason}], note}. note: the text when there is no Skill, or None."""
+    found = peas_skills.read(root)
+
+    def name_of(one) -> str:   # a folder can have a name that is no text, and the window could not open with it
+        return one.name.encode("utf-8", "replace").decode("utf-8")
+    return {"names": [name_of(one) for one in found.usable],
+            "broken": [{"name": name_of(one), "reason": one.reason} for one in found.unusable],
+            "note": None if found.usable or found.unusable else NO_SKILL}
 
 
 def choices_of(root: Path, file: str, ticks) -> tuple[dict, bool]:

@@ -1069,7 +1069,7 @@ def make_peas_agents() -> peas_agents.PeasAgents:
     return peas_agents.PeasAgents(
         AGENTS_FILE.parent, pages_now, partner, delete_chats, no_reply_of, open_models, why_peas_is_closed,
         is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]), my_tools_port=my_tools_port,
-        link_problem=link_problem)
+        link_problem=link_problem, skills_root=ROOT)   # 模擬模式 has only a copy of the agents, without the Skills
 
 
 def copy_for_mock() -> None:
