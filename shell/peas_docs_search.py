@@ -182,7 +182,7 @@ def _listed(first: list[str], shown: list[str], last: list[str]) -> str:
 def read_part(found: Found, name, start) -> str:
     """The text of this file from the character start on, and where to go on. start: from 1."""
     doc = _named(found.usable, name)
-    if doc is None:
+    if doc is None or doc.name != name and any(one.name == name for one in found.unusable):   # the exact name wins
         return _no_such_file(found, name)
     start = int(start) if isinstance(start, str) and re.fullmatch(r"[0-9]{1,9}", start) else start
     if type(start) is not int or not 1 <= start <= len(doc.text):

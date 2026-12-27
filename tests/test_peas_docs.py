@@ -509,9 +509,19 @@ def test_the_broken_files_come_first_and_the_answer_keeps_its_limit(docs):
     for word in ("遲到", "遲到規定", "恐龍"):
         said = search(docs, word)
         assert f"「09壞.txt」{peas_docs.NOT_UTF8}" in said and len(said) <= 4_000
+        assert ("「21.txt」" in said) == (word != "遲到")   # it never worked, so it counts only when a word is missing
     note = said[said.index("這些檔案不能用"):]
     assert note.index("「09壞.txt」") < note.index("「21.txt」") < note.index(".csv") and len(note) <= 1_000
     assert int(re.search(r"還有 (\d+) 份", note)[1]) + note.count("「") == 62
+
+
+def test_the_exact_name_of_a_broken_file_does_not_give_another_file(docs):
+    put(docs, "班規(1).txt")
+    put(docs, "班規（1）.txt", "遲到".encode("big5"))
+    docs.script(用=[["use", "docs", READ, {"name": "班規（1）.txt"}]], 讀=[["use", "docs", READ, {"name": "班規(1).txt"}]])
+    broken = words(docs.say("用"))
+    assert f"「班規（1）.txt」不能用：{peas_docs.NOT_UTF8}" in broken and "打掃" not in broken
+    assert "打掃" in words(docs.say("讀"))
 
 
 def test_wrong_words_get_only_the_rule_for_words(docs):
