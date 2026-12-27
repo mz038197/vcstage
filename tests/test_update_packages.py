@@ -80,7 +80,7 @@ def built(tmp_path_factory):
         only_the_git_settings_of(place, patch)
         only_our_packages(place, patch)
         make_packages(place / "packages", "web 1.0", "old_one 1.0", "checks 1.0", "tools 1.0", "limits 2.0", "limits 3.0",
-                      "graphs 1.0 web", "My_Maps 1.0", "opencc 1.4.2")
+                      "graphs 1.0 web", "My_Maps 1.0", "opencc 1.4.2", "pypdf 7.4.2")
         made = World(place)
         made.build()
         for number, text in (("3", FIRST), ("4", SECOND)):
@@ -446,6 +446,25 @@ def test_our_lock_asks_for_opencc_only_where_it_can_be_installed(system, machine
     computer = {"sys_platform": system, "platform_machine": machine, "python_version": python,
                 "python_full_version": f"{python}.0"}
     assert Marker(asking[0][1]["marker"]).evaluate(computer) == is_needed
+
+
+# --- pypdf (VC-676), which reads the PDF files of the 參考資料
+@pytest.mark.parametrize("own_package", [False, True])
+def test_an_update_brings_pypdf_into_an_old_project_and_peas_stays_installed(world, own_package):
+    settings = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    line, = [line for line in settings["project"]["dependencies"] if line.startswith("pypdf")]
+    write(world.template, {"pyproject.toml": SECOND.replace('    "web>=1.0",', f'''    "web>=1.0",
+    "{line}",''')})
+    uv(world.template, "lock")
+    world.publish({}, "5")
+    if own_package:
+        add(world, "graphs==1.0")
+    assert "pypdf" not in versions(world)
+    world.ok("start")
+    world.ok("finish")
+    assert versions(world)["pypdf"] == line.partition("==")[2] and ("graphs" in versions(world)) == own_package
+    # a change of this list means that each student installs PEAS again
+    assert "pypdf" not in (REPO / "shell/peas/packages.txt").read_text(encoding="utf-8").lower()
 
 
 @pytest.mark.parametrize("own_package", [False, True])

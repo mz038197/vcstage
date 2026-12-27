@@ -387,7 +387,7 @@ def test_only_the_files_directly_in_the_folder_count(docs):
 
 
 @pytest.mark.parametrize("name, content, reason", [
-    ("a.pdf", b"%PDF-1.7", "KIND"), ("a.docx", b"PK", "KIND"), ("a.csv", "1,2", "KIND"), ("沒有副檔名", "x", "KIND"),
+    ("a.doc", b"x", "KIND"), ("a.xlsx", b"PK", "KIND"), ("a.csv", "1,2", "KIND"), ("沒有副檔名", "x", "KIND"),
     ("a.txt", b"x" * (10 * 1024 * 1024 + 1), "TOO_LARGE"), ("a.txt", "字" * 300_001, "TOO_LONG"),
     ("a.txt", "班規".encode("big5"), "NOT_UTF8"), ("a.txt", "班規".encode("utf-16"), "NOT_UTF8"),
     ("a.txt", b"", "NO_TEXT"), ("a.txt", b"\xef\xbb\xbf \r\n", "NO_TEXT")])

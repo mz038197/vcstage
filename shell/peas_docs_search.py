@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 
 from .peas_docs import Doc, Found, same_characters
@@ -102,19 +103,29 @@ def _with(parts: list[Part], piece: str) -> dict[int, bool]:
 
 
 def _parts(doc: Doc) -> list[Part]:
-    parts, start = [], 0
-    while start < len(doc.text):
-        end = _end(doc.text, start)
-        parts.append(Part(doc, start, end, _form(doc.text[start:end + AFTER]), len(_form(doc.text[start:end]))))
-        start = end
+    """A part has text of one page only, so its page is right."""
+    parts = []
+    for start, page_end in _pages(doc):
+        while start < page_end:
+            end = _end(doc.text, start, page_end)
+            own = _form(doc.text[start:end].rstrip())   # a space at the end can be gone in looked_at
+            if own:
+                parts.append(Part(doc, start, end, _form(doc.text[start:end + AFTER]), len(own)))
+            start = end
     return parts
 
 
-def _end(text: str, start: int) -> int:
+def _pages(doc: Doc) -> list[tuple[int, int]]:
+    """(start, end) of each page. A file without pages is one."""
+    starts = doc.pages or (0,)
+    return list(zip(starts, (*starts[1:], len(doc.text))))
+
+
+def _end(text: str, start: int, page_end: int) -> int:
     """A part ends at the end of a paragraph, a line or a sentence, when there is one in its second half."""
     most = start + PART
-    if most >= len(text):
-        return len(text)
+    if most >= page_end:
+        return page_end
     for mark in ENDS:
         place = text.rfind(mark, start + PART // 2, most)
         if place >= 0:
@@ -123,8 +134,15 @@ def _end(text: str, start: int) -> int:
 
 
 def _shown(part: Part, longer: bool) -> str:
-    text = part.doc.text[part.start:part.end + (AFTER if longer else 0)]
-    return f"【{part.doc.name}｜從第 {part.start + 1} 字】\n{text.strip()}"
+    text = part.doc.text[part.start:part.end + (AFTER if longer else 0)].rstrip()
+    return f"【{part.doc.name}｜{_page_words(part.doc, part.start, part.start + len(text))}從第 {part.start + 1} 字】\n{text.strip()}"
+
+
+def _page_words(doc: Doc, start: int, end: int) -> str:
+    if not doc.pages:
+        return ""
+    first, last = bisect_right(doc.pages, start), bisect_right(doc.pages, end - 1)
+    return f"第 {first} 頁｜" if first == last else f"第 {first} 到 {last} 頁｜"
 
 
 def _listed(first: list[str], shown: list[str]) -> str:
@@ -152,9 +170,31 @@ def read_part(found: Found, name, start) -> str:
     start = int(start) if isinstance(start, str) and re.fullmatch(r"[0-9]{1,9}", start) else start
     if type(start) is not int or not 1 <= start <= len(doc.text):
         return f"start 不對。「{doc.name}」有 {len(doc.text)} 字，start 要是 1 到 {len(doc.text)}。"
-    end = min(start - 1 + MOST_READ - ROOM - len(doc.name), len(doc.text))
+    text, end = _with_pages(doc, start - 1, MOST_READ - ROOM - len(doc.name))
     more = f"後面還有。接著讀請用 start={end + 1}" if end < len(doc.text) else "後面沒有了"
-    return f"【{doc.name}｜第 {start} 到 {end} 字，共 {len(doc.text)} 字】\n{doc.text[start - 1:end]}\n（{more}）"
+    return f"【{doc.name}｜第 {start} 到 {end} 字，共 {len(doc.text)} 字】\n{text}\n（{more}）"
+
+
+def _with_pages(doc: Doc, start: int, room: int) -> tuple[str, int]:
+    """The text from here on, with a line before each page that has text, and where it ends. room: for both."""
+    if not doc.pages:
+        end = min(start + room, len(doc.text))
+        return doc.text[start:end], end
+    said, end = [], start
+    for number, (page_start, page_end) in enumerate(_pages(doc), start=1):
+        if page_end <= start:
+            continue
+        text = doc.text[max(page_start, start):page_end]
+        mark = f"〔第 {number} 頁〕\n" if text.strip() else ""
+        room -= len(mark)
+        if room <= 0:
+            break
+        said.append(mark + text[:room])
+        end = max(page_start, start) + len(text[:room])
+        room -= len(text)
+        if room <= 0:
+            break
+    return "".join(said), end
 
 
 def _named(listed: list, name):

@@ -3,24 +3,29 @@
 read() is the only entry. It reads the files again each time, so a change counts from the next message. A file that nobody can use
 is no error: it is in unusable with the reason for the student, the agent does not get it, and all the others work.
 peas_docs_search.py finds a part in the usable ones, and peas_docs_mcp.py gives it to the agent.
+The text of a PDF or Word file comes from another process: peas_docs_store.py.
 The rules for links and for files with secrets are the ones of the file tools: peas/peas_files.py.
 This file must not import mcp: a message goes on when the tool port cannot start.
 """
 
 from __future__ import annotations
 
+import itertools
 import os
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import peas_docs_store
 from .peas import peas_files
 
 PLACE = (".peas", "docs")   # from the project folder
-KINDS = (".txt", ".md")     # in small letters. _text() reads them
+KINDS = (".pdf", ".docx", ".txt", ".md")   # in small letters
+PACKED = (".pdf", ".docx")  # of them, the ones that another process reads (peas_docs_files.py)
 MOST_FILES = 20             # that work
 MOST_MB = 10                # of one file
 MOST_CHARACTERS = 300_000   # of one file
+MOST_UNPACKED_MB = 50       # of a Word file, which is a zip file
 
 # Why nobody can use a file. The student reads it after the name of the file, and the agent too
 KIND = f"這種檔案不能用，請換成 {'、'.join(KINDS)}"
@@ -28,10 +33,17 @@ TOO_LARGE = f"檔案太大，一份最多 {MOST_MB} MB"
 TOO_LONG = f"字太多，一份最多 {MOST_CHARACTERS:,} 字，請分成幾份"
 TOO_MANY = f"超過 {MOST_FILES} 份，只用名字排在前面的 {MOST_FILES} 份"
 NO_TEXT = "裡面沒有文字"
+SCAN = "裡面沒有文字，可能是掃描的"
+PASSWORD = "有密碼，請先拿掉密碼"
+UNPACKED = "解開後太大"
+TOO_SLOW = f"讀太久，超過 {peas_docs_store.SECONDS} 秒，請分成幾份"
+NO_PYPDF = "這台電腦還不能讀 PDF，請關掉 VCStage，再執行 uv run app"
 NOT_UTF8 = "不是 UTF-8，請用 UTF-8 重新存檔"
 CANNOT_OPEN = "打不開"
 LINK_OUT = f"連到 {'/'.join(PLACE)}/ 外面"
 SECRET = "是放密鑰的檔案，請把它拿掉"
+# They stay true as long as the content is the same, so nobody reads the file again
+LASTING = frozenset({TOO_LONG, NO_TEXT, SCAN, PASSWORD, UNPACKED, CANNOT_OPEN})
 
 # The two tools of the agent (peas_docs_mcp.py), and what the student sees while it uses them
 SEARCH, READ = "search_reference_files", "read_reference_file"
@@ -44,9 +56,10 @@ class Unusable(Exception):
 
 @dataclass(frozen=True)
 class Doc:
-    """text: after Unicode NFKC, and with "\\n" as the only end of a line."""
+    """text: after one_form(). pages: where each page starts in it, from 0. Only a PDF has pages."""
     name: str
     text: str
+    pages: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -65,15 +78,16 @@ class Found:
 
 def read(root: Path) -> Found:
     """The 參考資料 of this project folder now, in the order of their names. It raises nothing for a broken file."""
-    found = Found()
+    found, store = Found(), peas_docs_store.Store(root, LASTING)
     for name in _names(root):
         try:
             _check_kind(name)
             if len(found.usable) == MOST_FILES:   # before the file is opened
                 raise Unusable(TOO_MANY)
-            found.usable.append(Doc(name, _text(_content(root, name))))
+            found.usable.append(_doc(name, _content(root, name), store))
         except Unusable as unusable:
             found.unusable.append(Broken(name, str(unusable)))
+    store.forget_the_others()
     return found
 
 
@@ -93,6 +107,20 @@ def about(docs: list[Doc]) -> str:
 def same_characters(text: str) -> str:
     """Different forms of the same character become one. For example, a PDF has another 「心」 than the keyboard gives."""
     return unicodedata.normalize("NFKC", text)
+
+
+def one_form(text: str) -> str:
+    """How the text of each file is here: with same_characters(), and with "\\n" as the only end of a line."""
+    return same_characters(text.replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def checked(text: str) -> str:
+    """This text of a whole file, when the agent can use it."""
+    if len(text) > MOST_CHARACTERS:
+        raise Unusable(TOO_LONG)
+    if not text.strip():
+        raise Unusable(NO_TEXT)
+    return text
 
 
 def _names(root: Path) -> list[str]:
@@ -125,15 +153,21 @@ def _content(root: Path, name: str) -> bytes:
         raise Unusable(CANNOT_OPEN) from None
 
 
-def _text(content: bytes) -> str:
-    """The text of a .txt or .md with this content."""
+def _doc(name: str, content: bytes, store: peas_docs_store.Store) -> Doc:
+    kind = os.path.splitext(name)[1].lower()
+    if kind not in PACKED:
+        try:
+            return Doc(name, checked(one_form(content.decode("utf-8-sig"))))
+        except UnicodeDecodeError:
+            raise Unusable(NOT_UTF8) from None
     try:
-        text = content.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise Unusable(NOT_UTF8) from None
-    text = same_characters(text.replace("\r\n", "\n").replace("\r", "\n"))
-    if len(text) > MOST_CHARACTERS:
-        raise Unusable(TOO_LONG)
-    if not text.strip():
-        raise Unusable(NO_TEXT)
-    return text
+        answer = store.read(kind, content)
+    except peas_docs_store.NoAnswer as none:
+        raise Unusable(TOO_SLOW if none.slow else CANNOT_OPEN) from None
+    if "reason" in answer:
+        raise Unusable(answer["reason"])
+    text = "\n".join(answer["pages"])
+    if peas_files.PRIVATE_KEY.search(text):   # it is packed in the file, so _content() could not see it
+        raise Unusable(SECRET)
+    ends = itertools.accumulate(len(page) + 1 for page in answer["pages"])
+    return Doc(name, text, (0, *ends)[:-1] if kind == ".pdf" else ())
