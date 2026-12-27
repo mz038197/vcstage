@@ -11,7 +11,8 @@ import pytest
 
 from shell.tool_port import take_lock
 from test_update_packages import FIRST, add, built, change, packages, uv, versions  # noqa: F401
-from test_update_vcstage import SECRET, SKILL, VERSION, git, remove_tree, saved, section, world, write  # noqa: F401
+from test_update_vcstage import (SECRET, SKILL, VERSION, docs_stayed, git, remove_tree, saved, section, world, write,  # noqa: F401
+                                 write_docs)
 
 GOES, BACK = "這些檔案會換回原版", "這些檔案不見了"
 OWN, PACKAGES = "留著你在 shell/ 新增的檔案", "留著你加的 Python 套件"
@@ -506,3 +507,12 @@ def test_a_restore_never_touches_the_skills_of_the_peas_agents(world):
     assert {path: world.files()[path].decode("utf-8") for path in skills} == skills
     assert set(skills) <= set(world.committed("HEAD~1")) & set(world.committed())
     assert clean(world)
+
+
+def test_a_restore_never_touches_the_reference_files_of_the_peas_agents(world):
+    write(world.project, {"shell/a.py": "broken\n"})
+    write_docs(world.project)
+    assert ".peas" not in world.ok("restore-list")
+    assert ".peas" not in restore_ok(world)
+    assert world.text("shell/a.py") == "a3\n"
+    assert docs_stayed(world) and clean(world)

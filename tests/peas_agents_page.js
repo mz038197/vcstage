@@ -23,9 +23,12 @@ class Element {
   get all(){ return this.children.flatMap(one => one instanceof Element ? [one, ...one.all] : []); }
   querySelectorAll(){ return this.all.filter(one => ["button", "summary", "input", "select", "textarea"].includes(one.tag)); }
   contains(one){ return one === this || this.all.includes(one); }
+  click(){ clicked = this; }
   focus(){ page.document.activeElement = this; }
 }
 
+let clicked = null;        // the chooser of files that opened last
+const docsSent = [], docsResults = [];   // what 加檔案 and 刪除 sent, and the answers. An answer can be a promise
 let page, plan;            // plan: the answer to the next question for a plan, or a function of its body
 const sent = [], told = [], results = [];   // the presses, the words for VCStage, and the answers to the next presses
 
@@ -40,6 +43,12 @@ async function open(hash){
       getElementById: id => id === "win" ? win : win.all.find(one => (one.id || one.attributes.id) === id),
       addEventListener: (name, run) => { listeners[name] = run; } },
     fetch: async (url, { body }) => {
+      if (url.startsWith("/window/docs/")){
+        docsSent.push([url, typeof body === "string" ? JSON.parse(body) : body]);
+        const answer = await docsResults.shift();
+        if (!answer) throw new Error("no answer");
+        return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(answer)) };
+      }
       const given = body && JSON.parse(body);
       if (url === "/window/answer") sent.push(given);
       const data = url === "/window/plan" ? plan : url === "/window/answer" ? results.shift() : { running: null, last: null, request: null };
@@ -89,6 +98,15 @@ const boxNamed = name => page.win.all.find(one => one.tag === "label" && one.tex
 const mark = (name, on = true) => { const box = boxNamed(name); box.checked = on; box.onchange(); };
 const warning = () => page.win.all.find(one => one.attributes.class === "careful");
 const skillLine = () => page.win.all.find(one => one.attributes.class === "skills");
+const withDocs = (files, note = null) => { const made = tools(true); made.agent.docs = inDocs(files, note); return made; };
+const inDocs = (files, note = null) => ({ files, note, add: { kinds: [".pdf", ".txt"], most_bytes: 100, too_large: "檔案太大，一份最多 10 MB" } });
+const partNamed = name => page.win.all.find(one => one.attributes.class === "part" && one.children[0].textContent === name);
+const docRows = () => partNamed("參考資料").all.filter(one => one.tag === "li").map(one => one.children[0].textContent);
+const docsSaid = () => page.win.all.find(one => one.attributes.class === "docsaid").textContent;
+const choose = async file => { button("加檔案").onclick(); clicked.files = [file]; clicked.onchange(); await settle(); await settle(); };
+const RULES = { name: "班規.txt", reason: null }, NEW = { name: "社團.pdf", reason: null }, FILE = { name: "社團.pdf", size: 50 };
+const ADDED = { ok: true, message: "加好了「社團.pdf」。", docs: inDocs([RULES, NEW]) };
+const SAME = { ok: false, code: "same_name", message: "已經有「社團.pdf」。要換掉嗎？", docs: inDocs([RULES, NEW]) };
 const flip = on => { tick().checked = on; tick().onchange?.(); tick().events.change?.(); };
 
 const tests = {
@@ -418,6 +436,145 @@ const tests = {
     await press("儲存");   // nobody asks which version counts
     assert.deepEqual(sent.map(one => [one.plan_id, one.changes]), [["p1", { tools: { my_tools: false } }], ["p2", { tools: { my_tools: false } }]]);
     assert.equal(skillLine().textContent, "Skill：new-one");
+  },
+
+  // docs/adr/0020: all agents have the same 參考資料, in a part of their own.
+  async the_reference_files_are_a_part_of_their_own(){
+    const works = { name: "班規.txt", reason: null }, broken = { name: "舊的.txt", reason: "不是 UTF-8，請用 UTF-8 重新存檔" };
+    const shows = async (...given) => { plan = withDocs(...given); await open("#do=agent&file=captain"); return docRows(); };
+    assert.deepEqual(await shows([works, broken]), ["班規.txt", "舊的.txt 不能用：不是 UTF-8，請用 UTF-8 重新存檔"]);
+    const docs = partNamed("參考資料"), other = partNamed("工具");
+    assert.ok(!docs.all.some(one => one.tag === "input"));   // no tick
+    assert.ok(!other.contains(docs) && !docs.contains(other));
+    assert.ok(page.win.all.indexOf(docs) < page.win.all.indexOf(other));   // the tools are long, and the student sees it without a scroll
+    noAgentBuilder();
+    assert.deepEqual(await shows([broken]), ["舊的.txt 不能用：不是 UTF-8，請用 UTF-8 重新存檔"]);
+    assert.deepEqual(await shows([], "還沒有，可以放在 .peas/docs/"), []);
+    assert.equal(partNamed("參考資料").textContent,
+      "參考資料還沒有，可以放在 .peas/docs/加檔案檔案會進 git，內容會送到模型。不要放個人資料。");
+  },
+
+  async the_reference_files_are_only_text(){
+    const bad = "<img src=x onerror=alert(1)>.txt";
+    plan = withDocs([{ name: bad, reason: null }, { name: bad, reason: bad }]);
+    await open("#do=agent&file=captain");
+    assert.deepEqual(docRows(), [bad, `${bad} 不能用：${bad}`]);
+    assert.ok(!page.win.all.some(one => one.tag === "img" || "innerHTML" in one));
+  },
+
+  async the_reference_files_stay_when_nobody_can_read_the_ticks(){
+    plan = withDocs([{ name: "班規.txt", reason: null }]);
+    plan.agent.tools = { ...plan.agent.tools, groups: null, note: "agents/captain.peas.json 不是正確的 JSON。" };
+    await open("#do=agent&file=captain");
+    assert.equal(button("儲存"), undefined);
+    assert.deepEqual(docRows(), ["班規.txt"]);
+  },
+
+  async an_agent_without_reference_files_in_its_plan_does_not_show_them(){
+    plan = tools(true);   // as the plan of an agent of Agent Builder
+    await open("#do=agent&file=captain");
+    assert.doesNotMatch(text(), /參考資料/);
+  },
+
+  async a_reference_file_that_changed_is_no_change_to_save(){
+    plan = withDocs([{ name: "班規.txt", reason: null }]);
+    await open("#do=agent&file=captain");
+    assert.deepEqual([button("儲存").disabled, hint()], [true, ""]);
+    flip(false);
+    results.push({ ...FAILED, code: "plan_old", message: "太久了", retry: false }, { ...DONE, kind: "look" });
+    plan = { ...withDocs([{ name: "新的.md", reason: null }]), plan_id: "p2" };
+    await press("儲存");   // nobody asks which version counts
+    assert.deepEqual(sent.map(one => [one.plan_id, one.changes]), [["p1", { tools: { my_tools: false } }], ["p2", { tools: { my_tools: false } }]]);
+    assert.deepEqual(docRows(), ["新的.md"]);
+  },
+
+  async a_file_that_the_student_adds_counts_at_once_and_keeps_the_changes(){
+    plan = withDocs([RULES]);
+    await open("#do=agent&file=captain");
+    button("加檔案").onclick();
+    assert.equal(clicked.attributes.accept, ".pdf,.txt");
+    flip(false);
+    let answer;
+    docsResults.push(new Promise(done => { answer = done; }));
+    await choose(FILE);
+    assert.equal(docsSaid(), "正在檢查「社團.pdf」…");
+    assert.deepEqual([button("加檔案").disabled, button("刪除").disabled, button("儲存").disabled], [true, true, false]);
+    answer(ADDED);
+    await settle(); await settle();
+    assert.deepEqual([docRows(), docsSaid()], [["班規.txt", "社團.pdf"], "加好了「社團.pdf」。"]);
+    assert.deepEqual([docsSent.length, docsSent[0][0], docsSent[0][1].name], [1, "/window/docs/add?" + new URLSearchParams({ name: "社團.pdf" }), "社團.pdf"]);
+    assert.deepEqual([button("加檔案").disabled, tick().checked, hint(), sent.length], [false, false, "有修改，還沒儲存", 0]);
+  },
+
+  async a_file_that_nobody_can_use_shows_the_reason(){
+    plan = withDocs([RULES]);
+    await open("#do=agent&file=captain");
+    docsResults.push({ ok: false, code: "not_usable", message: "「社團.pdf」不能用：裡面沒有文字，可能是掃描的。", docs: inDocs([RULES]) });
+    await choose(FILE);
+    assert.deepEqual([docRows(), docsSaid()], [["班規.txt"], "「社團.pdf」不能用：裡面沒有文字，可能是掃描的。"]);
+    await choose({ name: "大.pdf", size: 101 });
+    assert.equal(docsSaid(), "「大.pdf」不能用：檔案太大，一份最多 10 MB。");
+    assert.equal(docsSent.length, 1);   // the large one does not leave the browser
+    docsResults.push(null);
+    await choose(FILE);
+    assert.match(docsSaid(), /VCStage 沒有回答/);
+    assert.equal(button("加檔案").disabled, false);
+  },
+
+  async a_file_with_the_same_name_asks_first(){
+    plan = withDocs([RULES, NEW]);
+    await open("#do=agent&file=captain");
+    flip(false);
+    docsResults.push(SAME);
+    await choose(FILE);
+    assert.match(text(), /已經有「社團.pdf」。要換掉嗎？/);
+    await press("取消");
+    assert.deepEqual([docsSent.length, docRows(), tick().checked, button("儲存").disabled], [1, ["班規.txt", "社團.pdf"], false, false]);
+    docsResults.push(SAME, { ...ADDED, message: "換掉了「社團.pdf」。" });
+    await choose(FILE);
+    await press("換掉");
+    assert.equal(docsSent[2][0], "/window/docs/add?" + new URLSearchParams({ name: "社團.pdf", replace: "true" }));
+    assert.deepEqual([docsSaid(), tick().checked, hint()], ["換掉了「社團.pdf」。", false, "有修改，還沒儲存"]);
+  },
+
+  async the_question_for_the_same_name_does_not_hide_another_one(){
+    plan = withDocs([RULES, NEW]);
+    await open("#do=agent&file=captain");
+    flip(false);
+    let answer;
+    docsResults.push(new Promise(done => { answer = done; }));
+    await choose(FILE);
+    await press("關閉");
+    assert.match(text(), /還沒有儲存/);
+    answer(SAME);
+    await settle(); await settle();
+    assert.match(text(), /還沒有儲存/);
+    await press("回去繼續改");
+    assert.equal(docsSaid(), "已經有「社團.pdf」，還沒有換掉。請再加一次。");
+  },
+
+  async a_delete_asks_first(){
+    plan = withDocs([RULES]);
+    await open("#do=agent&file=captain");
+    await press("刪除");
+    assert.match(text(), /要刪除「班規.txt」嗎？/);
+    await press("取消");
+    assert.deepEqual([docsSent.length, docRows()], [0, ["班規.txt"]]);
+    docsResults.push({ ok: true, message: "刪掉了「班規.txt」。", docs: inDocs([], "還沒有，可以放在 .peas/docs/") });
+    await press("刪除");
+    await press("刪除");   // the one of the question
+    assert.deepEqual(docsSent, [["/window/docs/delete", { name: "班規.txt" }]]);
+    assert.deepEqual([docRows(), docsSaid()], [[], "刪掉了「班規.txt」。"]);
+    assert.match(partNamed("參考資料").textContent, /還沒有，可以放在/);
+  },
+
+  async the_mock_mode_says_that_the_reference_files_are_real(){
+    plan = withDocs([RULES]);
+    await open("#do=agent&file=captain&mock=1");
+    assert.match(text(), /模擬模式：不會真的改 agent。參考資料會真的加和刪除。/);
+    plan = CREATE;
+    await open("#do=create&mock=1");
+    assert.match(text(), /模擬模式：不會真的建立，也不會改檔案。/);
   },
 
   async with_auto_there_is_only_auto(){

@@ -33,7 +33,7 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands,
+               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands, peas_docs,
                peas_install, peas_model, peas_page, project_agents_list, router_link, router_models,
                space_agents, ai_decide)
 from .agent_work import Stop
@@ -1025,7 +1025,8 @@ def start_agent_window(stage_port: int):
         # ROOT, not the copy of 模擬模式: the commands look for agent.key in the project
         STATE.agent_window = agent_window.start(ROOT, stage_port, agent_window.AgentWork(
             **{name: of_source(name) for name in ("plan", "answer", "models", "work")}), commands,
-            returned=lambda query: STATE.router_link.finish(AGENTS_FILE.parent, query))
+            returned=lambda query: STATE.router_link.finish(AGENTS_FILE.parent, query),
+            docs_root=lambda: None if uses_agent_builder() else ROOT)   # as project_root of make_peas_agents()
         STATE.commands = commands
     except agent_window.AlreadyOpen as error:
         STATE.agent_window_problem, STATE.router_link_problem = str(error), router_link.ELSEWHERE
@@ -1069,7 +1070,7 @@ def make_peas_agents() -> peas_agents.PeasAgents:
     return peas_agents.PeasAgents(
         AGENTS_FILE.parent, pages_now, partner, delete_chats, no_reply_of, open_models, why_peas_is_closed,
         is_busy=lambda: bool(STATE.agents and STATE.agents.work()["running"]), my_tools_port=my_tools_port,
-        link_problem=link_problem, skills_root=ROOT)   # 模擬模式 has only a copy of the agents, without the Skills
+        link_problem=link_problem, project_root=ROOT)   # 模擬模式 has only a copy of the agents, without the Skills and the 參考資料
 
 
 def copy_for_mock() -> None:
@@ -1295,11 +1296,11 @@ def session_or_agent_gone(source: ChatSource, client, space, app_id, throwaway: 
 
 
 def for_browser(item: dict) -> dict:
-    """The reply item with the text of its agent 動態, when the agent uses a 我的工具."""
+    """The reply item with the text of its agent 動態, when the agent uses a 我的工具 or the 參考資料."""
     if item.get("activity") != "tool":
         return item
     shown = {"activity": "tool", "tool": item["tool"]}
-    text = my_tools.activity_text(item["tool"], item.get("tool_name"), ROOT)
+    text = my_tools.activity_text(item["tool"], item.get("tool_name"), ROOT) or peas_docs.ACTIVITY.get(item["tool"])
     return {**shown, "text": text} if text else shown
 
 
