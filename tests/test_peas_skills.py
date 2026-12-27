@@ -145,12 +145,11 @@ def the_whole_folder_linked_out(project):
     link(project.root / ".peas" / "skills", project.root / "far")
 
 
-# VC-671 reads more forms of a description. Until then, the agent must not get a half one
+# The reasons are in test_peas_skill_files.py
 UNUSABLE = {
     "no SKILL.md": no_file, "SKILL.md is a folder": a_folder_as_file, "empty": text(""), "no front matter": text("# 步驟"),
     "front matter without an end": text(f"---\ndescription: {ORDER}\n"), "no description": text("---\nname: x\n---\n"),
     "empty description": text("---\ndescription:\n---\n"), "of another field": text("---\nmetadata:\n  description: x\n---\n"),
-    "more lines": text("---\ndescription: >\n  第一行\n---\n"), "goes on": text("---\ndescription: 第一行\n  第二行\n---\n"),
     "after the front matter": text("---\nname: x\n---\ndescription: x\n"), "not UTF-8": text(b"---\ndescription: \xa7\xda\n---\n"),
     "a private key": text("---\ndescription: x\n---\n-----BEGIN PRIVATE KEY-----\n"), "a link out": linked_out,
 }

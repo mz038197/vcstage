@@ -31,6 +31,14 @@ class Refused(Exception):
     """The text is for the agent, and it tells the student."""
 
 
+class NoFile(Refused):
+    """There is no such file."""
+
+
+class PrivateKey(Refused):
+    """The text of the file has a private key."""
+
+
 class OtherWay(Refused):
     """The agent can do it in another way, and the text says how."""
 
@@ -38,17 +46,33 @@ class OtherWay(Refused):
 def refusal(project: str, tool: str, args: dict, *, skills_only: bool) -> str | None:
     """Why the agent cannot do this, or None. A tool that is not a file tool has no limits here.
     skills_only: the agent only reads, and only the files of the Skills."""
+    refused = why(project, tool, args, skills_only=skills_only)
+    if refused is None:
+        return None
+    return str(refused) if isinstance(refused, OtherWay) else f"{refused}{TELL}"
+
+
+def why(project: str, tool: str, args: dict, *, skills_only: bool) -> Refused | None:
+    """As refusal(), for code that must know which kind it is."""
     if tool not in PARAMETERS:
         return None
     try:
         _check(Path(project).expanduser().resolve(), tool, args, skills_only)
-    except OtherWay as refused:
-        return str(refused)
     except Refused as refused:
-        return f"{refused}{TELL}"
+        return refused
     except (OSError, ValueError, RuntimeError):   # a path that this computer cannot understand, or a file that nobody can read
-        return f"這台電腦現在打不開這個路徑。{TELL}"
+        return Refused("這台電腦現在打不開這個路徑。")
     return None
+
+
+def leads_out_of_the_skills(project: str, path: str) -> bool:
+    """Is the place of this path not in the folder of the Skills, with all links followed? This opens no file."""
+    root = Path(project).expanduser().resolve()
+    return not _is_in_the_skills(root, (root / path).resolve())
+
+
+def _is_in_the_skills(root: Path, target: Path) -> bool:
+    return target.is_relative_to(root.joinpath(*SKILLS))
 
 
 def _check(root: Path, tool: str, args: dict, skills_only: bool) -> None:
@@ -58,19 +82,19 @@ def _check(root: Path, tool: str, args: dict, skills_only: bool) -> None:
     path.encode("utf-8")   # a ValueError for half a letter, which nobody could write into an answer
     target = _target(root, path)
     # target has all links followed. So a link that leads out is not in the folder, and also not when the folder itself is a link
-    if skills_only and (tool != "read_file" or not target.is_relative_to(root.joinpath(*SKILLS))):
+    if skills_only and (tool != "read_file" or not _is_in_the_skills(root, target)):
         raise Refused(f"不能用「{path}」。你現在只能讀 {'/'.join(SKILLS)}/ 裡的檔案。")
     if tool == "list_dir":
         if args.get("recursive", False) is not False:   # a text such as "true" counts for the tool too
             _check_all_folders(root, target)
         return
     if tool == "read_file" and not target.is_file():   # the tool would look for it in the folders of PEAS
-        raise Refused(f"專案裡沒有「{path}」這個檔案。")
+        raise NoFile(f"專案裡沒有「{path}」這個檔案。")
     texts = [args.get("content"), args.get("new_text")]
     if target.is_file():
         texts.append(target.read_bytes().decode("latin-1"))
     if any(isinstance(text, str) and PRIVATE_KEY.search(text) for text in texts):
-        raise Refused(f"「{path}」的內容有私密金鑰，是放密鑰的檔案，檔案工具不能用它。")
+        raise PrivateKey(f"「{path}」的內容有私密金鑰，是放密鑰的檔案，檔案工具不能用它。")
 
 
 def _target(root: Path, path: str) -> Path:
