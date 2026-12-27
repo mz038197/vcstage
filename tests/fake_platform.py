@@ -71,6 +71,11 @@ class FakePlatform:
         self.questions: list[str] = []           # the text of each question
         self.messages: list[dict] = []           # the new_message of each question, as it arrived
         self.histories: dict[str, list[dict]] = {}   # the id of a Session: its events. A question adds the message of the student
+        self.refuses_image = lambda image: False   # a rule for {"mimeType", "data"}: the model refuses each message of a Session with such an image
+        self.refusal = {"error": "litellm.BadRequestError: the words of the model", "error_type": "BadRequestError"}
+        self.refusal_status = 200                # the documents say 503, when the error is the first thing that the platform sends
+        self.rewinds: list[str | None] = []      # the rewind_before_invocation_id of each question
+        self.can_rewind = True                   # False: the platform gets the rewind, but the old message stays
         self.artifacts: dict[str, list[str]] = {}   # the id of a Session: the names of its files. They stay after its delete
         # Agents and Apps. The numbers start at 101, so no App is the App 81 of the list below.
         self.space = {"id": 2, "name": "Space", "default_llm_provider_id": 5, "default_llm_model_name": "model"}
@@ -221,12 +226,12 @@ class FakePlatform:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
                 if self.path.endswith("/run_sse"):
-                    if not self.fails("run"):
+                    if not self.is_lost(platform.lose_request, "POST", self.path) and not self.fails("run") and self.rewind(body):
                         platform.messages.append(body["new_message"])
                         platform.histories.setdefault(body["session_id"], []).append(message_event(body["new_message"]["parts"]))
                         platform.artifacts.setdefault(body["session_id"], []).extend(
                             image_names(platform.histories[body["session_id"]][-1]))
-                        self.answer_question(body["new_message"]["parts"][0]["text"])
+                        self.answer_question(body["new_message"]["parts"][0]["text"], body["session_id"])
                 elif self.path.endswith("/sessions"):
                     if not self.fails("create"):
                         self.create(body["session_id"])
@@ -304,12 +309,43 @@ class FakePlatform:
                 self.end_headers()
                 self.wfile.write(data)
 
-            def answer_question(self, question):
+            def rewind(self, body):
+                """The platform takes out the message with this id and all after it. False: it does not know the id (Ch.14)."""
+                wanted = body.get("rewind_before_invocation_id")
+                platform.rewinds.append(wanted)
+                history = platform.histories.setdefault(body["session_id"], [])
+                at = next((n for n, event in enumerate(history) if event.get("invocationId") == wanted), None) if wanted else 0
+                if at is None:
+                    error = {"error": f"Invocation ID not found: {wanted}", "error_type": "RewindInvocationNotFound"}
+                    self.send_events(error, 404)
+                elif wanted and platform.can_rewind:
+                    del history[at:]
+                return at is not None
+
+            def send_events(self, event, status):
+                self.send_response(status)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
+
+            def refuses(self, session):
+                """The model gets all images of the Session with each message."""
+                history = platform.histories[session]
+                if not any(platform.refuses_image(part["inlineData"]) for event in history if event["author"] == "user"
+                           for part in event["content"]["parts"] if "inlineData" in part):
+                    return False
+                history.append({"author": "a", "invocationId": history[-1]["invocationId"], "content": {"role": "model", "parts": []}})
+                self.send_events(platform.refusal, platform.refusal_status)
+                return True
+
+            def answer_question(self, question, session):
                 platform.calls.append("run")
                 platform.questions.append(question)
                 reply = platform.reply
                 time.sleep(platform.reply_after)
                 platform.on_question()
+                if self.refuses(session):
+                    return
                 if reply != SILENT:
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")

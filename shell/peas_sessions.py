@@ -205,6 +205,14 @@ def image_paths(row: dict) -> list:
     return [row["image_path"]] if row.get("image_path") else []
 
 
+def has_images(file: Path, paths: list[str]) -> bool:
+    """Is the message with these new images in the chat? No, when nobody can read the chat."""
+    try:
+        return any(path in paths for row in read_rows(file) for path in image_paths(row))
+    except MitacError:
+        return False
+
+
 def remove_unused_images(file: Path) -> None:
     """After a reply: the images of a message that is not in the chat. Also the ones that a crash left. It can raise a MitacError
     or an OSError, and then the next reply does it."""

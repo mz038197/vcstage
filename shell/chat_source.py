@@ -39,7 +39,8 @@ class ChatClient(Protocol):
 
     list_sessions gives mitac.session_list(), session_history gives mitac.chat_history(), and run_sse gives a
     mitac.ReplyStream with the items of mitac.reply_items. The first two arguments are the Ids.
-    images: the 圖片 of this message. server.py gives it only when there are some."""
+    images: the 圖片 of this message. server.py gives it only when there are some.
+    Only the client of Agent Builder also gets rewind (refused_images.py)."""
 
     def list_sessions(self, space_id, app_id) -> list[dict]: ...
     def session_history(self, space_id, app_id, session_id: str) -> list[dict]: ...
@@ -52,7 +53,13 @@ class ChatClient(Protocol):
 
 
 class ChatSource(Protocol):
-    """Each method can raise an HTTPException. Its text is for the student."""
+    """Each method can raise an HTTPException. Its text is for the student.
+
+    IMAGES_REFUSED: the text after the model refused a message with 圖片, and what the student can do here.
+    KEEPS_REFUSED: a refused message stays in the Session, so the next one must take it out (refused_images.py)."""
+
+    IMAGES_REFUSED: str
+    KEEPS_REFUSED: bool
 
     def client(self) -> ChatClient:
         """A 401 when the student must log in first."""

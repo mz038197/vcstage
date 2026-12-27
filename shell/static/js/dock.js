@@ -9,6 +9,7 @@
 
 const CHAT = [];   // {role:"user", text, images} | {role:"agent", text, pending, activity, stopped, error, code, details, open}
                   // | {role:"note", text}: a line of VCStage, for example after a delete. Only on the screen.
+                  // refused: this note is about the message before it. The next message takes that one out of the Session.
                   // details: the 詳細內容 of a platform error. open: the student opened it.
                   // activity: the newest agent 動態 of a pending reply ({activity, tool, text}), or null.
                   // It is only on the screen: it is not saved, and it goes away when the reply ends.
@@ -337,6 +338,13 @@ function lastTurnStopped(){
   return !!last && (last.role === "user" || !!last.stopped);
 }
 
+// Nobody can use this message now, and the student must not write it again. Its text and its 圖片 come before the new ones.
+function giveBack(typed, images){
+  const input = document.getElementById("dmsg");
+  input.value = [typed, input.value].filter(Boolean).join(" ");
+  giveImagesBack(images);
+}
+
 async function sendChat(){
   const input = document.getElementById("dmsg"), btn = document.getElementById("dsend");
   const typed = input.value.trim();
@@ -345,33 +353,40 @@ async function sendChat(){
   input.value = ""; PARTNER_NOTE = "";
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
   const current = {id: newReplyId(), abort: new AbortController(), request: null, reply};
-  const afterStop = lastTurnStopped();
+  const afterStop = lastTurnStopped(), oldImages = CHAT.some((m, i) => m.images && m.images.length && !CHAT[i + 1]?.refused);
   SENDING = true; CURRENT_REPLY = current; syncSessions();   // the send button is now "■ 停止"
   CHAT.push({role: "user", text, images});
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
+  let usedTool = false, goesBack;   // goesBack: the server knows more, for example if PEAS kept the message
   const app = chatAppId();   // who the student sees at the top
-  await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app, ...(images.length ? {images} : {})}, ev => {
+  await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app, ...(images.length ? {images} : {}), ...(oldImages ? {old_images: true} : {})}, ev => {
     if (reply.stopped) return;
     if (ev.notice) (reply.notices ||= []).push(ev);
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
     if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool, text: ev.text};
-    if (ev.error){ reply.error = ev.error; reply.code = ev.code; reply.details = ev.details; }
+    if (ev.activity === "tool") usedTool = true;
+    if (ev.error){ reply.error = ev.error; reply.code = ev.code; reply.details = ev.details; goesBack = ev.goes_back; }
     syncChatLog();
   }, current.abort.signal);
   clearInterval(ticker);
   reply.pending = false; reply.activity = null;
+  const refused = CHAT.findIndex(m => m.refused);
+  if (refused > 0 && reply.text && !reply.error) CHAT.splice(refused - 1, 2);   // the agent answers, so that message is gone
+  const failed = !!reply.error;   // the next line is no failure: the agent has the message
   if (!reply.text && !reply.error && !reply.stopped) reply.error = "agent 沒有回覆文字。";
   if (reply.code === "partner_changed" || reply.code === "partner_gone"){   // nobody got the text, so it comes back
     CHAT.splice(-2);
-    input.value = [typed, input.value].filter(Boolean).join(" ");   // the student can have more words there now
-    giveImagesBack(images);
+    giveBack(typed, images);
     if (reply.code === "partner_changed") PARTNER_NOTE = reply.error;
     else {   // loadSessions() below asks the platform if the agent is really gone
       PARTNER_GONE = true; SESSIONS = []; CURRENT = null;
       CHAT.push({role: "agent", text: "", error: reply.error, code: reply.code, details: reply.details});
     }
+  } else if (failed && !reply.stopped && (goesBack ?? (images.length > 0 && !reply.text && !usedTool))){
+    CHAT.splice(-2, 1);   // the reason stays in the chat
+    giveBack(typed, images);
   }
   syncChatLog();
   // After 停止, wait until the backend has the stop. Then the next message starts after it.
@@ -484,6 +499,7 @@ async function openSession(id){
   if (r.ok){
     CURRENT = id;
     for (const m of r.data.messages) CHAT.push({role: m.role, text: m.text, images: m.images});
+    if (r.data.notice) CHAT.push({role: "note", text: r.data.notice, refused: true});
     syncChatLog();
   } else {
     if (r.status === 401) await loadStatus();

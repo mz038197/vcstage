@@ -36,14 +36,14 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands, peas_docs,
                peas_install, peas_model, peas_page, project_agents_list, router_link, router_models,
-               space_agents, ai_decide)
+               space_agents, ai_decide, refused_images)
 from .agent_work import Stop
 from .ai import AiError
 from .ai_access import Access
 from .answering import Answering
 from .chat_source import ApiError, ChatSource, Ids, no_agent
 from .mitac import (AUTH_KINDS, AuthError, ForbiddenError, MitacClient, MitacError, NetworkError,
-                    NotFoundError, auth_state, connect_links)
+                    NotFoundError, auth_state, chat_history, connect_links)
 from .my_tool_calls import MyToolCalls
 from .page_agents import Found, PageAgents
 from .page_question import PAGE_PREFIX, PageLeft, PageQuestionError, WaitingPage
@@ -83,6 +83,7 @@ class State:
     # Not the settings test: it has no reply_id.
     reply: tuple[str, object] | None = None   # (reply_id, reply stream) of the reply that runs now
     ended_reply: tuple[str, object] | None = None   # the last reply that ended: its 停止 can come after its end
+    refused_messages = refused_images.RefusedMessages()   # the messages that the next one takes out of their Session on Agent Builder
     messages: int = 0   # how many messages of the chat on the right have no complete answer yet (see MessageAnswered)
     stopped_reply: str | None = None   # a 停止 that came before its reply stream started
     tools_page: my_tools_page.PagePort | None = None   # the 我的工具 page (docs/adr/0009)
@@ -267,6 +268,9 @@ def call_source(source: ChatSource, fn, *args):
 
 class AgentBuilderChat:
     """The chat with a Remote Agent (chat_source.ChatSource)."""
+
+    IMAGES_REFUSED = "agent 沒有回答。這個模型可能看不懂圖片。請問老師。"   # not each student can change the model there
+    KEEPS_REFUSED = True
 
     def client(self):
         return require_client()
@@ -1266,9 +1270,11 @@ SESSION_OR_APP_GONE = ("找不到這個對話，也可能是這個 agent 已經�
                        "還是不行時，請換一個人聊。")
 
 
-def sse_error(text: str, code: str, details: dict | None = None) -> str:
-    """An error for the right side. details: the 詳細內容, or None."""
-    return sse({"error": text, "code": code, **({"details": details} if details else {})})
+def sse_error(text: str, code: str, details: dict | None = None, goes_back: bool | None = None) -> str:
+    """An error for the right side. details: the 詳細內容, or None. goes_back: if the text and the 圖片 of the message go back
+    into the message box. None: the message has no 圖片, or it did not get to the agent."""
+    return sse({"error": text, "code": code, **({"details": details} if details else {}),
+                **({} if goes_back is None else {"goes_back": goes_back})})
 
 
 def sse(obj: dict) -> str:
@@ -1298,6 +1304,20 @@ def session_or_agent_gone(source: ChatSource, client, space, app_id, throwaway: 
     return problem.detail, chat_code(problem)
 
 
+def usual_error(source: ChatSource, client, space, app_id, throwaway: bool, error: MitacError) -> tuple[str, str]:
+    """(the text, the code) of an error for a message."""
+    if isinstance(error, AuthError):
+        return str(error), "auth"
+    if isinstance(error, NetworkError):
+        return str(error), "network"
+    if isinstance(error, ForbiddenError):
+        problem = source.problem(403)
+        return problem.detail, chat_code(problem)
+    if isinstance(error, NotFoundError):
+        return session_or_agent_gone(source, client, space, app_id, throwaway)
+    return str(error), "agent"
+
+
 def for_browser(item: dict) -> dict:
     """The reply item with the text of its agent 動態, when the agent uses a 我的工具 or the 參考資料."""
     if item.get("activity") != "tool":
@@ -1309,18 +1329,19 @@ def for_browser(item: dict) -> dict:
 
 def stream_reply(client, space, app_id, session_id: str, text: str, throwaway: bool = False,
                  reply_id: str | None = None, after_stop: bool = False, source: ChatSource = AGENT_BUILDER,
-                 images: list[chat_images.Image] | None = None):
+                 images: list[chat_images.Image] | None = None, old_images: bool = False):
     """source: where client comes from.
     throwaway: the Session of the settings test. Delete it after the reply,
     so it does not sit at the top of the 對話清單.
     reply_id: the id of this reply for 停止. A 停止 that came before this point closes the stream
     before its first read, so the connection to the platform never opens.
     after_stop: put the note after 停止 before the text (VC-109).
-    images: the 圖片 of this message."""
+    images: the 圖片 of this message. old_images: the chat has 圖片 in earlier messages."""
     stream = None
+    sending = refused_images.Sending(STATE.refused_messages, source, client, (space, app_id, session_id), text, images or [],
+                                     after_stop, old_images)
     try:
-        more = {"images": images} if images else {}
-        stream = client.run_sse(space, app_id, session_id, text, after_stop=after_stop, **more)   # no connection yet
+        stream = client.run_sse(space, app_id, session_id, text, **sending.start())   # no connection yet
         if reply_id is not None and not throwaway:
             with REPLY_LOCK:
                 stopped = STATE.stopped_reply == reply_id
@@ -1329,22 +1350,19 @@ def stream_reply(client, space, app_id, session_id: str, text: str, throwaway: b
             if stopped:
                 stream.close()
         for item in stream:
+            sending.saw(item)
             yield sse(for_browser(item))
         if not stream.closed:   # after 停止: no error and no done (docs/adr/0005)
+            sending.done()
             yield sse({"done": True})
-    except AuthError as e:
-        source.login_ended()
-        yield sse_error(str(e), "auth", e.details)
-    except NetworkError as e:
-        yield sse_error(str(e), "network", e.details)
-    except ForbiddenError as e:
-        problem = source.problem(403)
-        yield sse_error(problem.detail, chat_code(problem), e.details)
-    except NotFoundError as e:
-        yield sse_error(*session_or_agent_gone(source, client, space, app_id, throwaway), e.details)
     except MitacError as e:
-        yield sse_error(str(e), "agent", e.details)
+        if isinstance(e, AuthError):
+            source.login_ended()
+        failure = sending.failed(e, used_tool=stream is not None and stream.used_tool())
+        text, code = (failure.text, "agent") if failure.text else usual_error(source, client, space, app_id, throwaway, e)
+        yield sse_error(text + failure.more, code, e.details, failure.goes_back)
     finally:
+        sending.end()
         if stream is not None:
             with REPLY_LOCK:
                 if STATE.reply is not None and STATE.reply[1] is stream:
@@ -1388,6 +1406,7 @@ class ChatBody(BaseModel):
     reply_id: str | None = None   # the browser's id of this reply; 停止 sends the same id
     after_stop: bool = False   # the last turn was stopped: the Remote Agent gets the note (VC-109)
     app_id: int | str | None = None   # the App, or for PEAS the file, of the 聊天對象 on the screen. Another tab can have changed it
+    old_images: bool = False   # the chat on the screen has 圖片 in earlier messages. The model gets them again
     images: Any = None   # the 圖片: [{"mime_type", "data": base64}]. chat_images.check() looks at them, so the student gets its text
 
 
@@ -1419,9 +1438,14 @@ def open_session(body: SessionBody):
     source = chat_source()
     c = source.client()
     space, app_id = chat_ids(source)
-    messages = call_source(source, c.session_history, space, app_id, body.session_id)
+    key = (space, app_id, body.session_id)
+    if STATE.refused_messages.waits(key):   # the student must know that the last one goes away
+        events = call_source(source, c.session_events, *key)
+        messages, notice = chat_history(events), STATE.refused_messages.notice(key, events)
+    else:
+        messages, notice = call_source(source, c.session_history, *key), None
     use_session(body.session_id, (space, app_id))
-    return {"messages": messages}
+    return {"messages": messages, **({"notice": notice} if notice else {})}
 
 
 @app.post("/api/session/new")
@@ -1441,6 +1465,7 @@ def delete_session(body: SessionBody):
     space, app_id = chat_ids(source)
     images_gone = c.delete_images(space, app_id, body.session_id)
     call_source(source, c.delete_session, space, app_id, body.session_id)
+    STATE.refused_messages.forget((space, app_id, body.session_id))
     if STATE.chat_session == body.session_id:
         STATE.chat_session = None
     return {"ok": True} if images_gone else {"ok": True, "notice": IMAGES_CAN_STAY}
@@ -1482,7 +1507,8 @@ def chat(body: ChatBody, request: Request):
     except HTTPException as e:
         return error_stream(e)
     return ReplyResponse(stream_reply(c, space, app_id, session_id, message, throwaway=body.test,
-                                      reply_id=body.reply_id, after_stop=after_stop, source=source, images=images),
+                                      reply_id=body.reply_id, after_stop=after_stop, source=source, images=images,
+                                      old_images=body.old_images),
                          media_type="text/event-stream",
                          headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 

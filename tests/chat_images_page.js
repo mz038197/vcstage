@@ -7,7 +7,7 @@ const vm = require("node:vm");
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 const boxes = {}, sent = [], canvases = [], openUrls = new Set();
-const server = { features: ["login", "space", "agent_list", "tool_links", "images"], messages: [], reply: [{ delta: "好" }, { done: true }] };
+const server = { features: ["login", "space", "agent_list", "tool_links", "images"], messages: [], notice: undefined, reply: [{ delta: "好" }, { done: true }] };
 let onDelete = async () => ({ ok: true });   // the answer of a delete
 let hold = null;       // a promise: the browser reads no image before it
 let nextUrl = 1;
@@ -61,7 +61,7 @@ const page = {
     const data = url === "/api/status" ? { mock: false, source: { id: "agent_builder", features: server.features, problem: null, closed: {}, install: null },
         logged_in: true, base_url: "http://p", email: "a@b.c", space_id: "2", app_id: "76", agent: "店長", partner: "ok", no_agent: false, list_error: null }
       : url === "/api/sessions" ? { sessions: [{ id: "s1", name: "舊的", updated: 1 }], current: "s1" }
-      : url === "/api/session/open" ? { messages: server.messages }
+      : url === "/api/session/open" ? { messages: server.messages, notice: server.notice }
       : url === "/api/chat/partner" ? { partner: null, agents: [] } : url === "/api/connection" ? { state: "ok" } : {};
     return { ok: true, status: 200, json: async () => data };
   },
@@ -454,6 +454,143 @@ const tests = {
     await send("看");
     assert.equal(boxes.dmsg.value, "看");
     assert.equal(pictures(tray()), 1);
+  },
+
+  // ---------- a message that failed (VC-697)
+  async a_refused_message_goes_back_into_the_box_and_the_reason_stays(){
+    server.messages = [{ role: "user", text: "第一則" }, { role: "agent", text: "好" }];
+    server.reply = [{ error: "看不懂圖片。", code: "agent", goes_back: true, details: { step: "聊天", status: null, error_type: "X", platform_says: "" } }];
+    await start();
+    await choose(file(5, 5), file(6, 6));
+    await send("看");
+    assert.equal(boxes.dmsg.value, "看");
+    assert.equal(pictures(tray()), 2);
+    const shown = boxes.messages.innerHTML;
+    assert.match(shown, /第一則.*看不懂圖片。/s);
+    assert.ok(shown.includes("詳細內容") && !/>看</.test(shown) && pictures(shown) === 0);
+    server.reply = [{ delta: "好" }, { done: true }];
+    await send(boxes.dmsg.value);
+    assert.deepEqual(sent[1].images, [jpeg("5x5"), jpeg("6x6")]);
+    assert.ok(!sent[1].after_stop && !("old_images" in sent[1]));
+    assert.equal(boxes.dmsg.value, "");
+    assert.equal(pictures(tray()), 0);
+  },
+
+  async only_what_the_student_wrote_goes_back(){
+    server.reply = [{ error: "看不懂圖片。", code: "agent", goes_back: true }];
+    await start();
+    await choose(file(5, 5));
+    await send("");
+    assert.equal(boxes.dmsg.value, "");
+    assert.equal(pictures(tray()), 1);
+  },
+
+  async what_the_student_added_during_the_reply_stays_too(){
+    await start();
+    await choose(file(1, 1), file(2, 2));
+    let end;
+    page.streamChat = (body, on) => new Promise(resolve => { end = () => { on({ error: "看不懂圖片。", code: "agent", goes_back: true }); resolve(); }; });
+    await send("舊的");
+    await choose(file(3, 3), file(4, 4));
+    boxes.dmsg.value = "新的";
+    end();
+    await settle(); await settle();
+    assert.equal(boxes.dmsg.value, "舊的 新的");
+    assert.equal(pictures(tray()), 4);
+    assert.match(tray(), /請先拿掉幾張/);
+    assert.ok(boxes.dsend.disabled);
+    await send("舊的 新的");
+    assert.equal(sent.length, 0);
+    run("removeImage(1)");
+    assert.ok(!boxes.dsend.disabled);
+    page.streamChat = async body => { sent.push(JSON.parse(JSON.stringify(body))); };
+    await send("舊的 新的");
+    assert.deepEqual(sent[0].images, [jpeg("1x1"), jpeg("3x3"), jpeg("4x4")]);
+  },
+
+  async the_server_decides_when_it_says_so(){
+    await start();
+    server.reply = [{ error: "結束了。", code: "agent", goes_back: false }];   // PEAS kept the message
+    await choose(file(5, 5));
+    await send("看");
+    assert.equal(boxes.dmsg.value, "");
+    assert.equal(pictures(tray()), 0);
+    assert.equal(pictures(boxes.messages.innerHTML), 1);
+    server.reply = [{ error: "請按「新對話」。", code: "agent", goes_back: true }];
+    await send("只有字");
+    assert.equal(boxes.dmsg.value, "只有字");
+  },
+
+  async without_a_word_of_the_server_only_an_answer_or_a_tool_keeps_the_message(){
+    const error = { error: "還沒登入。", code: "config" };
+    for (const [before, back] of [[[], true], [[{ activity: "thinking" }], true], [[{ delta: "開頭" }], false],
+                                  [[{ activity: "tool", tool: "search" }, { activity: "thinking" }], false]]){
+      server.reply = [...before, error];
+      await start();
+      run("IMAGES = []; CHAT.length = 0");
+      await choose(file(5, 5));
+      await send("看");
+      assert.equal(boxes.dmsg.value, back ? "看" : "", JSON.stringify(before));
+      assert.equal(pictures(tray()), back ? 1 : 0);
+      assert.equal(pictures(boxes.messages.innerHTML), back ? 0 : 1);
+    }
+  },
+
+  async when_the_local_program_is_gone_all_goes_back(){
+    await start();
+    await choose(file(5, 5));
+    const real = page.fetch;
+    page.fetch = async (url, ...more) => { if (url === "/api/chat") throw new TypeError("failed"); return real(url, ...more); };
+    await send("看");
+    assert.equal(boxes.dmsg.value, "看");
+    assert.match(boxes.messages.innerHTML, /連不到本機程式/);
+  },
+
+  async a_failed_message_with_no_image_stays_as_before(){
+    await start();
+    server.reply = [{ error: "agent 沒有回答完。", code: "agent" }];
+    await send("你好");
+    assert.equal(boxes.dmsg.value, "");
+    assert.match(boxes.messages.innerHTML, /<div class="bubble">你好<\/div>.*沒有回答完/s);
+  },
+
+  async an_answer_without_words_is_no_failure(){   // the agent has the message
+    await start();
+    server.reply = [{ done: true }];
+    await choose(file(5, 5));
+    await send("看");
+    assert.equal(boxes.dmsg.value, "");
+    assert.match(boxes.messages.innerHTML, /<img .*沒有回覆文字/s);
+  },
+
+  async a_stopped_message_does_not_go_back(){
+    await start();
+    await choose(file(5, 5));
+    page.streamChat = (body, on) => { run("stopChat()"); on({ error: "x", code: "agent", goes_back: true }); return Promise.resolve(); };
+    await send("看");
+    assert.equal(boxes.dmsg.value, "");
+    assert.equal(pictures(tray()), 0);
+  },
+
+  async the_server_hears_of_older_images(){
+    server.messages = [{ role: "user", text: "這張", images: [null] }, { role: "agent", text: "好" }];
+    await start();
+    await send("你好");
+    assert.equal(sent[0].old_images, true);
+    await run("newChat()");
+    await send("你好");
+    assert.ok(!("old_images" in sent[1]));
+  },
+
+  async an_opened_session_says_that_the_refused_message_goes_away(){
+    server.messages = [{ role: "user", text: "看", images: [jpeg("1x1")] }];
+    server.notice = "它會從對話裡拿掉。";
+    await start();
+    assert.match(boxes.messages.innerHTML, /看<\/div><div class="note">它會從對話裡拿掉。<\/div>$/);
+    await send("你好");
+    assert.doesNotMatch(boxes.messages.innerHTML, /它會從對話裡拿掉/);
+    assert.match(boxes.messages.innerHTML, /^<div class="bubble">你好<\/div>/);
+    assert.ok(!("old_images" in sent[0]));
   },
 
   // ---------- 刪除 (VC-696)

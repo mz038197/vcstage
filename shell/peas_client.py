@@ -262,6 +262,7 @@ class Run:
         self._client, self._root, self._chat, self._key = client, root, chat, key
         self._sent_text, self._instructions, self._images = sent_text, instructions, images
         self._id = uuid.uuid4().hex
+        self._paths: list[str] = []   # the files of the images, as the chat file has them
         self._lock = threading.Lock()
         self._model, self._is_choice = "", False   # its id at the router, and if the student chose it
         self._program: PeasProcess | None = None   # it has the message
@@ -338,6 +339,7 @@ class Run:
             images = peas_chat_images.save(self._chat.file, self._images) if self._chat.file else []
         except OSError as error:
             raise MitacError(peas_sessions.IN_USE) from error
+        self._paths = images
         return {"id": self._id, "chat_file": self._chat.file and str(self._chat.file), "project": str(self._root),
                 "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
                 "instructions": "\n\n".join([self._instructions, *given.about]), "message": self._sent_text,
@@ -395,6 +397,8 @@ class Run:
 
     def _finish(self, last: MitacError | None) -> None:
         self._client.release(self._chat)
+        if last and self._paths:   # the program can also fail after it wrote the chat
+            last.kept = peas_sessions.has_images(self._chat.file, self._paths)
         self._items.put(last)
 
     def _why_failed(self, message: dict) -> MitacError:
@@ -409,7 +413,10 @@ class Run:
             return AuthError(peas_model.key_refused(self._root, self._key), status, code, details)
         if code == "model_not_allowed" and self._is_choice:   # the teacher closed it in this moment
             return MitacError(peas_model.NOT_OPEN, status, code, details)
-        return MitacError(REFUSED_BY_CODE.get(code) or REFUSED_BY_STATUS.get(status, MODEL_FAILED), status, code, details)
+        known = REFUSED_BY_CODE.get(code) or REFUSED_BY_STATUS.get(status)
+        error = MitacError(known or MODEL_FAILED, status, code, details)
+        error.maybe_images = not known and status is not None and 400 <= status < 500   # 5xx: the model did not work at all
+        return error
 
 
 def chats_folder(root: Path, file: str) -> Path:
