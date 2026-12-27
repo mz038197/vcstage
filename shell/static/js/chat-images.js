@@ -36,12 +36,11 @@ function addImages(files){
 }
 
 async function addImage(file){
-  let why = "broken";   // also a folder, and a file that is gone
+  let why;
   try {
-    const problem = await whyNot(file) || (IMAGES.length >= MOST_IMAGES ? "over" : "");
-    if (!problem) IMAGES.push(await shrinkImage(file));
-    why = problem;
-  } catch(e){}
+    why = await whyNot(file) || (IMAGES.length >= MOST_IMAGES ? "over" : "");
+    if (!why) IMAGES.push(await shrinkImage(file));
+  } catch(e){ why = "broken"; }   // also a folder, and a file that is gone
   if (why) IMAGE_PROBLEMS.push({why, name: file.name});
   IMAGES_COMING -= 1;
   syncSessions();
@@ -110,9 +109,10 @@ function syncImages(stopped){
   NO_CHAT = stopped;
   add.hidden = !takesImages();
   add.disabled = stopped || IMAGES.length + IMAGES_COMING >= MOST_IMAGES;
+  add.title = IMAGES.length >= MOST_IMAGES ? `一則訊息最多 ${MOST_IMAGES} 張圖片` : "選圖片，也可以貼上或拖進來";
   const note = IMAGES_COMING ? "正在準備圖片…" : IMAGES.length > MOST_IMAGES ? `一則訊息最多 ${MOST_IMAGES} 張圖片。請先拿掉幾張。` : problemsText();
   tray.hidden = !takesImages() || !(IMAGES.length || note);
-  tray.innerHTML = IMAGES.map((image, i) => `<span class="thumb"><img src="${esc(imageUrl(image))}" alt="圖片 ${i + 1}"><button type="button"
+  tray.innerHTML = IMAGES.map((image, i) => `<span class="thumb"><img draggable="false" src="${esc(imageUrl(image))}" alt="圖片 ${i + 1}"><button type="button"
     title="拿掉這張圖片" aria-label="拿掉圖片 ${i + 1}" onclick="removeImage(${i})">&times;</button></span>`).join("") + (note ? `<p role="status">${esc(note)}</p>` : "");
 }
 

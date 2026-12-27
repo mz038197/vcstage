@@ -192,8 +192,10 @@ const tests = {
     await start();
     await choose(file(1, 1), file(2, 2));
     assert.ok(!boxes["image-add"].disabled);
+    assert.doesNotMatch(boxes["image-add"].title, /最多/);
     await choose(file(3, 3), file(4, 4));
     assert.equal(pictures(tray()), 3);
+    assert.match(boxes["image-add"].title, /最多 3 張/);
     assert.ok(boxes["image-add"].disabled);
     await send("看");
     assert.deepEqual(sent[0].images, [jpeg("1x1"), jpeg("2x2"), jpeg("3x3")]);
@@ -258,6 +260,12 @@ const tests = {
     for (const types of [["text/plain"], ["text/uri-list", "text/html"]])
       for (const name of ["dragenter", "dragover", "drop"]) assert.ok(!(await drag(name, CHAT_PANE, [], types)).prevented);
     assert.equal(boxes["image-drop"].hidden, true);
+  },
+
+  async a_small_picture_in_the_box_cannot_be_dragged(){   // the browser gives it as a file: a drop makes a second one
+    await start();
+    await choose(file(7, 7));
+    assert.match(tray(), /<img draggable="false"/);
   },
 
   async the_place_to_drop_goes_away_when_the_drag_leaves(){
