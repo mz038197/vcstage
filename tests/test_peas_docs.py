@@ -466,13 +466,70 @@ def test_a_file_that_nobody_can_use_any_more_during_the_answer_has_its_reason(do
     assert "「班規.txt」" in said and peas_docs.NOT_UTF8 in said
 
 
-def test_an_answer_without_a_part_names_only_some_of_the_files_that_nobody_can_use(docs):
+BROKEN, CSV = f"「壞.txt」{peas_docs.NOT_UTF8}", f"「a.csv」{peas_docs.KIND}"
+
+
+@pytest.mark.parametrize("words_, usable, named", [   # the rows 1 to 5 of the table in VC-664
+    (["遲到"], False, [BROKEN, CSV]),
+    (["恐龍"], True, [BROKEN, CSV]),
+    (["遲到規定"], True, [BROKEN, CSV]),
+    (["遲到", "恐龍"], True, [BROKEN, CSV]),
+    (["遲到"], True, [BROKEN]),
+], ids=["no usable file", "nothing found", "a part of the word", "one of two words", "each word"])
+def test_the_search_names_the_files_that_nobody_can_use(docs, words_, usable, named):
+    put(docs, "壞.txt", "遲到".encode("big5"))
+    put(docs, "a.csv")
+    file = put(docs)
+    docs.script(用=[["wait", "go"], ["use", "docs", SEARCH, {"words": words_}]])
+    talk = docs.begins("用")
+    docs.got("用")
+    if not usable:   # without a usable file at the start, the agent has no such tool
+        file.unlink()
+    docs.put("go")
+    said = words(talk.end())
+    assert [one for one in (BROKEN, CSV) if one in said] == named
+    assert ("打掃" in said) == (usable and words_ != ["恐龍"])
+
+
+def test_the_search_says_nothing_about_files_of_another_kind_when_it_finds_each_word(docs):
     put(docs)
-    for one in range(7):
-        put(docs, f"{one}.csv")
-    said = search(docs, "恐龍")
-    assert "「4.csv」" in said and "「5.csv」" not in said and "還有 2 份" in said
-    assert ".csv" not in search(docs, "遲到")
+    put(docs, "a.csv")
+    assert "不能用" not in search(docs, "遲到")
+    (docs.root / ".peas" / "docs" / "a.csv").unlink()
+    for word in ("遲到", "恐龍", "遲到規定"):
+        assert "不能用" not in search(docs, word)
+
+
+def test_the_broken_files_come_first_and_the_answer_keeps_its_limit(docs):
+    for one in range(1, 22):
+        put(docs, f"{one:02}.txt", "遲到要打掃教室。" * 50)
+    for one in range(60):
+        put(docs, f"0{one}{'x' * 60}.csv")
+    put(docs, "09壞.txt", "遲到".encode("big5"))
+    for word in ("遲到", "遲到規定", "恐龍"):
+        said = search(docs, word)
+        assert f"「09壞.txt」{peas_docs.NOT_UTF8}" in said and len(said) <= 4_000
+    note = said[said.index("這些檔案不能用"):]
+    assert note.index("「09壞.txt」") < note.index("「21.txt」") < note.index(".csv") and len(note) <= 1_000
+    assert int(re.search(r"還有 (\d+) 份", note)[1]) + note.count("「") == 62
+
+
+def test_wrong_words_get_only_the_rule_for_words(docs):
+    put(docs)
+    put(docs, "壞.txt", "遲到".encode("big5"))
+    said = search(docs)
+    assert "words 要是" in said and "壞.txt" not in said
+
+
+def test_a_file_that_gets_other_text_during_the_answer_gives_the_new_text(docs):
+    file = put(docs)
+    docs.script(用=[["wait", "go"], ["use", "docs", SEARCH, {"words": ["遲到"]}]])
+    talk = docs.begins("用")
+    docs.got("用")
+    file.write_text("遲到沒關係。", encoding="utf-8")
+    docs.put("go")
+    said = words(talk.end())
+    assert "沒關係" in said and "打掃" not in said
 
 
 @pytest.mark.parametrize("tool, args", [(SEARCH, {"words": ["遲到"]}), (READ, {"name": "班規.txt"})])

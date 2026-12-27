@@ -11,7 +11,7 @@ import re
 from bisect import bisect_right
 from dataclasses import dataclass
 
-from .peas_docs import Doc, Found, same_characters
+from .peas_docs import KIND, TOO_MANY, Doc, Found, same_characters
 
 MOST_FOUND = 4_000   # characters of one search, with all that is around the parts
 MOST_READ = 8_000    # and of one read
@@ -19,7 +19,7 @@ MOST_WORDS, LONGEST_WORD = 10, 50   # of one search
 PART = 400           # characters of one part, at most
 AFTER = 200          # characters after a part that count too, so that a word across two parts is found
 ROOM = 100           # characters for the lines around the text
-MOST_UNUSABLE = 5    # files that nobody can use, in an answer without a part
+MOST_UNUSABLE = 1_000   # characters about the files that nobody can use, in MOST_FOUND
 
 CHINESE = "\u3005\u3007\u3040-\u30ff\u3100-\u312f\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"   # with the letters of Japanese
 SPACE_IN_CHINESE = re.compile(rf"(?<=[{CHINESE}])\s+|\s+(?=[{CHINESE}])")   # also next to a number: 「第 5 條」 is 「第5條」
@@ -49,7 +49,7 @@ def search(found: Found, words) -> str:
     """The best parts for these words, with the name of the file and the place."""
     docs = found.usable
     if not docs:
-        return NO_FILES + _unusable(found)
+        return "\n".join([NO_FILES, *_unusable(found)])
     asked = _words(words)
     if asked is None:
         return WRONG_WORDS
@@ -70,16 +70,26 @@ def search(found: Found, words) -> str:
     names = "、".join(f"「{word}」" for word in missing)
     best = sorted((number for number in range(len(parts)) if score[number]), key=lambda number: (-whole[number], -score[number], number))
     if not best:
-        return f"參考資料裡沒有找到{names}。{OTHER_WORDS}{_unusable(found)}"
+        return "\n".join([f"參考資料裡沒有找到{names}。{OTHER_WORDS}", *_unusable(found)])
     first = [f"沒有找到整個詞：{names}。有些段落可能只符合一部分，不一定有關。"] if missing else []
-    return _listed(first, [_shown(parts[number], number in longer) for number in best])
+    return _listed(first, [_shown(parts[number], number in longer) for number in best], _unusable(found, only_broken=not missing))
 
 
-def _unusable(found: Found) -> str:
-    """The answer can be in a file that nobody can use, for example one that changed during the answer."""
-    names = "；".join(f"「{one.name}」{one.reason}" for one in found.unusable[:MOST_UNUSABLE])
-    more = f"，還有 {len(found.unusable) - MOST_UNUSABLE} 份" if len(found.unusable) > MOST_UNUSABLE else ""
-    return f"\n這些檔案不能用，所以沒有找：{names}{more}。請告訴學生。" if names else ""
+def _unusable(found: Found, only_broken: bool = False) -> list[str]:
+    """What the model reads about the files that nobody can use, or []: the answer can be in one of them. The broken ones are first,
+    because one can break during the answer. The others never worked here, so they do not count when each word was found."""
+    never = (TOO_MANY, KIND)
+    files = sorted((one for one in found.unusable if not only_broken or one.reason not in never),
+                   key=lambda one: never.index(one.reason) + 1 if one.reason in never else 0)
+    said, left = [], MOST_UNUSABLE - ROOM
+    for one in files:
+        said.append(f"「{one.name}」{one.reason}")
+        left -= len(said[-1]) + 1
+        if left < 0:
+            said.pop()
+            break
+    more = f"；還有 {len(files) - len(said)} 份" if len(said) < len(files) else ""
+    return [f"這些檔案不能用，所以沒有找：{'；'.join(said)}{more}。要找的可能在裡面時，請告訴學生。"] if files else []
 
 
 def _words(words) -> dict[str, str] | None:
@@ -154,16 +164,16 @@ def _page_words(doc: Doc, start: int, end: int) -> str:
     return f"第 {first} 頁｜" if first == last else f"第 {first} 到 {last} 頁｜"
 
 
-def _listed(first: list[str], shown: list[str]) -> str:
-    """As many as there is room for."""
-    lines, left = first, MOST_FOUND - ROOM - sum(map(len, first))
+def _listed(first: list[str], shown: list[str], last: list[str]) -> str:
+    """As many of shown as there is room for."""
+    lines, left = first, MOST_FOUND - ROOM - sum(map(len, first + last))
     for number, text in enumerate(shown):
         left -= len(text) + 2   # with the empty line before it
         if left < 0:
             lines.append(f"還有 {len(shown) - number} 個段落沒有列出來。要找的不在上面時，請換更準的詞再找。")
             break
         lines.append(text)
-    return "\n\n".join(lines)
+    return "\n\n".join(lines + last)
 
 
 # --- one file
