@@ -15,7 +15,8 @@ writes it. It is a file of the student: 更新 VCStage and 恢復原本的 do no
 `publish/student-files.txt` lists the files that students get. A file that is not in the list stays here.
 Do not change files in `vcstage-template`: the next publish writes over them.
 
-After a push to `master`, GitHub Actions publishes by itself. So when Vans agrees to merge a PR, Vans also agrees to publish it.
+After a merge into `master`, the publish workflow starts by itself. It publishes if the checks below pass and a file that
+students get changed. So when Vans agrees to merge a PR, Vans also agrees to publish it.
 
 1. Before the merge, try the change. Commit it, and run `uv run python -m publish.template --ref HEAD`.
    It lists the files that are new, changed or deleted, and it does not publish. Do not run the command that it prints
@@ -24,19 +25,34 @@ After a push to `master`, GitHub Actions publishes by itself. So when Vans agree
      `publish/student-AGENTS.md`.
    - `SETUP.md` has no section 「給老師」, and no file has the words "Claude Code".
    - `uv run app` opens.
-2. After the merge, the workflow `Tests` runs on `master`. If it passes, the publish workflow starts for the same commit.
-   It does the checks of step 1, publishes, and checks the published copy.
-   - If `Tests` fails, or a check fails before the publication, nothing is published.
+2. Before the merge, update the branch to the latest `master`.
+3. Wait until `Tests` passes on the PR.
+4. A rebase merge of a PR with more than one commit is not published. Merge with a merge commit or a squash.
+5. After the merge, `Tests` does not run again. The publish workflow starts. First, `publish/check_tested.py` asks GitHub
+   about the commit. All of these must be true:
+   - A PR that was merged into `master` made the commit.
+   - The branch of the PR is in this repo. A fork does not count.
+   - `Tests` passed on the last commit of the PR.
+   - The branch had the latest `master` at the merge.
+   - The merged files are the same as the files of the branch.
+6. If the commit is still the newest one on `master`, the workflow then does the checks of step 1. If a file that students get
+   changed, it publishes and checks the published copy.
+   - If a check fails before the publication, or GitHub gives no answer, nothing is published. The tests do not run again.
+     The log of the workflow gives the reason.
    - A check that fails after the publication does not take it back.
-   - If `master` has a newer commit, the workflow does not publish the older one.
-3. Look at the result of both workflows. If one failed, tell Vans at once which test or check failed.
+7. Look at the result of the publish workflow. If it failed, tell Vans at once which check failed.
+   - If GitHub gave no answer, start the workflow again later.
+   - If the commit has no `Tests` result that counts, open a new PR and do these steps again.
 
 You can also start the publish workflow on the Actions page, on `master`. The conditions are the same.
 
 If the publish workflow itself does not work, publish by hand:
 
-1. Make sure that `Tests` passed on the newest commit of `master`. Run `uv run python -m publish.template`. Show the list to Vans.
-2. When Vans agrees, run the command that step 1 printed at the end. It has `--push`, and it publishes the same commit.
+1. Make sure that the newest commit of `master` passes the check of `publish/check_tested.py`. In Git Bash, run
+   `GITHUB_REPOSITORY=mz038197/vcstage uv run python publish/check_tested.py <full commit SHA>`. It uses the sign-in of `gh`.
+2. Run `uv run python -m publish.template`.
+3. Show the list to Vans.
+4. If step 2 printed a command at the end, run it when Vans agrees. It has `--push`, and it publishes the same commit.
 
 The publish workflow writes to `vcstage-template` with a deploy key, which can write only to that repo.
 Only Vans makes and sets this key. An agent does not make, read or set it.
@@ -53,8 +69,8 @@ the old pages and the old `agents.json` of the students. If a change cannot do t
 The shared rules are in the section "Test levels" of the `AGENTS.md` of the Home Repo. These rules are only for this repo:
 
 - To run one test file, use for example `uv run pytest tests/test_db.py`.
-- `Tests` runs the full tests in groups at the same time. Each test must run in one group. A new test file goes into a group
-  automatically, and a skipped test makes the workflow fail.
+- `Tests` runs on each PR, and not on `master`. It runs the full tests in groups at the same time. Each test must run in one
+  group. A new test file goes into a group automatically, and a skipped test makes the workflow fail.
 - Each group runs four tests at the same time on one computer. So a test uses its own temporary folder and a free port.
   It does not use a fixed port or a file that another test uses.
 
