@@ -28,7 +28,8 @@ NEW_CHAT = "這個對話可能接不下去了。請按「新對話」，再送�
 IF_IT_FAILS_AGAIN = "還是不行時，請按「新對話」再試。"
 GOES_AWAY = "上面這則訊息沒有送成功。你送出下一則時，它會從對話裡拿掉。"   # below the messages of an opened Session
 
-HERE, GONE, LATER = "here", "gone", "later"   # a message is the newest one of the student, is not there, or has others after it
+# A message is the newest one of the student, is not there, has others after it, or has an answer after all
+HERE, GONE, LATER, ANSWERED = "here", "gone", "later", "answered"
 
 
 @dataclass(eq=False)
@@ -37,17 +38,20 @@ class Refused:
     id: str                       # its invocation id
     after_stop: bool              # it had the note after 停止. The note goes away with it, so the next message needs one
     is_used: bool = False         # a message with this rewind is on its way
-    is_sure: bool = True          # False: one was sent, and nobody knows if the platform did the rewind
     hides_another: bool = False   # that one was refused too, and nobody could look for it
 
 
 @dataclass
 class Failure:
     """What the browser gets. text: None for the usual text of the error. more: a sentence after the usual text.
-    goes_back: the text and the 圖片 go back into the message box. None: a message with no 圖片, as before."""
+    goes_back: the text and the 圖片 go back into the message box. None: a message with no 圖片, as before.
+    refused_gone: the refused message before this one is not in the Session any more.
+    not_kept: the message stays on the screen, but the Session does not have it, so its 圖片 are no old ones."""
     text: str | None = None
     more: str = ""
     goes_back: bool | None = None
+    refused_gone: bool = False
+    not_kept: bool = False
 
 
 class RefusedMessages:
@@ -56,11 +60,13 @@ class RefusedMessages:
     def __init__(self):
         self.lock = threading.Lock()
         self.known: dict[Key, Refused | None] = {}
+        self.unseen_images: set[Key] = set()   # the connection broke, so the Session can have 圖片 that the screen does not show
 
     def forget(self, key: Key) -> None:
         """The Session is deleted."""
         with self.lock:
             self.known.pop(key, None)
+            self.unseen_images.discard(key)
 
     def waits(self, key: Key) -> bool:
         """Is there a message that the next one takes out?"""
@@ -90,6 +96,7 @@ class Sending:
         self._found = NOTHING   # what the memory had when this message last looked. Another tab can change it
         self._answered = self._acted = False   # an item came; one with text or a tool came
         self._nothing_sent = False
+        self._refused_gone = False
 
     def start(self) -> dict:
         """The options for run_sse. It can raise a MitacError: then nothing may be sent."""
@@ -101,10 +108,9 @@ class Sending:
         if self._refused:
             try:
                 self._look(self._events())
-            except MitacError:
-                if not self._refused.is_sure:   # a second rewind could take out a message that is good
-                    self._nothing_sent = True
-                    raise
+            except MitacError:   # the student can have good messages after it now, and a rewind would take them out too
+                self._nothing_sent = True
+                raise
         if self._refused:
             self._after_stop = self._refused.after_stop
         return {"after_stop": self._after_stop, **({"images": self._images} if self._images else {}),
@@ -117,7 +123,7 @@ class Sending:
     def done(self) -> None:
         """The reply ended without an error."""
         if self._answered:
-            self._forget()
+            self._worked()
         elif self._refused:   # not one item, so it is not sure that the platform did anything
             try:
                 self._look(self._events())
@@ -126,38 +132,49 @@ class Sending:
 
     def failed(self, error: MitacError, used_tool: bool) -> Failure:
         """used_tool: also when the student saw nothing of it."""
+        failure = self._failure(error, used_tool)
+        failure.refused_gone = self._refused_gone
+        failure.not_kept = failure.goes_back is False and not self._source.KEEPS_REFUSED and not error.kept
+        return failure
+
+    def _failure(self, error: MitacError, used_tool: bool) -> Failure:
         if self._refused and (self._answered or used_tool):   # the agent works, so the platform did the rewind before
-            self._forget()
+            self._worked()
         acted = self._acted or used_tool
         goes_back = not acted and not error.kept if self._images else None
         if acted:
             return Failure(goes_back=goes_back)
-        if self._source.KEEPS_REFUSED and may_be_there(error) and self._is_lost(error):
+        if self._source.KEEPS_REFUSED and self._images and isinstance(error, NetworkError) \
+                and not error.not_sent and not self._nothing_sent:
+            with self._messages.lock:
+                self._messages.unseen_images.add(self._key)
+        if self._source.KEEPS_REFUSED and may_be_there(error) and self._settle(error):
             if error.maybe_images or error.error_type == REWIND_NOT_FOUND:
                 return Failure(self._source.IMAGES_REFUSED + NEW_CHAT if self._images and error.maybe_images else NEW_CHAT, goes_back=True)
             return Failure(more=IF_IT_FAILS_AGAIN, goes_back=True)
         if error.error_type == REWIND_NOT_FOUND:   # the refused message is gone already, and the platform did not take this one
             return Failure(REPLY_FAILED, goes_back=True)
+        with self._messages.lock:
+            old_images = self._old_images or self._key in self._messages.unseen_images
         if error.maybe_images and self._images:
-            return Failure(self._source.IMAGES_REFUSED + (OLD_IMAGES_TOO if self._old_images else ""), goes_back=goes_back)
-        if error.maybe_images and self._old_images:
+            return Failure(self._source.IMAGES_REFUSED + (OLD_IMAGES_TOO if old_images else ""), goes_back=goes_back)
+        if error.maybe_images and old_images:
             return Failure(OLD_IMAGES_REFUSED)
         return Failure(goes_back=goes_back)
 
     def end(self) -> None:
         """Also after 停止, and when the browser is gone. When no item came then, nobody knows what the platform did."""
         if self._refused and self._answered:
-            self._forget()
+            self._worked()
         if self._refused:
             with self._messages.lock:
                 self._refused.is_used = False
-                self._refused.is_sure = self._refused.is_sure and self._nothing_sent
 
     # ---
 
-    def _is_lost(self, error: MitacError) -> bool:
-        """True: a refused message can be in the Session, and nobody can take it out. It also remembers this message, when the
-        next one can take it out."""
+    def _settle(self, error: MitacError) -> bool:
+        """Look at what the Session has now, and remember what the next message must take out. True: a refused message can be
+        there, and nobody can take it out."""
         if self._nothing_sent:
             return True
         if self._found is not NOTHING and not self._refused:   # nobody knows its id, or another tab takes it out now
@@ -204,10 +221,12 @@ class Sending:
     def _look(self, events: list) -> None:
         """Is the refused message still the one to take out? When others came after it, nobody may do it: they would go too."""
         place = place_of(events, self._refused.id)
+        if place == GONE:
+            self._refused_gone = True
         if place == LATER or place == GONE and self._refused.hides_another:
             self._refused = None
             self._remember(None)
-        elif place == GONE:
+        elif place != HERE:
             self._forget()
 
     def _remember(self, refused: Refused | None) -> None:
@@ -215,6 +234,11 @@ class Sending:
             if self._messages.known.get(self._key, NOTHING) is not self._found:   # also refused in another tab: one id is not enough
                 refused = None
             self._messages.known[self._key] = self._found = refused
+
+    def _worked(self) -> None:
+        if self._refused:
+            self._refused_gone = True
+        self._forget()
 
     def _forget(self) -> None:
         is_mine = self._refused or self._found is None   # else another tab takes it out now
@@ -260,4 +284,4 @@ def place_of(events: list, id: str) -> str:
         return LATER
     has_answer = any(part.get("functionCall") or part.get("text") and not part.get("thought")
                      for event in after for part in parts_of(event))
-    return GONE if has_answer else HERE   # answered after all: it is a message like the others
+    return ANSWERED if has_answer else HERE   # answered: it is a message like the others

@@ -593,6 +593,43 @@ const tests = {
     assert.ok(!("old_images" in sent[0]));
   },
 
+  async the_refused_message_also_goes_away_when_the_new_one_is_refused(){
+    server.messages = [{ role: "user", text: "舊圖", images: [jpeg("1x1")] }];
+    server.notice = "它會從對話裡拿掉。";
+    await start();
+    server.reply = [{ error: "還沒登入。", code: "config" }];
+    await send("你好");
+    assert.match(boxes.messages.innerHTML, /舊圖.*它會從對話裡拿掉/s);
+    server.reply = [{ error: "看不懂圖片。", code: "agent", goes_back: true, refused_gone: true }];
+    await choose(file(5, 5));
+    await send("看");
+    assert.doesNotMatch(boxes.messages.innerHTML, /舊圖|它會從對話裡拿掉/);
+    assert.equal(pictures(tray()), 1);
+  },
+
+  async a_tool_with_no_text_shows_that_the_refused_message_is_gone(){
+    server.messages = [{ role: "user", text: "舊圖", images: [jpeg("1x1")] }];
+    server.notice = "它會從對話裡拿掉。";
+    await start();
+    server.reply = [{ activity: "tool", tool: "search" }, { done: true }];
+    await send("你好");
+    assert.doesNotMatch(boxes.messages.innerHTML, /舊圖|它會從對話裡拿掉/);
+  },
+
+  async an_image_that_only_the_screen_has_is_no_old_one(){   // PEAS did not keep the message
+    await start();
+    server.reply = [{ delta: "開頭" }, { error: "斷了。", code: "agent", goes_back: false, not_kept: true }];
+    await choose(file(5, 5));
+    await send("看");
+    await send("你好");
+    assert.ok(!("old_images" in sent[1]));
+    server.reply = [{ delta: "開頭" }, { error: "斷了。", code: "agent", goes_back: false }];
+    await choose(file(5, 5));
+    await send("看");
+    await send("你好");
+    assert.equal(sent[3].old_images, true);
+  },
+
   // ---------- 刪除 (VC-696)
   async after_a_delete_the_chat_says_when_an_image_can_still_be_there(){
     server.messages = [{ role: "user", text: "另一個對話" }];

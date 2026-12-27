@@ -97,7 +97,7 @@ REWIND_NOT_FOUND = "RewindInvocationNotFound"
 # agent 的錯誤裡，原因不是圖片的（Ch.14 和 LiteLLM 的名字）。其他的可能是模型不收圖片：不同的模型服務給的名字不一樣。
 NOT_THE_IMAGES = (*TOOL_ERRORS, "AgentHealthCheckError", "KeyError", "JSONDecodeError", "CancelledError", "MaxTokensError",
                   "MAX_TOKENS", "ContextWindowExceededError", "RateLimitError", "AuthenticationError", "PermissionDeniedError",
-                  "Timeout", "APIConnectionError", "ServiceUnavailableError")
+                  "Timeout", "APIConnectionError", "ServiceUnavailableError", "InternalServerError", "Hosted_vllmException")
 
 
 class MitacError(Exception):
@@ -107,8 +107,8 @@ class MitacError(Exception):
     details 是「詳細內容」（platform_errors.details），已經拿掉密碼和 token。不可以給舞台。
     not_begun 是 True 時，agent 一定還沒有開始做。
     of_agent：平台收下了訊息，然後說 agent 或模型失敗了。maybe_images：模型可能不收這個對話裡的圖片。
-    kept：訊息還是留在對話裡了，所以不可以再送一次。"""
-    not_begun = of_agent = maybe_images = kept = False
+    kept：訊息還是留在對話裡了，所以不可以再送一次。not_sent：沒有連上平台，所以它沒有收到這則訊息。"""
+    not_begun = of_agent = maybe_images = kept = not_sent = False
 
     def __init__(self, message: str, status: int | None = None, error_type: str | None = None,
                  details: dict | None = None):
@@ -823,7 +823,9 @@ class MitacClient:
                         timeout=(30, 300),
                     )
             except requests.RequestException as e:
-                raise self._no_answer(CHAT) from e
+                error = self._no_answer(CHAT)
+                error.not_sent = not sockets
+                raise error from e
             responses.append(resp)
             if stream.closed:   # 送出請求的時候，close() 來了
                 resp.close()

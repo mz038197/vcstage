@@ -1270,11 +1270,13 @@ SESSION_OR_APP_GONE = ("找不到這個對話，也可能是這個 agent 已經�
                        "還是不行時，請換一個人聊。")
 
 
-def sse_error(text: str, code: str, details: dict | None = None, goes_back: bool | None = None) -> str:
-    """An error for the right side. details: the 詳細內容, or None. goes_back: if the text and the 圖片 of the message go back
-    into the message box. None: the message has no 圖片, or it did not get to the agent."""
+def sse_error(text: str, code: str, details: dict | None = None, failure: refused_images.Failure | None = None) -> str:
+    """An error for the right side. details: the 詳細內容, or None. failure: what it means for a message with 圖片. None: the
+    message did not get to the agent. Only the fields that say something go to the browser."""
+    more = {} if failure is None else {"goes_back": failure.goes_back, "refused_gone": failure.refused_gone or None,
+                                       "not_kept": failure.not_kept or None}
     return sse({"error": text, "code": code, **({"details": details} if details else {}),
-                **({} if goes_back is None else {"goes_back": goes_back})})
+                **{name: value for name, value in more.items() if value is not None}})
 
 
 def sse(obj: dict) -> str:
@@ -1360,7 +1362,7 @@ def stream_reply(client, space, app_id, session_id: str, text: str, throwaway: b
             source.login_ended()
         failure = sending.failed(e, used_tool=stream is not None and stream.used_tool())
         text, code = (failure.text, "agent") if failure.text else usual_error(source, client, space, app_id, throwaway, e)
-        yield sse_error(text + failure.more, code, e.details, failure.goes_back)
+        yield sse_error(text + failure.more, code, e.details, failure)
     finally:
         sending.end()
         if stream is not None:

@@ -15,7 +15,7 @@ const CHAT = [];   // {role:"user", text, images} | {role:"agent", text, pending
                   // It is only on the screen: it is not saved, and it goes away when the reply ends.
                   // stopped: the student clicked 停止. "（已停止）" is only on the screen (docs/adr/0005).
                   // notices: what the agent could not use ({notice, link}, shell/peas_client.py). Only on the screen too.
-                  // images: the 圖片 of a message, or nothing (chat-images.js).
+                  // images: the 圖片 of a message, or nothing (chat-images.js). notKept: only the screen has this message.
 let SENDING = false;
 let CURRENT_REPLY = null;  // while SENDING: {id, abort: AbortController, request: the POST /api/chat/stop or null, reply}
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
@@ -353,13 +353,14 @@ async function sendChat(){
   input.value = ""; PARTNER_NOTE = "";
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
   const current = {id: newReplyId(), abort: new AbortController(), request: null, reply};
-  const afterStop = lastTurnStopped(), oldImages = CHAT.some((m, i) => m.images && m.images.length && !CHAT[i + 1]?.refused);
+  const afterStop = lastTurnStopped(), oldImages = CHAT.some((m, i) => m.images && m.images.length && !m.notKept && !CHAT[i + 1]?.refused);
   SENDING = true; CURRENT_REPLY = current; syncSessions();   // the send button is now "■ 停止"
   CHAT.push({role: "user", text, images});
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
-  let usedTool = false, goesBack;   // goesBack: the server knows more, for example if PEAS kept the message
+  let usedTool = false, refusedGone = false, goesBack;   // goesBack: the server knows more, for example if PEAS kept the message.
+                                                         // undefined: the message did not get to the agent
   const app = chatAppId();   // who the student sees at the top
   await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app, ...(images.length ? {images} : {}), ...(oldImages ? {old_images: true} : {})}, ev => {
     if (reply.stopped) return;
@@ -367,13 +368,13 @@ async function sendChat(){
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
     if (ev.activity) reply.activity = {activity: ev.activity, tool: ev.tool, text: ev.text};
     if (ev.activity === "tool") usedTool = true;
-    if (ev.error){ reply.error = ev.error; reply.code = ev.code; reply.details = ev.details; goesBack = ev.goes_back; }
+    if (ev.error){ reply.error = ev.error; reply.code = ev.code; reply.details = ev.details; goesBack = ev.goes_back; refusedGone = !!ev.refused_gone; CHAT.at(-2).notKept = !!ev.not_kept; }
     syncChatLog();
   }, current.abort.signal);
   clearInterval(ticker);
   reply.pending = false; reply.activity = null;
   const refused = CHAT.findIndex(m => m.refused);
-  if (refused > 0 && reply.text && !reply.error) CHAT.splice(refused - 1, 2);   // the agent answers, so that message is gone
+  if (refused > 0 && (refusedGone || (reply.text || usedTool) && !reply.error)) CHAT.splice(refused - 1, 2);   // when the agent works, it is gone too
   const failed = !!reply.error;   // the next line is no failure: the agent has the message
   if (!reply.text && !reply.error && !reply.stopped) reply.error = "agent 沒有回覆文字。";
   if (reply.code === "partner_changed" || reply.code === "partner_gone"){   // nobody got the text, so it comes back

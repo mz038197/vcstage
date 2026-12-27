@@ -5,7 +5,7 @@ image and does the rewind as the real one did on 2026-12-27. The table of all ca
 import json
 
 import pytest
-from clients import this_computer
+from clients import nobody_answers, this_computer
 from fake_platform import COMPLETE, SILENT
 from fake_router import router  # noqa: F401 (router is a fixture)
 from peas_project import peas  # noqa: F401 (a fixture)
@@ -96,7 +96,8 @@ def test_without_a_rewind_the_next_message_would_fail(picky, monkeypatch):
 def test_a_second_refused_message_is_the_next_one_to_go(picky):
     send("第一則")
     failed(message="看", images=[BAD])
-    assert failed(message="再看", images=[BAD, image()]) == (ASK_TEACHER, True)
+    *_, again = send("再看", images=[BAD, image()])
+    assert (again["error"], again["goes_back"], again["refused_gone"]) == (ASK_TEACHER, True, True)
     assert texts(picky) == ["第一則", "再看"]
     refused = ids(picky)[-1]
     assert send("你好")[-1] == {"done": True}
@@ -165,7 +166,7 @@ def test_an_opened_chat_with_nothing_to_take_out_says_nothing(platform):  # noqa
 
 @pytest.mark.parametrize("error_type, text", [
     ("BadRequestError", ASK_TEACHER), ("NotFoundError", ASK_TEACHER), ("SomethingNew", ASK_TEACHER),
-    ("RateLimitError", USUAL), ("ContextWindowExceededError", USUAL), ("KeyError", USUAL), ("MCPConnectionError", TOOLS)])
+    ("RateLimitError", USUAL), ("ContextWindowExceededError", USUAL), ("KeyError", USUAL), ("InternalServerError", USUAL), ("MCPConnectionError", TOOLS)])
 def test_an_error_of_the_agent_gives_all_back_and_the_message_goes(platform, error_type, text):  # noqa: F811
     fails(platform, error_type)
     assert failed(images=[image()]) == (text, True)
@@ -230,6 +231,33 @@ def test_after_a_lost_connection_nothing_is_taken_out(platform):  # noqa: F811
     platform.reply = COMPLETE
     send("你好")
     assert platform.rewinds == [None, None] and texts(platform) == ["看", "你好"]
+
+
+def test_an_image_that_the_screen_lost_counts_as_an_old_one(picky):
+    """The connection broke, but the platform has the message. The model refuses its image with each later message."""
+    picky.reply = SILENT
+    picky.refuses_image = lambda one: False
+    thread, _ = chat_in_thread("看", images=[BAD])
+    assert picky.asked.wait(5)
+    picky.drop()
+    thread.join(5)
+    picky.reply = COMPLETE
+    picky.refuses_image = lambda one: one["mimeType"] == "image/png"
+    assert failed(message="你好") == (OLD_REFUSED, None)
+    reopen("s2")
+    fails(picky, "BadRequestError")
+    assert failed(message="你好") == (USUAL, None)
+
+
+def test_an_image_that_never_left_this_computer_is_no_old_one(platform):  # noqa: F811
+    client = server.STATE.client
+    with nobody_answers() as closed:
+        address, client.base = client.base, closed
+        *_, error = send("看", images=[image()])
+        client.base = address
+    assert (error["code"], error["goes_back"]) == ("network", True)
+    fails(platform, "BadRequestError")
+    assert failed(message="你好") == (USUAL, None) and event_reads(platform) == 0
 
 
 def test_after_a_stop_nothing_is_taken_out(platform):  # noqa: F811
@@ -348,6 +376,9 @@ def test_older_images_can_still_be_refused_after_the_rewind(platform):  # noqa: 
     platform.refuses_image = lambda one: True
     failed(message="看", images=[image()], old_images=True)
     assert failed(message="你好", old_images=True) == (OLD_REFUSED, None)
+    platform.refuses_image = lambda one: False
+    fails(platform, "RateLimitError")
+    assert failed(message="你好", old_images=True) == (USUAL, None)
 
 
 @pytest.mark.parametrize("answers", [(500, {"detail": "broken"}), (429, {"detail": "slow down"})], ids=["500", "429"])
@@ -399,17 +430,45 @@ def test_when_nobody_knows_if_the_rewind_worked_the_next_message_looks_first(pic
     assert texts(picky) == (["你好", "再來"] if arrives else ["再來"])
 
 
-def test_when_the_look_fails_too_nothing_is_sent_and_the_id_stays(picky):
+def test_when_nobody_can_look_first_nothing_is_sent_and_the_id_stays(picky):
+    """Good messages can be after the refused one now, and the rewind would take them out."""
     failed(message="看", images=[BAD])
-    picky.lose_request = ("POST", "/run_sse")
-    send("你好")
-    picky.lose_request = None
     sent = len(picky.questions)
     picky.failures["GET", "/events"] = (500, {"detail": "x"})
     text, back = failed(message="你好")
     assert text.endswith(IF_AGAIN) and back is True and len(picky.questions) == sent
     picky.failures.clear()
     assert send("你好")[-1] == {"done": True} and texts(picky) == ["你好"]
+
+
+def test_a_lost_look_has_the_usual_text_and_the_id_stays(picky):
+    failed(message="看", images=[BAD])
+    refused = ids(picky)[0]
+    picky.lose_request = ("GET", "/events")
+    *_, error = send("再看", images=[BAD])
+    assert (error["error"], error["code"], error["goes_back"]) == ("連不到 Agent Builder。請檢查網路，再試一次。", "network", True)
+    *_, error = send("你好")
+    assert error["code"] == "network" and "goes_back" not in error
+    picky.lose_request = None
+    assert send("你好")[-1] == {"done": True} and picky.rewinds == [None, refused]
+
+
+@pytest.mark.parametrize("before", [answer("我想"), {"author": "a", "content": {"parts": [{"functionCall": {"name": "search"}}]}}],
+                         ids=["text", "tool"])
+def test_an_answer_that_breaks_off_shows_that_the_rewind_worked(picky, before):
+    failed(message="看", images=[BAD])
+    fails(picky, "BadRequestError", before)
+    *_, error = send("再看", images=[image()])
+    assert (error["error"], error["goes_back"], error["refused_gone"]) == (USUAL, False, True)
+    says(picky, answer())
+    send("你好")
+    assert picky.rewinds[-1] is None and texts(picky) == ["再看", "你好"]
+
+
+def test_a_known_cause_and_nobody_can_read_the_messages(platform):  # noqa: F811
+    fails(platform, "RateLimitError")
+    platform.failures["GET", "/events"] = (500, {"detail": "x"})
+    assert failed(images=[image()]) == (USUAL + IF_AGAIN, True)
 
 
 def test_an_answer_with_nothing_in_it_is_no_proof(picky):
@@ -515,6 +574,7 @@ def test_peas_after_text_or_a_tool_the_message_does_not_go_back(peas, first):
     peas.script(壞=[first, ["error", "refused", 400, None]])
     error = peas.error("壞", images=[image()])
     assert error["goes_back"] is False and "看不懂" not in error["error"]
+    assert error["not_kept"] is True and "not_kept" not in peas.error("壞")
 
 
 def test_peas_with_older_images(peas):
@@ -531,5 +591,5 @@ def test_peas_a_message_that_is_in_the_chat_does_not_go_back(peas):
     """The program ends after it wrote the chat. In the message box, the student would send it twice."""
     peas.script(存好就結束=[])
     error = peas.error("存好就結束", images=[image()])
-    assert "自己結束了" in error["error"] and error["goes_back"] is False
+    assert "自己結束了" in error["error"] and error["goes_back"] is False and "not_kept" not in error
     assert [one["images"] for one in peas.open("存好就結束").json()["messages"] if one["role"] == "user"] == [[image()]]
