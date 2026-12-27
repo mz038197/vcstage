@@ -719,11 +719,12 @@ class MitacClient:
             raise self._bad_answer("平台回傳的 Session 格式不對。", CHAT, resp)
         return made
 
-    def delete_images(self, space_id: int, app_id: int, session_id: str) -> bool:
+    def delete_images(self, space_id: int, app_id: int, session_id: str, more: Sequence[str] = ()) -> bool:
         """刪掉學生在這個 Session 傳的圖片。平台刪 Session 時不會刪它們，所以要先呼叫這個（VC-696）。
 
         False 是圖片可能還在平台。它不丟 MitacError：接著刪 Session 時，那個錯誤才是給學生看的。
-        讀事件失敗時再讀一次。有圖片刪不掉時，剩下的再刪一次。"""
+        讀事件失敗時再讀一次。有圖片刪不掉時，剩下的再刪一次。
+        more：倒帶可能拿掉的圖片的名字。它們不一定在事件裡（refused_images.py）。"""
         end = time.monotonic() + IMAGES_SECONDS
         try:
             try:
@@ -731,21 +732,29 @@ class MitacClient:
             except AuthError:
                 raise
             except MitacError:
-                events = self.session_events(space_id, app_id, session_id, timeout=IMAGE_TIMEOUT)
-            left = image_names(events)
+                try:
+                    events = self.session_events(space_id, app_id, session_id, timeout=IMAGE_TIMEOUT)
+                except AuthError:
+                    raise
+                except MitacError:
+                    events = None   # 不知道裡面有沒有圖片
+            left = list(dict.fromkeys([*image_names(events or []), *more]))
             for _ in range(2):
                 left = [name for name in left
                         if time.monotonic() >= end or not self._delete_image(space_id, app_id, session_id, name)]
-            return not left
-        except MitacError:   # 事件讀不到，或登入過期：再試也沒有用
+            return events is not None and not left
+        except MitacError:   # 登入過期：再試也沒有用
             return False
 
-    def delete_images_later(self, space_id: int, app_id: int, session_id: str, names: list[str]) -> None:
-        """倒帶以後，被拒絕的圖片不在事件裡了，所以 delete_images 找不到它們。學生不用等，刪不掉時也不說。"""
+    def delete_images_later(self, space_id: int, app_id: int, session_id: str, names: list[str],
+                            gone: Callable[[str], None]) -> None:
+        """倒帶以後，被拒絕的圖片不在事件裡了，所以 delete_images 找不到它們。學生不用等，刪不掉時也不說。
+        gone：每刪掉一張，就用它的名字呼叫一次。"""
         def delete() -> None:
             try:
                 for name in names:
-                    self._delete_image(space_id, app_id, session_id, name)
+                    if self._delete_image(space_id, app_id, session_id, name):
+                        gone(name)
             except MitacError:   # 登入過期
                 pass
         if names:

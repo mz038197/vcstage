@@ -568,6 +568,110 @@ def test_after_a_lost_rewind_the_images_go_when_the_next_message_sees_that_it_wo
     assert files_left(picky)
 
 
+# --- 刪除 of a Session after the rewind. The table with these rows is in VC-697
+
+
+def delete():
+    answer = this_computer().post("/api/session/delete", json={"session_id": "s1"})
+    return answer.status_code, answer.json()
+
+
+def refuse_images(platform, times, others=lambda method, path: None):  # noqa: F811
+    """The platform refuses the first deletes of an image. It gives the list of the ones that came."""
+    came = []
+
+    def rule(method, path, body):
+        if method != "DELETE" or "/artifacts/" not in path:
+            return others(method, path)
+        came.append(path)
+        return (500, {"detail": "x"}) if len(came) <= times else None
+    platform.refuse = rule
+    return came
+
+
+def rewound(platform, times):  # noqa: F811
+    """The model refused an image, the next message took it out, and the delete in the background failed."""
+    failed(message="看", images=[BAD])
+    came = refuse_images(platform, times)
+    assert send("你好")[-1] == {"done": True}
+    until(lambda: len(came) == 1, came)
+    assert len(platform.artifacts["s1"]) == 1
+    return came
+
+
+def test_row_1_the_delete_in_the_background_worked(picky):
+    failed(message="看", images=[BAD])
+    send("你好")
+    assert files_left(picky)
+    assert delete() == (200, {"ok": True})
+
+
+def test_row_2_an_image_that_stayed_goes_with_the_session(picky):
+    rewound(picky, 1)
+    assert delete() == (200, {"ok": True}) and picky.artifacts["s1"] == []
+
+
+def test_row_3_an_image_that_nobody_can_delete(picky):
+    came = rewound(picky, 99)
+    assert delete() == (200, {"ok": True, "notice": server.IMAGES_CAN_STAY})
+    assert len(came) == 3 and picky.calls[-1] == "delete"
+
+
+def test_row_4_a_stop_after_the_rewind_and_before_the_first_word(picky):
+    failed(message="看", images=[BAD])
+    picky.reply = SILENT
+    thread, _ = chat_in_thread("你好")
+    assert picky.asked.wait(5)
+    stop()
+    thread.join(5)
+    assert texts(picky) == ["你好"] and len(picky.artifacts["s1"]) == 1
+    assert delete() == (200, {"ok": True}) and picky.artifacts["s1"] == []
+
+
+def test_row_5_no_message_came_after_the_refused_one(picky):
+    failed(message="看", images=[BAD])
+    came = refuse_images(picky, 0)
+    assert delete() == (200, {"ok": True}) and picky.artifacts["s1"] == [] and len(came) == 1
+
+
+def test_row_6_the_delete_in_the_background_still_runs(picky):
+    failed(message="看", images=[BAD])
+    go, came = threading.Event(), []
+
+    def rule(method, path, body):
+        if method == "DELETE" and "/artifacts/" in path:
+            came.append(path)
+            if len(came) == 1:
+                go.wait(5)
+    picky.refuse = rule
+    send("你好")
+    until(lambda: came, came)
+    assert delete() == (200, {"ok": True}) and picky.artifacts["s1"] == []
+    go.set()
+
+
+def test_row_7_nobody_can_read_the_messages(picky):
+    rewound(picky, 1)
+    refuse_images(picky, 0, lambda method, path: (500, {"detail": "x"}) if path.endswith("/events") else None)
+    assert delete() == (200, {"ok": True, "notice": server.IMAGES_CAN_STAY}) and picky.artifacts["s1"] == []
+
+
+def test_row_8_the_session_itself_stays(picky):
+    came = rewound(picky, 3)
+    refused = picky.refuse
+    picky.refuse = lambda method, path, body: refused(method, path, body) or (
+        (500, {"detail": "x"}) if method == "DELETE" and path.endswith("/sessions/s1") else None)
+    assert delete()[0] != 200 and len(came) == 3
+    picky.refuse = refused
+    assert delete() == (200, {"ok": True}) and picky.artifacts["s1"] == []
+
+
+def test_row_9_after_a_restart_nobody_knows_the_image(picky):
+    rewound(picky, 1)
+    server.STATE.refused_messages = refused_images.RefusedMessages()
+    assert delete() == (200, {"ok": True}) and len(picky.artifacts["s1"]) == 1
+
+
 # --- a second tab, F5 and 刪除
 
 

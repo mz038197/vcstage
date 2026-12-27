@@ -61,13 +61,31 @@ class RefusedMessages:
     def __init__(self):
         self.lock = threading.Lock()
         self.known: dict[Key, Refused | None] = {}
+        self.left_images: dict[Key, list[str]] = {}   # the rewind took their message out, but they can still be on the platform
         self.unseen_images: set[Key] = set()   # the connection broke, so the Session can have 圖片 that the screen does not show
 
     def forget(self, key: Key) -> None:
         """The Session is deleted."""
         with self.lock:
             self.known.pop(key, None)
+            self.left_images.pop(key, None)
             self.unseen_images.discard(key)
+
+    def images_of(self, key: Key) -> list[str]:
+        """The names of the 圖片 that a delete of the Session possibly does not find in its events."""
+        with self.lock:
+            refused = self.known.get(key)   # after 停止, nobody knows if the platform did the rewind
+            return [*self.left_images.get(key, []), *(refused.images if refused else [])]
+
+    def delete_later(self, client, key: Key, images: list[str]) -> None:
+        """The rewind worked. An image that stays gets its next try when the student deletes the Session."""
+        def gone(name: str) -> None:
+            with self.lock:
+                if name in self.left_images.get(key, []):
+                    self.left_images[key].remove(name)
+        with self.lock:
+            self.left_images.setdefault(key, []).extend(images)
+        client.delete_images_later(*key, images, gone)
 
     def waits(self, key: Key) -> bool:
         """Is there a message that the next one takes out?"""
@@ -244,7 +262,7 @@ class Sending:
         self._forget()
 
     def _delete_its_images(self) -> None:
-        self._client.delete_images_later(*self._key, self._refused.images)
+        self._messages.delete_later(self._client, self._key, self._refused.images)
 
     def _forget(self) -> None:
         is_mine = self._refused or self._found is None   # else another tab takes it out now

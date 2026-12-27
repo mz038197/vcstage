@@ -1465,7 +1465,8 @@ def delete_session(body: SessionBody):
     source = chat_source()
     c = source.client()
     space, app_id = chat_ids(source)
-    images_gone = c.delete_images(space, app_id, body.session_id)
+    more = STATE.refused_messages.images_of((space, app_id, body.session_id))   # only Agent Builder has some
+    images_gone = c.delete_images(space, app_id, body.session_id, **({"more": more} if more else {}))
     call_source(source, c.delete_session, space, app_id, body.session_id)
     STATE.refused_messages.forget((space, app_id, body.session_id))
     if STATE.chat_session == body.session_id:
