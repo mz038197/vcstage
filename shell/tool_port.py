@@ -1,4 +1,5 @@
-"""The tool port: the HTTP door to 我的工具, only for programs on this computer (docs/adr/0006).
+"""The tool port: the HTTP door to 我的工具, only for programs on this computer (docs/adr/0006). For the PEAS agents, the 參考資料
+have a path of their own here (docs/adr/0020).
 
 start() opens it next to the stage and writes the connection note, .vcstage/connection.key.
 VansPod reads the port and the code from the note. The code must not get into a log, an error or an answer.
@@ -9,21 +10,23 @@ from __future__ import annotations
 import hmac
 import json
 import secrets
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import IO, Callable
 
 import anyio.to_thread
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.applications import Starlette
 from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from . import my_tools, my_tools_mcp
+from . import my_tools, my_tools_mcp, peas_docs_mcp
 from .file_lock import AlreadyOpen, take_lock  # noqa: F401 (start() can raise AlreadyOpen)
 from .local_port import LocalPort
 from .my_tool_calls import MyToolCalls
-from .peas_tools import FROM_PEAS
+from .peas_tools import DOCS_PATH, FROM_PEAS
 from .this_computer import host_names_this_computer
 
 ELSEWHERE = "同一個資料夾已經開著另一個 VCStage，「我的工具」由先開的 VCStage 提供。"
@@ -37,10 +40,10 @@ class ToolPort(LocalPort):
         self.calls = calls
         self._lock = lock
         self.reached = False   # a request with the right code arrived; tool_connection.py reads and clears it
-        app = my_tools_mcp.make_server(root, calls).streamable_http_app(
-            stateless_http=True, json_response=True, custom_starlette_routes=[check_route(root, calls), stopped_route(calls)],
-            # Guard has the rules for Host and Origin, so they are the same for each path
-            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+        app = together(
+            my_tools_mcp.make_server(root, calls).streamable_http_app(
+                custom_starlette_routes=[check_route(root, calls), stopped_route(calls)], **options()),
+            peas_docs_mcp.make_server(root).streamable_http_app(streamable_http_path=DOCS_PATH, **options()))
         super().__init__(Guard(app, self.code, self._saw_request))
 
     def _saw_request(self) -> None:
@@ -68,6 +71,21 @@ def start(root: Path, calls: MyToolCalls | None = None) -> ToolPort:
             port.stop()
         lock.close()
         raise
+
+
+def options() -> dict:
+    """For each MCP server here. Guard has the rules for Host and Origin, so they are the same for each path."""
+    return {"stateless_http": True, "json_response": True,
+            "transport_security": TransportSecuritySettings(enable_dns_rebinding_protection=False)}
+
+
+def together(first: Starlette, second: Starlette) -> Starlette:
+    """One app with the paths of both. Each one must also start and stop its own MCP server."""
+    @asynccontextmanager
+    async def both(_app):
+        async with first.router.lifespan_context(first), second.router.lifespan_context(second):
+            yield
+    return Starlette(routes=[*first.routes, *second.routes], lifespan=both)
 
 
 def check_route(root: Path, calls: MyToolCalls) -> Route:

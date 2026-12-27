@@ -1,0 +1,171 @@
+"""Find a part in the 參考資料, and read one of them part by part (docs/adr/0020). It searches by words, without vectors.
+
+search() and read_part() give the text for the model. They raise nothing: when something is wrong, the text says what, and the
+agent goes on. Each rule of the search is in one function or in one number here.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+
+from .peas_docs import Doc, Found, same_characters
+
+MOST_FOUND = 4_000   # characters of one search, with all that is around the parts
+MOST_READ = 8_000    # and of one read
+MOST_WORDS, LONGEST_WORD = 10, 50   # of one search
+PART = 400           # characters of one part, at most
+AFTER = 200          # characters after a part that count too, so that a word across two parts is found
+ROOM = 100           # characters for the lines around the text
+
+CHINESE = "\u3005\u3007\u3040-\u30ff\u3100-\u312f\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff"   # with the letters of Japanese
+SPACE_IN_CHINESE = re.compile(rf"(?<=[{CHINESE}])\s+(?=[{CHINESE}])")
+PAIR = re.compile(rf"(?=([{CHINESE}]\w|\w[{CHINESE}]))")   # two characters next to each other, and one of them is Chinese
+OTHER_WORD = re.compile(rf"[^\W{CHINESE}]{{2,}}")          # for example an English word: it stays whole
+ENDS = ("\n\n", "\n", "。", "！", "？", "!", "?", ". ")     # where a part can end, the best one first
+
+NO_FILES = "現在沒有可以用的參考資料。請告訴學生。"
+WRONG_WORDS = f"words 要是 1 到 {MOST_WORDS} 個詞，每個最多 {LONGEST_WORD} 字。請改好再找。"
+OTHER_WORDS = "請換相近的說法再找。換過還是找不到，就告訴學生參考資料裡沒有。"
+
+
+@dataclass(frozen=True)
+class Part:
+    """start: its first character in the text of the doc, from 0. own: the length of its own text in looked_at."""
+    doc: Doc
+    start: int
+    end: int
+    looked_at: str
+    own: int
+
+
+# --- the search
+
+
+def search(docs: list[Doc], words) -> str:
+    """The best parts for these words, with the name of the file and the place."""
+    if not docs:
+        return NO_FILES
+    asked = _words(words)
+    if asked is None:
+        return WRONG_WORDS
+    parts = [part for doc in docs for part in _parts(doc)]
+    whole, score, longer, missing = [0] * len(parts), [0.0] * len(parts), set(), []
+    for word, form in asked.items():
+        found = _with(parts, form)
+        for number in found:
+            whole[number] += 1
+        if not found:
+            missing.append(word)
+        for piece in [form] if found else _pieces(form):
+            hits = found or _with(parts, piece)
+            for number, crosses in hits.items():
+                score[number] += math.log(1 + len(parts) / len(hits))   # a rare word counts more
+                if crosses:
+                    longer.add(number)
+    names = "、".join(f"「{word}」" for word in missing)
+    best = sorted((number for number in range(len(parts)) if score[number]), key=lambda number: (-whole[number], -score[number], number))
+    if not best:
+        return f"參考資料裡沒有找到{names}。{OTHER_WORDS}"
+    first = [f"沒有找到整個詞：{names}。有些段落可能只符合一部分，不一定有關。"] if missing else []
+    return _listed(first, [_shown(parts[number], number in longer) for number in best])
+
+
+def _words(words) -> dict[str, str] | None:
+    """{the word: the form for the search}, or None when they are wrong. One text counts as one word."""
+    words = [words] if isinstance(words, str) else words
+    if not isinstance(words, list) or not all(isinstance(word, str) for word in words):
+        return None
+    clean = {word: form for word in (" ".join(same_characters(word).split()) for word in words) if (form := _form(word))}
+    return clean if 0 < len(clean) <= MOST_WORDS and all(len(word) <= LONGEST_WORD for word in clean) else None
+
+
+def _form(text: str) -> str:
+    """The form for the search. It has no letter case and no line break, and no space between two Chinese characters."""
+    return re.sub(r"\s+", " ", SPACE_IN_CHINESE.sub("", text.casefold()))
+
+
+def _pieces(form: str) -> set[str]:
+    """What to look for when nobody has the whole word."""
+    return ({*PAIR.findall(form), *OTHER_WORD.findall(form)}) - {form}
+
+
+def _with(parts: list[Part], piece: str) -> dict[int, bool]:
+    """{the number of a part where this piece starts: does it go on after the part?}"""
+    found = {}
+    for number, part in enumerate(parts):
+        place = part.looked_at.find(piece)
+        if 0 <= place < part.own:
+            found[number] = place + len(piece) > part.own
+    return found
+
+
+def _parts(doc: Doc) -> list[Part]:
+    parts, start = [], 0
+    while start < len(doc.text):
+        end = _end(doc.text, start)
+        parts.append(Part(doc, start, end, _form(doc.text[start:end + AFTER]), len(_form(doc.text[start:end]))))
+        start = end
+    return parts
+
+
+def _end(text: str, start: int) -> int:
+    """A part ends at the end of a paragraph, a line or a sentence, when there is one in its second half."""
+    most = start + PART
+    if most >= len(text):
+        return len(text)
+    for mark in ENDS:
+        place = text.rfind(mark, start + PART // 2, most)
+        if place >= 0:
+            return place + len(mark)
+    return most
+
+
+def _shown(part: Part, longer: bool) -> str:
+    text = part.doc.text[part.start:part.end + (AFTER if longer else 0)]
+    return f"【{part.doc.name}｜從第 {part.start + 1} 字】\n{text.strip()}"
+
+
+def _listed(first: list[str], shown: list[str]) -> str:
+    """As many as there is room for."""
+    lines, left = first, MOST_FOUND - ROOM - sum(map(len, first))
+    for number, text in enumerate(shown):
+        left -= len(text) + 2   # with the empty line before it
+        if left < 0:
+            lines.append(f"還有 {len(shown) - number} 個段落沒有列出來。要找的不在上面時，請換更準的詞再找。")
+            break
+        lines.append(text)
+    return "\n\n".join(lines)
+
+
+# --- one file
+
+
+def read_part(found: Found, name, start) -> str:
+    """The text of this file from the character start on, and where to go on. start: from 1."""
+    if not found.usable:
+        return NO_FILES
+    doc = _named(found.usable, name)
+    if doc is None:
+        return _no_such_file(found, name)
+    start = int(start) if isinstance(start, str) and re.fullmatch(r"[0-9]{1,9}", start) else start
+    if type(start) is not int or not 1 <= start <= len(doc.text):
+        return f"start 不對。「{doc.name}」有 {len(doc.text)} 字，start 要是 1 到 {len(doc.text)}。"
+    end = min(start - 1 + MOST_READ - ROOM - len(doc.name), len(doc.text))
+    more = f"後面還有。接著讀請用 start={end + 1}" if end < len(doc.text) else "後面沒有了"
+    return f"【{doc.name}｜第 {start} 到 {end} 字，共 {len(doc.text)} 字】\n{doc.text[start - 1:end]}\n（{more}）"
+
+
+def _named(listed: list, name):
+    """The one with this name, or None. Only a name of the list counts, so no path gets to a file."""
+    if not isinstance(name, str):
+        return None
+    return next((one for one in listed if one.name == name), None) or next(
+        (one for one in listed if same_characters(one.name) == same_characters(name)), None)   # a model writes the usual form
+
+
+def _no_such_file(found: Found, name) -> str:
+    broken = _named(found.unusable, name)
+    why = f"「{broken.name}」不能用：{broken.reason}。請告訴學生。" if broken else "沒有這個名字的參考資料。name 只能是下面的名字，不能是路徑。"
+    return "\n".join([why, "現在有：", *(f"- {doc.name}" for doc in found.usable)])

@@ -1,6 +1,7 @@
 """The limits of the file tools of 這台電腦 (docs/adr/0014): only files of the project, no file with secrets, and nothing of
 .vcstage/. Without 這台電腦, an agent only reads the files of the Skills, and all these limits count there too (docs/adr/0019).
-program.py gives refusal() to peas-agent-core, which asks it before each tool. shell/peas_skills.py asks it about each SKILL.md.
+program.py gives refusal() to peas-agent-core, which asks it before each tool. shell/peas_skills.py asks it about each SKILL.md,
+and shell/peas_docs.py about each file of the 參考資料.
 
 peas-agent-tools has no limits of its own. So this file must understand a path exactly as its paths.py does: from the project
 folder, then expanduser(), then resolve(), which also follows links and the short names of Windows. Look at both files after an
@@ -35,7 +36,11 @@ class NoFile(Refused):
     """There is no such file."""
 
 
-class PrivateKey(Refused):
+class Secret(Refused):
+    """It is a file with secrets."""
+
+
+class PrivateKey(Secret):
     """The text of the file has a private key."""
 
 
@@ -69,10 +74,10 @@ def why(project: str, tool: str, args: dict, *, skills_only: bool) -> Refused | 
     return None
 
 
-def leads_out_of_the_skills(project: str, path: str) -> bool:
-    """Is the place of this path not in the folder of the Skills, with all links followed? This opens no file."""
+def leads_out(project: str, path: str, folder: tuple[str, ...]) -> bool:
+    """Is the place of this path not in this folder of the project, with all links followed? This opens no file."""
     root = Path(project).expanduser().resolve()
-    return not _is_in_the_skills(root, (root / path).resolve())
+    return not (root / path).resolve().is_relative_to(root.joinpath(*folder))
 
 
 def _is_in_the_skills(root: Path, target: Path) -> bool:
@@ -118,7 +123,7 @@ def _target(root: Path, path: str) -> Path:
     full = full.expanduser()
     target = full.resolve()
     _check_place(root, target, path)
-    if _is_secret_name(os.path.basename(os.path.normpath(full))):   # .env can be a link to a file with another name
+    if is_secret_name(os.path.basename(os.path.normpath(full))):   # .env can be a link to a file with another name
         raise _secret(path)
     return target
 
@@ -130,7 +135,7 @@ def _check_place(root: Path, target: Path, path: str) -> None:
     parts = target.relative_to(root).parts
     if any(_clean(part) == ".vcstage" for part in parts) or _is_in(target, root, root / ".vcstage"):
         raise Refused(f"「{path}」在 .vcstage 裡。那是 VCStage 自己的資料夾，有金鑰和對話，檔案工具不能用它。")
-    if (parts and _is_secret_name(parts[-1])) or any(target.is_relative_to(folder) for folder in _secret_folders()):
+    if (parts and is_secret_name(parts[-1])) or any(target.is_relative_to(folder) for folder in _secret_folders()):
         raise _secret(path)
 
 
@@ -168,8 +173,8 @@ def _only_skills(path: str) -> Refused:
     return Refused(f"不能用「{path}」。你現在只能讀 {'/'.join(SKILLS)}/ 裡的檔案。")
 
 
-def _secret(path: str) -> Refused:
-    return Refused(f"「{path}」是放密鑰的檔案，檔案工具不能用它。")
+def _secret(path: str) -> Secret:
+    return Secret(f"「{path}」是放密鑰的檔案，檔案工具不能用它。")
 
 
 def _clean(name: str) -> str:
@@ -177,7 +182,7 @@ def _clean(name: str) -> str:
     return name.rstrip(". ").casefold()
 
 
-def _is_secret_name(name: str) -> bool:
+def is_secret_name(name: str) -> bool:
     name = _clean(name)
     return (name in (".env", ".dev.vars", ".git-credentials") or name.startswith(".env.") or name.endswith((".pem", ".key"))
             or SSH_KEY.fullmatch(name) is not None)
