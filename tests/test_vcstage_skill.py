@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from shell import ai_call, ai_call_tools, ai_captions, ai_interpret, page_question, peas_agreement, peas_tools
+from shell import ai_call, ai_call_tools, ai_captions, ai_interpret, page_question, peas_agreement, peas_skills, peas_tools
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / ".agents" / "skills" / "vcstage"
@@ -295,3 +295,66 @@ def test_the_teacher_reads_which_model_to_open_for_an_interpretation_and_the_pri
 @pytest.mark.parametrize("path", [SETUP, REPO / ".env.example", REPO / "stage" / "ai.js", *FILES], ids=lambda path: path.name)
 def test_no_document_has_a_key(path):
     assert re.findall(r"VCR_API_KEY[ \t]*=[ \t]*[\w-]+|Bearer +\S+|\bsk-\w+", text_of(path)) == []
+
+
+# --- the Skills of the PEAS agents in the documents (docs/adr/0019)
+PEAS = SKILL / "references" / "peas-agent.md"
+
+
+def example_of_a_skill():
+    return re.search(r"```markdown\n(---\n.*?)```", part_of(PEAS, "## Skill"), re.DOTALL)[1]
+
+
+def read_skill(project, text):
+    file = project / ".peas" / "skills" / "check-order" / "SKILL.md"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
+    return peas_skills.read(project)
+
+
+def test_the_example_of_a_skill_works_also_with_a_sign_that_starts_a_comment(tmp_path):
+    example = example_of_a_skill()
+    [skill] = read_skill(tmp_path, example).usable
+    assert skill.description.endswith("時用。") and skill.always is None
+    assert "`.peas/skills/check-order/" in example.split("---")[2]   # an attached file has its full path
+    [skill] = read_skill(tmp_path, example.replace("時用。", "時用，例如 #3 和 a: b")).usable
+    assert skill.description.endswith("例如 #3 和 a: b")
+    [skill] = read_skill(tmp_path, "---\ndescription: 檢查訂單，例如 #3\n---\n").usable   # the trap in the skill
+    assert skill.description == "檢查訂單，例如"
+    assert all(words in line_with(part_of(PEAS, "## Skill"), "`#`") for words in ("`>-`", "引號", "不見"))
+
+
+def test_the_skill_says_where_a_skill_is_and_how_to_write_it():
+    told = part_of(PEAS, "## Skill")
+    assert f"`{peas_skills.FOLDER}/<名字>/SKILL.md`" in told
+    assert "什麼時候用" in line_with(told, "- **`description`")
+    assert "完整路徑" in line_with(told, "- **附的檔案")
+    assert "每則訊息" in line_with(told, "- **`always: true`")
+    assert "`.agents/skills/`" in line_with(told, "搬到")
+    assert all(words in line_with(told, "請學生看") for words in ("「Skill：」", "「工具」", "不能用"))
+    assert "密碼" in told and "個人資料" in told
+    assert "執行指令" in line_with(told, "不會打開工具")
+
+
+def test_the_main_file_leads_to_the_part_about_skills():
+    rules = text_of(SKILL / "SKILL.md")
+    assert peas_skills.FOLDER in rules.split("\n---\n")[0]   # the description: when an agent opens this skill
+    assert peas_skills.FOLDER in line_with(rules, "| `references/peas-agent.md` |")
+    assert peas_skills.FOLDER in line_with(rules, "- **PEAS agent**")   # it can have read_file for this folder only
+
+
+def test_the_student_reads_how_to_give_the_agents_a_skill():
+    told = part_of(SETUP, "### 給 PEAS agent 加 Skill")
+    assert f"`{peas_skills.FOLDER}/`" in told and "不用勾" in told
+    assert f"`{peas_skills.FOLDER}/<名字>/SKILL.md`" in line_with(told, "**請 Coding Agent 做**")
+    assert all(words in line_with(told, "「Skill：」") for words in ("「工具」", "「不能用」", "原因"))
+    assert "別人寫的 Skill，先看過再放進去" in told
+    assert "個人資料" in line_with(told, "不要放密碼")
+    assert "自己勾「執行指令」" in told
+    assert "老師的額度" in line_with(told, "`always: true`")
+    assert line_with(part_of(SETUP, "## 資料夾"), f"{peas_skills.FOLDER}/")
+
+
+def test_the_words_about_the_skill_line_are_the_words_of_the_window():
+    window = text_of(REPO / "shell" / "static" / "agent-window" / "peas-tools.js")
+    assert '"Skill"), "："' in window and "不能用：" in window and '"工具"' in window

@@ -1115,3 +1115,16 @@ def test_a_project_without_shell_can_run_the_program(world):
     world.ok("choose", "new", "shell/a.py")
     world.ok("finish")
     assert world.text("shell/a.py") == "a2\n"
+
+
+def test_an_update_never_touches_the_skills_of_the_peas_agents(world):
+    """They are files of the student (docs/adr/0019), and the commit before the update has them."""
+    skills = {".peas/skills/check-order/SKILL.md": "---\ndescription: 檢查訂單時用\n---\n1. 讀價錢\n",
+              ".peas/skills/check-order/prices.md": "餅乾 30 元\r\n", ".peas/skills/壞掉的/note.txt": "x\n"}
+    write(world.project, skills)
+    for command in ("check", "start", "finish"):
+        assert ".peas" not in world.ok(command)
+    assert world.text("shell/a.py") == "a2\n"
+    assert {path: world.files()[path].decode("utf-8") for path in skills} == skills
+    assert set(skills) <= set(world.committed("HEAD~1")) & set(world.committed())
+    assert git(world.project, "status", "--porcelain", "-z") == ""

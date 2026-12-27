@@ -493,3 +493,16 @@ def test_nothing_is_pushed(world):
     write(world.project, {"shell/a.py": "broken\n"})
     restore_ok(world)
     assert git(remote, "rev-parse", "main") == before
+
+
+def test_a_restore_never_touches_the_skills_of_the_peas_agents(world):
+    """They are files of the student (docs/adr/0019), and the commit before the restore has them."""
+    skills = {".peas/skills/check-order/SKILL.md": "---\ndescription: 檢查訂單時用\n---\n1. 讀價錢\n",
+              ".peas/skills/check-order/prices.md": "餅乾 30 元\r\n", ".peas/skills/壞掉的/note.txt": "x\n"}
+    write(world.project, {**skills, "shell/a.py": "broken\n"})
+    assert ".peas" not in world.ok("restore-list")
+    assert ".peas" not in restore_ok(world)
+    assert world.text("shell/a.py") == "a3\n"
+    assert {path: world.files()[path].decode("utf-8") for path in skills} == skills
+    assert set(skills) <= set(world.committed("HEAD~1")) & set(world.committed())
+    assert clean(world)
