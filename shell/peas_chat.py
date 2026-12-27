@@ -30,6 +30,9 @@ def chat_path(root: Path) -> Path:
 
 
 class PeasChat:
+    IMAGES_REFUSED = "agent 沒有回答。這個模型可能看不懂圖片。請換一個模型，或問老師。"
+    KEEPS_REFUSED = False   # a message that failed is not in the chat file
+
     def __init__(self, root: Path, client: PeasClient | None, practice: dict | None = None,
                  closed: str = CLOSED, needs_link: bool = False):
         """client: None when PEAS cannot run here, and closed says why. practice: {file, name}, the agent of a project that

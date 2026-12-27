@@ -105,11 +105,19 @@ def keep(chat, rows):
     os.replace(part, chat)
 
 
-def rows_of(message, steps, reason, used):
+def user_row(message, images):
+    """As peas-agent-core b7c926a: one image has fields of its own."""
+    kinds = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+    found = [{"path": path, "media_type": kinds[Path(path).suffix]} for path in images]
+    more = {"images": found} if len(found) > 1 else {"image_path": found[0]["path"], "media_type": found[0]["media_type"]} if found else {}
+    return {"role": "user", "content": message, **more}
+
+
+def rows_of(message, images, steps, reason, used):
     """What the agent remembers of a reply: all, but no text that a stop cut off.
     used: (tool, args, result) of each "use" that got to a server."""
     used = iter(used)
-    rows, text = [{"role": "user", "content": message}], ""
+    rows, text = [user_row(message, images)], ""
     for word, *more in steps:
         if word == "text":
             text += more[0]
@@ -141,7 +149,7 @@ def answer(start, reply):
             break
         done.append([word, *more])
     if start["chat_file"] is not None:
-        keep(Path(start["chat_file"]), rows_of(start["message"], done, reason, reply.used))
+        keep(Path(start["chat_file"]), rows_of(start["message"], start["images"], done, reason, reply.used))
     if start["message"] == "存好就結束":   # it ends between the save and its last word to VCStage
         os._exit(7)
     return reason

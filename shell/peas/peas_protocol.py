@@ -18,12 +18,15 @@ from __future__ import annotations
 import json
 import re
 
-VERSION = 6   # change it with each change that the other side must know. An update of VCStage can bring a new program
+VERSION = 7   # change it with each change that the other side must know. An update of VCStage can bring a new program
 NONE = type(None)
 FIELDS = {
     # chat_file: the program keeps the chat there. None: it keeps nothing. workspace: a folder that only PEAS uses.
     # project: the folder of the student
     "start": {"id": str, "chat_file": (str, NONE), "workspace": str, "project": str, "instructions": str, "message": str,
+              # images: the files of the 圖片 of this message, from the project folder. max_images: how many of the newest ones
+              # of the whole chat the model gets
+              "images": list, "max_images": int,
               "max_tool_rounds": int, "model": dict,   # model: {url, name, key}
               "mcp_servers": dict,   # name: {url, headers, tools}. tools: the only ones that the agent gets
               "builtin_tools": list,   # names of tools of peas-agent-core. The file tools have the limits of peas_files.py
@@ -88,6 +91,8 @@ def _check(message: dict) -> None:
     _check_fields(kind, message, FIELDS[kind])
     if kind == "start":
         _check_fields("model", message["model"], MODEL)
+        if not all(isinstance(path, str) for path in message["images"]):
+            raise ValueError("images")
         for server in message["mcp_servers"].values():
             if not isinstance(server, dict):
                 raise ValueError("mcp_servers")

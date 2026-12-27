@@ -27,11 +27,12 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Sequence
 
 from shell import agent_source, db
 from shell.agent_list import replace_file
 from shell.agent_tools import MY_TOOL_NAMES, VANS_MCP_HOST
+from shell.chat_images import Image
 from shell.mitac import (AUTH_KINDS, ForbiddenError, MitacError, NetworkError, NotFoundError, ReplyStream, chat_history, delta_item,
                          message_parts, session_list, thinking_item, tool_item)
 from shell.platform_errors import (ADD_TOOLS, ATTACH, CHECK_SPACE, CHECK_USE, DELETE_AGENT, MAKE_AGENT, MAKE_APP,
@@ -216,17 +217,24 @@ class MockSessions:
                               "app": (space_id, app_id)}
         return sid
 
+    def delete_images(self, space_id, app_id, session_id: str) -> bool:
+        return True   # 圖片在 events 裡，跟著 Session 一起不見
+
     def delete_session(self, space_id, app_id, session_id: str) -> None:
         if self._session(space_id, app_id, session_id):
             del self.sessions[session_id]
 
     def _reply(self, s: dict | None, reply: str, text: str, stopped: threading.Event,
                after_stop: bool, tool: dict | None = None,
-               use_tool: Callable[[str], None] = lambda text: None) -> Iterator[dict]:
+               use_tool: Callable[[str], None] = lambda text: None, images: Sequence[Image] = ()) -> Iterator[dict]:
         if text == QUESTION:   # 「測試連線」：只看清單，不新增筆記。模擬模式沒有 VansPod，所以不會接通
             yield tool_item(LIST_TOOL)
             yield delta_item("好")
             return
+        asked = {"author": "user", "content": {"role": "user", "parts": kept_parts(message_parts(text, after_stop, images))}}
+        if s is not None and images:   # 和平台一樣，停止後圖片還在。沒有圖片的訊息照舊，回答完才存
+            s["events"].append(asked)
+            s["lastUpdateTime"] = time.time()
         # agent 動態：先思考，再用工具，再思考，然後才回覆文字。沒有 tool 時不用工具。
         yield thinking_item()
         if stopped.wait(STEP_SECONDS * THINK_STEPS):
@@ -244,10 +252,20 @@ class MockSessions:
                 return   # 停止的回覆不存進 Session
             yield delta_item(reply[i:i + 3])
         if s is not None:
-            parts = message_parts(text, after_stop)   # 和平台一樣：存送出的 parts，含停止後的提示
-            s["events"] += [{"author": "user", "content": {"role": "user", "parts": parts}},
+            s["events"] += [*([] if images else [asked]),
                             {"author": "mock_agent", "content": {"role": "model", "parts": [{"text": reply}]}}]
             s["lastUpdateTime"] = time.time()
+
+
+def kept_parts(parts: list[dict]) -> list[dict]:
+    """平台存下來的 parts：和送出的一樣，含停止後的提示。圖片的名字換成 camelCase，前面多一段文字。"""
+    kept = []
+    for number, part in enumerate(parts):
+        image = part.get("inline_data")
+        kept += [part] if image is None else [
+            {"text": f'[Uploaded Artifact: "artifact_mock_{number}"]'},
+            {"inlineData": {"mimeType": image["mime_type"], "data": image["data"]}}]
+    return kept
 
 
 class MockClient(MockSessions):
@@ -456,7 +474,7 @@ class MockClient(MockSessions):
         return {"kind": "healthy" if self._connected(space_id, "w1", server_id) else "credential_required"}
 
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str,
-                after_stop: bool = False) -> ReplyStream:
+                after_stop: bool = False, images: Sequence[Image] = ()) -> ReplyStream:
         stopped = threading.Event()   # close() sets it, so a wait ends at once
         agent = self.made.agents.get(self.made.apps.get(app_id, {}).get("parent_agent_id"))
         s = self._session(space_id, app_id, session_id)
@@ -466,7 +484,7 @@ class MockClient(MockSessions):
         # 這裡建立的 agent 不新增筆記：試著建立 agent 時，專案的檔案一個都不變。
         # 不執行 tools/add_note.py，直接新增一筆 note
         uses = {} if agent else {"tool": tool_item(MOCK_TOOL, MOCK_TOOL_NAME), "use_tool": add_note}
-        return ReplyStream(self._reply(s, reply, text, stopped, after_stop, **uses), stopped.set)
+        return ReplyStream(self._reply(s, reply, text, stopped, after_stop, images=images, **uses), stopped.set)
 
 
 def details(step: str, status: int | None, says: str = "") -> dict:

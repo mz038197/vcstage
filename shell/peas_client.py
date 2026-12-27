@@ -15,10 +15,11 @@ import uuid
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Callable, Iterator
+from typing import IO, Callable, Iterator, Sequence
 
-from . import (agent_files, ai, my_tools, peas_install, peas_model, peas_sessions, peas_tools, peas_vans_mcp, platform_errors,
-               router_link)
+from . import (agent_files, ai, my_tools, peas_chat_images, peas_install, peas_model, peas_sessions, peas_tools, peas_vans_mcp,
+               platform_errors, router_link)
+from .chat_images import Image
 from .mitac import (AuthError, MitacError, NetworkError, NotFoundError, ReplyStream, delta_item, message_parts, thinking_item,
                     tool_item)
 from .peas import peas_protocol as protocol
@@ -26,6 +27,7 @@ from .peas_process import CLOSED, ENDED, GONE, HANGS, NOT_STARTED, OTHER_VERSION
 
 PROGRAM = Path(__file__).resolve().parent / "peas" / "program.py"   # a test puts another program here
 MAX_TOOL_ROUNDS = 10   # for one reply (docs/adr/0014). An estimate, and the only place with the number
+MAX_IMAGES = 10        # the newest ones of the Session that each call of the model gets. The only place with the number
 WAIT_SECONDS = 0.1     # between two looks at the stopped reply before this one
 # Settings of a developer that the packages of PEAS read by themselves. The first two can send each chat to another service
 NOT_FOR_PEAS = ("LANGSMITH_", "LANGCHAIN_", "DDGS_PROXY")
@@ -109,6 +111,9 @@ class RealPeas:
             raise MitacError(peas_sessions.IN_USE) from error
         return id
 
+    def delete_images(self, place, file, session_id: str) -> bool:
+        return True   # delete_session does it
+
     def delete_session(self, place, file, session_id: str) -> None:
         with self._lock:
             chat = self._chat(place, file, session_id)
@@ -123,7 +128,7 @@ class RealPeas:
 
     def delete_chats(self, place, file) -> None:
         folder = chats_folder(self._root(), file)
-        gone = folder.with_name(f"{file}-deleted-{uuid.uuid4().hex}")   # no Agent 設定 can have this name
+        gone = folder.with_name(f"-{uuid.uuid4().hex[:8]}")   # no Agent 設定 can have this name. Short: Windows limits a path
         with self._lock:
             self._put_away(folder, gone)
             for chat in [chat for chat in self._chats.values() if chat.ids == (place, file)]:
@@ -151,12 +156,13 @@ class RealPeas:
         except peas_sessions.InUse as error:
             raise peas_sessions.InUse(AGENT_ELSEWHERE) from error
 
-    def run_sse(self, place, file, session_id: str, text: str, after_stop: bool = False) -> ReplyStream:
+    def run_sse(self, place, file, session_id: str, text: str, after_stop: bool = False,
+                images: Sequence[Image] = ()) -> ReplyStream:
         root = self._root()
         with self._lock:
             chat = self._chat(place, file, session_id)
         key = linked(root)
-        run = Run(self, root, chat, message_parts(text, after_stop)[0]["text"], key, instructions(root, file))
+        run = Run(self, root, chat, message_parts(text, after_stop)[0]["text"], key, instructions(root, file), images)
         return ReplyStream(run.items(), run.stop)
 
     def close(self) -> None:
@@ -241,6 +247,9 @@ class RealPeas:
             if chat.deleted:
                 with suppress(OSError):   # it is hidden, and list_sessions tries again
                     peas_sessions.remove(chat.file)
+            else:
+                with suppress(MitacError, OSError):
+                    peas_sessions.remove_unused_images(chat.file)
             peas_sessions.free(chat.file, self._locks.pop(chat.file))
 
 
@@ -248,10 +257,12 @@ class Run:
     """One reply, from the message of the student to its end. The program can need longer than the screen: after 停止, the
     stream ends at once, and hear() still gets the end."""
 
-    def __init__(self, client: RealPeas, root: Path, chat: Chat, sent_text: str, key: str, instructions: str):
+    def __init__(self, client: RealPeas, root: Path, chat: Chat, sent_text: str, key: str, instructions: str,
+                 images: Sequence[Image]):
         self._client, self._root, self._chat, self._key = client, root, chat, key
-        self._sent_text, self._instructions = sent_text, instructions
+        self._sent_text, self._instructions, self._images = sent_text, instructions, images
         self._id = uuid.uuid4().hex
+        self._paths: list[str] = []   # the files of the images, as the chat file has them
         self._lock = threading.Lock()
         self._model, self._is_choice = "", False   # its id at the router, and if the student chose it
         self._program: PeasProcess | None = None   # it has the message
@@ -324,10 +335,15 @@ class Run:
             self._items.put(notice_item(notice))
         if given.asks:
             self._items.put({**notice_item(peas_tools.NOT_AGREED), "agent_window": file})
+        try:   # the last step before the program gets the message. release() removes them when it does not get into the chat
+            images = peas_chat_images.save(self._chat.file, self._images) if self._chat.file else []
+        except OSError as error:
+            raise MitacError(peas_sessions.IN_USE) from error
+        self._paths = images
         return {"id": self._id, "chat_file": self._chat.file and str(self._chat.file), "project": str(self._root),
                 "workspace": str(python.parent.parent / "workspace"),   # new packages get a new environment, so a new one too
                 "instructions": "\n\n".join([self._instructions, *given.about]), "message": self._sent_text,
-                "max_tool_rounds": MAX_TOOL_ROUNDS,
+                "images": images, "max_images": MAX_IMAGES, "max_tool_rounds": MAX_TOOL_ROUNDS,
                 "model": {"url": ai.ROUTER, "name": self._model, "key": self._key},
                 "mcp_servers": given.servers, "builtin_tools": given.builtin_tools,
                 "file_limit": given.file_limit}
@@ -381,6 +397,8 @@ class Run:
 
     def _finish(self, last: MitacError | None) -> None:
         self._client.release(self._chat)
+        if last and self._paths:   # the program can also fail after it wrote the chat
+            last.kept = peas_sessions.has_images(self._chat.file, self._paths)
         self._items.put(last)
 
     def _why_failed(self, message: dict) -> MitacError:
@@ -395,7 +413,10 @@ class Run:
             return AuthError(peas_model.key_refused(self._root, self._key), status, code, details)
         if code == "model_not_allowed" and self._is_choice:   # the teacher closed it in this moment
             return MitacError(peas_model.NOT_OPEN, status, code, details)
-        return MitacError(REFUSED_BY_CODE.get(code) or REFUSED_BY_STATUS.get(status, MODEL_FAILED), status, code, details)
+        known = REFUSED_BY_CODE.get(code) or REFUSED_BY_STATUS.get(status)
+        error = MitacError(known or MODEL_FAILED, status, code, details)
+        error.maybe_images = not known and status is not None and 400 <= status < 500   # 5xx: the model did not work at all
+        return error
 
 
 def chats_folder(root: Path, file: str) -> Path:

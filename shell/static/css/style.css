@@ -259,7 +259,7 @@ body.elsewhere :is(.chatpane,.settingspane,#conn-chip .gear){display:none}
 body.elsewhere #conn-chip{cursor:default;border-color:var(--line2);color:var(--ink2)}
 
 /* the dock shows either the chat or the connection settings */
-.chatpane{flex:1;min-height:0;display:flex;flex-direction:column}
+.chatpane{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .settingspane{display:none;flex:1;overflow-y:auto;padding:12px 2px 24px}
 .settingspane .card{padding:12px 13px}
 body.settings-open .chatpane{display:none}
@@ -277,7 +277,7 @@ body.settings-open #dock{width:max(var(--dock-w,380px),440px)}
 .sublink:hover{color:var(--accent)}
 body.needs-login .messages{display:none}
 body.needs-login #relogin{flex:1}
-body.needs-login .composer{opacity:.4;pointer-events:none}
+body.needs-login :is(.composer,.image-tray){opacity:.4;pointer-events:none}
 #dock-close{background:none;border:1px solid var(--line2);border-radius:6px;color:var(--ink2);
             width:24px;height:24px;cursor:pointer;font-size:14px;line-height:1}
 /* 和誰聊: the agent of the chat, and the menu to change it */
@@ -329,6 +329,9 @@ body:is(.needs-login,.elsewhere) #page-hint{display:none}
 .messages .card,.messages .bubble{min-width:0;overflow-wrap:anywhere}
 .bubble{align-self:flex-end;background:var(--accent-fill);color:#fff;padding:8px 13px;
         border-radius:14px 14px 3px 14px;max-width:75%;font-size:13.5px;white-space:pre-wrap}
+/* 圖片: a fixed height, so the chat log can scroll to its end before the browser has read them */
+.bubble .images{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.bubble .images img{height:120px;max-width:100%;object-fit:contain;border-radius:8px;background:#fff}
 .messages .card{margin-bottom:0}
 .r{color:var(--ink);white-space:pre-wrap;font-size:13.5px}
 .meta{color:var(--ink3);font-size:11.5px}
@@ -353,6 +356,23 @@ body:is(.needs-login,.elsewhere) #page-hint{display:none}
 .composer button{background:var(--accent-fill);color:#fff;border:none;border-radius:8px;
                 padding:0 18px;font-weight:600;font-size:13.5px;cursor:pointer;
                 min-width:86px;white-space:nowrap}   /* "送出" and "■ 停止" have the same size */
+.composer #image-add{min-width:0;padding:0 11px;background:var(--panel);border:1px solid var(--line2);color:var(--ink2)}
+.composer #image-add:hover{border-color:var(--accent);color:var(--accent)}
+.composer #image-add[hidden]{display:none}
+.image-tray{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0 0;border-top:1px solid var(--line)}
+.image-tray[hidden]{display:none}
+.image-tray:not([hidden]) + .composer{border-top:0}
+.image-tray p{margin:0;font-size:12.5px;color:var(--ink2);white-space:pre-line;min-width:0;overflow-wrap:anywhere}
+/* While a file is dragged over the page. The mouse goes through it, to what is below */
+.image-drop{position:absolute;inset:8px 0;z-index:25;display:flex;align-items:center;justify-content:center;pointer-events:none;
+            background:var(--accent-soft);opacity:.92;border:2px dashed var(--accent);border-radius:12px;
+            color:var(--accent);font-size:15px;font-weight:600}
+.image-drop[hidden]{display:none}
+.thumb{position:relative;display:inline-flex}
+.thumb img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line2);background:#fff}
+.thumb button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;padding:0;border:1px solid var(--line2);border-radius:50%;
+              background:var(--panel);color:var(--ink);font-size:14px;line-height:1;cursor:pointer}
+.thumb button:hover{border-color:var(--bad);color:var(--bad)}
 .composer button.stop{background:#57564f}   /* 停止: grey, dark enough for white text in both themes */
 .composer button:disabled{opacity:.5;cursor:default}
 /* the dock can close; then a round button at the lower right opens it again */

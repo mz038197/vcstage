@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
 from . import agent_files, peas_tools
+from .chat_images import Image
 from .mitac import ReplyStream, tool_item
 from .mock import MockSessions
 from .tool_connection import LIST_TOOL
@@ -29,7 +30,8 @@ class MockPeas(MockSessions):
     def delete_chats(self, place: str, file: str) -> None:
         self.sessions = {key: one for key, one in self.sessions.items() if one["app"] != (place, file)}
 
-    def run_sse(self, place: str, file: str, session_id: str, text: str, after_stop: bool = False) -> ReplyStream:
+    def run_sse(self, place: str, file: str, session_id: str, text: str, after_stop: bool = False,
+                images: Sequence[Image] = ()) -> ReplyStream:
         stopped = threading.Event()   # close() sets it, so a wait ends at once
         found = agent_files.read_all(self._root()).get(file)
         settings = found.settings if found else None
@@ -37,7 +39,7 @@ class MockPeas(MockSessions):
         about = f"我的用途是「{settings.purpose}」，個性是「{settings.personality.split(chr(10))[0][:60]}」。" if settings else ""
         reply = f"你好！我是「{name}」，在這台電腦執行。{about}（現在是模擬模式，所以我只會說這些。）"
         return ReplyStream(self._reply(self._session(place, file, session_id), reply, text, stopped, after_stop,
-                                       tool=tool_item(LIST_TOOL) if self._uses_my_tools(file) else None), stopped.set)
+                                       tool=tool_item(LIST_TOOL) if self._uses_my_tools(file) else None, images=images), stopped.set)
 
     def _uses_my_tools(self, file: str) -> bool:
         try:

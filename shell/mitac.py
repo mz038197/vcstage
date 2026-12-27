@@ -19,6 +19,7 @@
     Ch.15 POST /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions
     Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}/events  一個 Session 的對話記錄
     Ch.15 DELETE /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}
+    Ch.16 DELETE /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}/artifacts/{name}  一張圖片，所有版本
     Ch.14 POST /api/v1/spaces/{space}/apps/{app}/run_sse
     Ch.8  GET  /api/v1/identity/oauth/connectable?space_id=<id>（Space 成員就能用，不用 Admin）
     Ch.8  {BASE}/api/v1/identity/oauth/connect?server_id=<id>       API 工具的授權連結
@@ -37,16 +38,18 @@ token 只放在記憶體，不寫檔。
 from __future__ import annotations
 
 import json
+import re
 import socket
 import threading
 import time
 import uuid
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Sequence
+from urllib.parse import quote
 
 import requests
 from requests.adapters import HTTPAdapter
 
-from . import platform_errors
+from . import chat_images, platform_errors
 from .my_tool_calls import PlatformCall
 from .platform_errors import (ADD_TOOLS, ATTACH, CHAT, CHECK_SPACE, CHECK_USE, DELETE_AGENT, MAKE_AGENT, MAKE_APP,
                               READ_BACK, READ_PROVIDERS, READ_TOOLS, UPDATE_AGENT)
@@ -65,10 +68,15 @@ AFTER_STOP_NOTE = ("（系統提示：使用者按了停止，中斷了上面所
 AFTER_STOP_PREFIX = AFTER_STOP_NOTE + "\n\n"   # 提示和空行，放在學生文字的前面
 
 
-def message_parts(text: str, after_stop: bool = False) -> list[dict]:
-    """送給 Remote Agent 的 new_message.parts：只有一個 part。
-    after_stop 時，提示、空行、學生文字在同一個 part（平台的 agent 不讀第二個 part，見 docs/adr/0005）。"""
-    return [{"text": AFTER_STOP_PREFIX + text if after_stop else text}]
+# 平台在學生的每張圖片前面加的文字 part。它的結尾沒有文件，所以只看開頭和雙引號裡的名字。
+PLATFORM_IMAGE_TEXT = re.compile(r'\[Uploaded Artifact:[^"\n]*"([^"\n]+)"[^\n]*')
+
+
+def message_parts(text: str, after_stop: bool = False, images: Sequence[chat_images.Image] = ()) -> list[dict]:
+    """送給 Remote Agent 的 new_message.parts：一個文字 part，後面每張圖片一個 part。
+    after_stop 時，提示、空行、學生文字在同一個 part（平台的 agent 不讀第二個文字 part，見 docs/adr/0005）。"""
+    return [{"text": AFTER_STOP_PREFIX + text if after_stop else text},
+            *({"inline_data": image.for_json()} for image in images)]
 
 
 def without_note(text: str) -> str:
@@ -85,6 +93,11 @@ NO_ANSWER = "連不到 Agent Builder。請檢查網路，再試一次。"
 REPLY_FAILED = "agent 沒有回答完。請等一下再試一次。"
 TOOLS_FAILED = "它的工具現在不能用。請看「連線設定」第 3 步的授權。"
 TOOL_ERRORS = ("MCPConnectionError", "MCPAuthenticationError", "CredentialRequired")
+REWIND_NOT_FOUND = "RewindInvocationNotFound"
+# agent 的錯誤裡，原因不是圖片的（Ch.14 和 LiteLLM 的名字）。其他的可能是模型不收圖片：不同的模型服務給的名字不一樣。
+NOT_THE_IMAGES = (*TOOL_ERRORS, "AgentHealthCheckError", "KeyError", "JSONDecodeError", "CancelledError", "MaxTokensError",
+                  "MAX_TOKENS", "ContextWindowExceededError", "RateLimitError", "AuthenticationError", "PermissionDeniedError",
+                  "Timeout", "APIConnectionError", "ServiceUnavailableError", "InternalServerError", "Hosted_vllmException")
 
 
 class MitacError(Exception):
@@ -92,8 +105,10 @@ class MitacError(Exception):
 
     status 是 HTTP 狀態碼，沒有收到回答時是 None。判斷時用 status 和 error_type，不看英文的 detail。
     details 是「詳細內容」（platform_errors.details），已經拿掉密碼和 token。不可以給舞台。
-    not_begun 是 True 時，agent 一定還沒有開始做。"""
-    not_begun = False
+    not_begun 是 True 時，agent 一定還沒有開始做。
+    of_agent：平台收下了訊息，然後說 agent 或模型失敗了。maybe_images：模型可能不收這個對話裡的圖片。
+    kept：訊息還是留在對話裡了，所以不可以再送一次。not_sent：沒有連上平台，所以它沒有收到這則訊息。"""
+    not_begun = of_agent = maybe_images = kept = not_sent = False
 
     def __init__(self, message: str, status: int | None = None, error_type: str | None = None,
                  details: dict | None = None):
@@ -141,9 +156,10 @@ class ReplyStream:
     """
 
     def __init__(self, items: Iterator[dict], on_close: Callable[[], None] = lambda: None,
-                 take_open_calls: Callable[[], list[PlatformCall]] = list):
+                 take_open_calls: Callable[[], list[PlatformCall]] = list, used_tool: Callable[[], bool] = lambda: False):
+        """used_tool：agent 用過工具了嗎？藏起來的呼叫也算，它不在項目裡。"""
         self._items, self._on_close, self.closed = items, on_close, False
-        self.take_open_calls = take_open_calls
+        self.take_open_calls, self.used_tool = take_open_calls, used_tool
 
     def __iter__(self) -> "ReplyStream":
         return self
@@ -163,6 +179,14 @@ class ReplyStream:
     def close(self) -> None:
         self.closed = True
         self._on_close()
+
+
+def from_agent(error: MitacError, answer) -> MitacError:
+    """The same error, and it says if the agent failed. answer: the JSON of the platform. Only such a failure has "error"
+    (Ch.14). A refusal of the platform itself has "detail"."""
+    error.of_agent = isinstance(answer, dict) and bool(answer.get("error")) and error.error_type != REWIND_NOT_FOUND
+    error.maybe_images = error.of_agent and error.error_type not in NOT_THE_IMAGES
+    return error
 
 
 def json_body(resp: requests.Response):
@@ -199,6 +223,7 @@ def session_list(sessions: list[dict]) -> list[dict]:
 
 def chat_history(events: list[dict]) -> list[dict]:
     """把平台的 Session events 變成對話記錄：[{"role": "user" | "agent", "text"}]。
+    學生的訊息有圖片時，多一個 "images"：[{"mime_type", "data"} | None]。None 是讀不到的圖片，它也佔一個位置。
 
     只留學生的文字和 agent 的文字（docs/adr/0002）。略過 thought、functionCall、
     functionResponse 和空的事件。functionResponse 的 role 也是 "user"，所以用 author 分。
@@ -208,18 +233,69 @@ def chat_history(events: list[dict]) -> list[dict]:
     for ev in events:
         role = "user" if ev.get("author") == "user" else "agent"
         parts = ((ev.get("content") or {}).get("parts")) or []
+        images = []
+        if role == "user":
+            parts, images, _ = without_images(parts)
         texts = [p["text"] for p in parts
                  if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")]
         if role == "user":
             texts = [without_note(t) for t in texts]
         text = "\n\n".join(t.strip() for t in texts if t.strip())
-        if not text:
+        if not text and not images:
             continue
         if role == "agent" and out and out[-1]["role"] == "agent":
             out[-1]["text"] += "\n\n" + text
         else:
-            out.append({"role": role, "text": text})
+            out.append({"role": role, "text": text, **({"images": images} if images else {})})
     return out
+
+
+def image_names(events: list) -> list[str]:
+    """學生的圖片在平台上的名字（artifact）。agent 的檔案和學生的其他檔案不在裡面。"""
+    names = [name for ev in events if isinstance(ev, dict) and ev.get("author") == "user"
+             for name in without_images(((ev.get("content") or {}).get("parts")) or [])[2]]
+    return list(dict.fromkeys(names))
+
+
+def without_images(parts: list) -> tuple[list, list[dict | None], list[str]]:
+    """(其他的 part, 圖片, 圖片在平台上的名字)，從學生的一則訊息分出來。平台加的文字不留下來。
+
+    學生可以打一樣的字。VCStage 的學生文字一定是第一個 part，平台的文字後面才是圖片，所以用位置分。"""
+    is_image = [isinstance(part, dict) and "inlineData" in part and _can_be_image(part["inlineData"]) for part in parts]
+    if not any(is_image):
+        return parts, [], []
+    others, images, names = [], [], []
+    for number, part in enumerate(parts):
+        before_image = is_image[number + 1] if number + 1 < len(parts) else False
+        if is_image[number]:
+            data = part["inlineData"] if isinstance(part["inlineData"], dict) else {}
+            image = chat_images.read(data.get("mimeType"), data.get("data"))
+            images.append(image and image.for_json())
+        elif (number or before_image) and (name := _platform_image_name(part)):
+            if before_image:
+                names.append(name)
+            elif not _has_file(parts, number + 1):   # 平台沒有給它的圖片
+                names.append(name)
+                images.append(None)
+        else:
+            others.append(part)
+    return others, images, names
+
+
+def _can_be_image(data) -> bool:
+    """不是圖片的檔案（例如從平台的網頁傳的 PDF）會寫自己是什麼。"""
+    kind = data.get("mimeType") if isinstance(data, dict) else None
+    return not isinstance(kind, str) or kind.startswith("image/")
+
+
+def _platform_image_name(part) -> str | None:
+    text = part.get("text") if isinstance(part, dict) else None
+    found = PLATFORM_IMAGE_TEXT.fullmatch(text.strip()) if isinstance(text, str) else None
+    return found and found[1]
+
+
+def _has_file(parts: list, number: int) -> bool:
+    return number < len(parts) and isinstance(parts[number], dict) and "inlineData" in parts[number]
 
 
 # --- 授權還能不能用（docs/adr/0003）
@@ -281,6 +357,8 @@ def auth_state(connected: bool, check: dict) -> str:
 CONNECTION_TIMEOUT = 5     # 秒。/version 只回版本號，平台在線就很快
 PROVIDER_TIMEOUT = 15     # 秒。讀一個 provider 時，平台會去問模型服務有哪些模型
 APP_HEALTH_TIMEOUT = 10    # 秒。App 健康檢查會檢查父代理和子代理鏈，比較慢
+IMAGE_TIMEOUT = 15         # 秒。刪對話以前，讀它的事件或刪一張圖片
+IMAGES_SECONDS = 45        # 秒。過了以後不再刪圖片：平台沒有回答時，學生不用等每一張
 
 
 def connection_from(version_status: int | None, app_status: int | None) -> str:
@@ -337,26 +415,33 @@ class MitacClient:
         status = resp.status_code
         if status < 400:
             return
+        error, answer = self._error_of(resp, step)
+        raise from_agent(error, answer) if step == CHAT else error
+
+    def _error_of(self, resp: requests.Response, step: str | None) -> tuple[MitacError, object]:
+        """（錯誤, 平台回答的 JSON）"""
+        status = resp.status_code
         try:
             body = resp.content
         except requests.RequestException:   # 錯誤的內容讀到一半斷線：狀態碼就夠了
             body = b""
-        error_type = platform_errors.error_type_of(platform_errors.read_answer(body))
+        answer = platform_errors.read_answer(body)
+        error_type = platform_errors.error_type_of(answer)
         more = {"status": status, "error_type": error_type, "details": self._details(step, status, body)}
         if status == 401:
-            raise AuthError("登入已失效，請重新登入。", **more)
+            return AuthError("登入已失效，請重新登入。", **more), answer
         if step == CHAT and error_type in TOOL_ERRORS:
-            raise MitacError(TOOLS_FAILED, **more)
+            return MitacError(TOOLS_FAILED, **more), answer
         if status == 403:
-            raise ForbiddenError("沒有權限（403）。", **more)
+            return ForbiddenError("沒有權限（403）。", **more), answer
         if status == 404:
-            raise NotFoundError("找不到（404）。", **more)
+            return NotFoundError("找不到（404）。", **more), answer
         if status == 429:
             wait = resp.headers.get("Retry-After", "")   # 秒數，或一個日期。日期不用
             seconds = int(wait) if wait.isdecimal() else None
-            raise TooManyError(f"現在很多人在用，請過 {seconds} 秒再試。" if seconds else "現在很多人在用，請過一下再試。",
-                               seconds, **more)
-        raise MitacError(f"平台出錯了（{status}）。請等一下再試一次。", **more)
+            return TooManyError(f"現在很多人在用，請過 {seconds} 秒再試。" if seconds else "現在很多人在用，請過一下再試。",
+                                seconds, **more), answer
+        return MitacError(f"平台出錯了（{status}）。請等一下再試一次。", **more), answer
 
     # --- Ch.3
     def login(self, email: str, password: str) -> str:
@@ -601,12 +686,20 @@ class MitacClient:
             raise NotFoundError("找不到這個對話。")
 
     def session_history(self, space_id: int, app_id: int, session_id: str) -> list[dict]:
+        return chat_history(self.session_events(space_id, app_id, session_id))
+
+    def session_events(self, space_id: int, app_id: int, session_id: str, **kw) -> list[dict]:
+        """一個 Session 的事件，照平台的格式。"""
         self._check_mine(session_id)
-        data = self._request("GET", f"{self._sessions_path(space_id, app_id)}/{session_id}/events", CHAT).json()
+        resp = self._request("GET", f"{self._sessions_path(space_id, app_id)}/{session_id}/events", CHAT, **kw)
+        data = json_body(resp)
+        events = (data.get("events") or []) if isinstance(data, dict) else None
+        if not isinstance(events, list):
+            raise self._bad_answer("平台回傳的對話記錄格式不對。", CHAT, resp)
         if is_other_user(data, self.user_id):
             self.other_sessions.add(session_id)
             self._check_mine(session_id)
-        return chat_history(data.get("events") or [])
+        return events
 
     def create_session(self, space_id: int, app_id: int, name: str, session_id: str | None = None) -> str:
         """session_id：自己指定 ID。網頁提問用 page- 開頭的 ID（docs/adr/0008）。"""
@@ -625,6 +718,59 @@ class MitacClient:
             threading.Thread(target=delete, daemon=True).start()
             raise self._bad_answer("平台回傳的 Session 格式不對。", CHAT, resp)
         return made
+
+    def delete_images(self, space_id: int, app_id: int, session_id: str, more: Sequence[str] = ()) -> bool:
+        """刪掉學生在這個 Session 傳的圖片。平台刪 Session 時不會刪它們，所以要先呼叫這個（VC-696）。
+
+        False 是圖片可能還在平台。它不丟 MitacError：接著刪 Session 時，那個錯誤才是給學生看的。
+        讀事件失敗時再讀一次。有圖片刪不掉時，剩下的再刪一次。
+        more：倒帶可能拿掉的圖片的名字。它們不一定在事件裡（refused_images.py）。"""
+        end = time.monotonic() + IMAGES_SECONDS
+        try:
+            try:
+                events = self.session_events(space_id, app_id, session_id, timeout=IMAGE_TIMEOUT)
+            except AuthError:
+                raise
+            except MitacError:
+                try:
+                    events = self.session_events(space_id, app_id, session_id, timeout=IMAGE_TIMEOUT)
+                except AuthError:
+                    raise
+                except MitacError:
+                    events = None   # 不知道裡面有沒有圖片
+            left = list(dict.fromkeys([*image_names(events or []), *more]))
+            for _ in range(2):
+                left = [name for name in left
+                        if time.monotonic() >= end or not self._delete_image(space_id, app_id, session_id, name)]
+            return events is not None and not left
+        except MitacError:   # 登入過期：再試也沒有用
+            return False
+
+    def delete_images_later(self, space_id: int, app_id: int, session_id: str, names: list[str],
+                            gone: Callable[[str], None]) -> None:
+        """倒帶以後，被拒絕的圖片不在事件裡了，所以刪對話時從事件找不到它們。學生不用等，刪不掉時也不說。
+        gone：每刪掉一張，就用它的名字呼叫一次。"""
+        def delete() -> None:
+            try:
+                for name in names:
+                    if self._delete_image(space_id, app_id, session_id, name):
+                        gone(name)
+            except MitacError:   # 登入過期
+                pass
+        if names:
+            threading.Thread(target=delete, daemon=True).start()
+
+    def _delete_image(self, space_id: int, app_id: int, session_id: str, name: str) -> bool:
+        path = f"{self._sessions_path(space_id, app_id)}/{session_id}/artifacts/{quote(name, safe='')}"
+        try:
+            self._request("DELETE", path, CHAT, timeout=IMAGE_TIMEOUT)
+        except AuthError:
+            raise
+        except NotFoundError:   # 已經不在
+            pass
+        except MitacError:
+            return False
+        return True
 
     def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
         self._check_mine(session_id)
@@ -659,14 +805,16 @@ class MitacClient:
 
     # --- Ch.14
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str,
-                after_stop: bool = False) -> ReplyStream:
+                after_stop: bool = False, images: Sequence[chat_images.Image] = (), rewind: str | None = None) -> ReplyStream:
         """agent 的回覆，是一個 ReplyStream。事件的規則見 reply_items。
-        第一次讀它的時候，才開和平台的連線。after_stop：在文字前面放停止後的提示。"""
+        第一次讀它的時候，才開和平台的連線。after_stop：在文字前面放停止後的提示。images：這則訊息的圖片。
+        rewind：平台先把這個 invocation id 的訊息和它後面的都拿掉（refused_images.py）。"""
         payload = {
             "user_id": self.user_id,  # 伺服器會以登入者覆寫
             "session_id": session_id,
-            "new_message": {"role": "user", "parts": message_parts(text, after_stop)},
+            "new_message": {"role": "user", "parts": message_parts(text, after_stop, images)},
             "streaming": True,
+            **({"rewind_before_invocation_id": rewind} if rewind else {}),
         }
         sockets: list[socket.socket] = []
         responses: list[requests.Response] = []
@@ -695,7 +843,9 @@ class MitacClient:
                         timeout=(30, 300),
                     )
             except requests.RequestException as e:
-                raise self._no_answer(CHAT) from e
+                error = self._no_answer(CHAT)
+                error.not_sent = not sockets
+                raise error from e
             responses.append(resp)
             if stream.closed:   # 送出請求的時候，close() 來了
                 resp.close()
@@ -709,7 +859,7 @@ class MitacClient:
                     raise self._no_answer(CHAT) from e
 
         calls = OpenCalls()
-        stream = ReplyStream(items(), close, calls.take)
+        stream = ReplyStream(items(), close, calls.take, lambda: calls.used)
         return stream
 
 
@@ -794,8 +944,9 @@ def reply_items(lines: Iterator[str], calls: OpenCalls | None = None,
             continue
         if "error" in event:
             error_type = platform_errors.error_type_of(event)
-            raise MitacError(TOOLS_FAILED if error_type in TOOL_ERRORS else REPLY_FAILED, error_type=error_type,
-                             details=platform_errors.details(CHAT, None, json.dumps(event).encode(), secrets=secrets))
+            raise from_agent(MitacError(
+                TOOLS_FAILED if error_type in TOOL_ERRORS else REPLY_FAILED, error_type=error_type,
+                details=platform_errors.details(CHAT, None, json.dumps(event).encode(), secrets=secrets)), event)
         hidden = display_mode not in ("display", "thinking")   # hide，或平台以後加的模式
         is_partial = bool(event.get("partial"))
         author = event.get("author") or ""
@@ -836,6 +987,7 @@ class OpenCalls:
     def __init__(self):
         self._open: list[dict] = []   # {"id", "author", "event", "tool", "tool_name", "args", "seen"}，新的在後面
         self._event = 0
+        self.used = False   # 有過一次呼叫，也算藏起來的和沒有名字的
         self._lock = threading.Lock()
 
     def next_event(self) -> None:
@@ -850,6 +1002,7 @@ class OpenCalls:
     def complete(self, call_id, author: str, item: dict, args=None) -> dict | None:
         """補好的 tool_item()，或 None：還不知道工具的名字，所以什麼都不顯示。"""
         name, tool_name = item["tool"], item.get("tool_name")
+        self.used = True
         tool = name or ("use_my_tool" if tool_name else "")   # tool_name 是 use_my_tool 的參數
         with self._lock:
             call = next((call for call in reversed(self._open) if call["event"] != self._event

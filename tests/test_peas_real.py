@@ -18,6 +18,7 @@ from fake_router_oauth import LINKED_KEY
 from fake_vans_mcp import PNG, FakeVansMcp
 from peas_project import NEVER, peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_source import Classroom, words
+from test_chat_images import image
 from test_peas_my_tools import SNACK
 
 from shell import peas_agreement, peas_client, peas_install, peas_tools, server
@@ -106,6 +107,13 @@ def texts(body):
             for one in body["input"] if "role" in one]
 
 
+def parts(messages):
+    """(role, [each text and each image]) of what the model got."""
+    return [(one["role"], [one["content"]] if isinstance(one["content"], str)
+             else [part["image_url"] if part["type"] == "input_image" else part["text"] for part in one["content"]])
+            for one in messages if "role" in one]
+
+
 def test_an_answer_comes_in_parts_and_the_agent_remembers_it(real, router, stage):  # noqa: F811
     read = threading.Event()
 
@@ -128,6 +136,17 @@ def test_an_answer_comes_in_parts_and_the_agent_remembers_it(real, router, stage
     assert words(real.say("然後呢")) == "開船了！"
     assert texts(router.received[-1].json)[1:] == [("user", "出發"), ("assistant", "開船了！"), ("user", "然後呢")]
     assert real.history("出發") == [("user", "出發"), ("agent", "開船了！"), ("user", "然後呢"), ("agent", "開船了！")]
+
+
+def test_the_model_still_gets_the_image_of_an_earlier_message(real, router):  # noqa: F811
+    router.chat = lambda _body: ["一隻貓"]
+    picture = image()
+    assert real.say("這是什麼？", images=[picture]) == [{"delta": "一隻貓"}, {"done": True}]
+    assert real.say("牠是什麼顏色？") == [{"delta": "一隻貓"}, {"done": True}]
+    first, second = (one.json["input"] for one in router.received)
+    shown = ("user", ["這是什麼？", f"data:image/jpeg;base64,{picture['data']}"])
+    assert parts(first)[1:] == [shown]   # after who the agent is
+    assert parts(second)[1:] == [shown, ("assistant", ["一隻貓"]), ("user", ["牠是什麼顏色？"])]
 
 
 def test_the_agent_uses_my_tool(tools, router):  # noqa: F811

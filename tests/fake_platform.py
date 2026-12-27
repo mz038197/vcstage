@@ -4,13 +4,15 @@ A fake client cannot show that a connection really closes, so here the real Mita
 It also keeps agents and Apps, as the platform documents say (Ch.10, 11, 12 and 17).
 """
 
+import base64
 import json
 import socket
 import re
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from shell import mitac
 
@@ -24,6 +26,26 @@ PROVIDER_URL = "http://models.school.example:11434/v1"
 def provider(name, models):
     return {"name": name, "type": "hosted_vllm", "space_id": 2, "base_url": PROVIDER_URL, "api_key": PROVIDER_KEY,
             "available_models": models}
+
+
+def message_event(parts: list[dict]) -> dict:
+    """The event of a message of the student, as the platform gave it on 2026-12-27 (VC-674): a text before each image,
+    names in camelCase, and the base64 for addresses."""
+    kept, message = [], f"e-{uuid.uuid4()}"
+    for number, part in enumerate(parts):
+        if "inline_data" in part:
+            image = part["inline_data"]
+            data = base64.urlsafe_b64encode(base64.b64decode(image["data"])).decode().rstrip("=")
+            kept += [{"text": f'[Uploaded Artifact: "artifact_{message}_{number}"]'},
+                     {"inlineData": {"mimeType": image["mime_type"], "data": data}}]
+        else:
+            kept.append(part)
+    return {"author": "user", "invocationId": message, "content": {"role": "user", "parts": kept}}
+
+
+def image_names(event: dict) -> list[str]:
+    """The names of the images in an event of message_event()."""
+    return [part["text"].split('"')[1] for part in event["content"]["parts"][1:] if "text" in part]
 
 
 class FakePlatform:
@@ -47,6 +69,14 @@ class FakePlatform:
         self.sessions: set[str] = set()
         self.created: list[str] = []             # the id of each Session, also after its delete
         self.questions: list[str] = []           # the text of each question
+        self.messages: list[dict] = []           # the new_message of each question, as it arrived
+        self.histories: dict[str, list[dict]] = {}   # the id of a Session: its events. A question adds the message of the student
+        self.refuses_image = lambda image: False   # a rule for {"mimeType", "data"}: the model refuses each message of a Session with such an image
+        self.refusal = {"error": "litellm.BadRequestError: the words of the model", "error_type": "BadRequestError"}
+        self.refusal_status = 200                # the documents say 503, when the error is the first thing that the platform sends
+        self.rewinds: list[str | None] = []      # the rewind_before_invocation_id of each question
+        self.can_rewind = True                   # False: the platform gets the rewind, but the old message stays
+        self.artifacts: dict[str, list[str]] = {}   # the id of a Session: the names of its files. They stay after its delete
         # Agents and Apps. The numbers start at 101, so no App is the App 81 of the list below.
         self.space = {"id": 2, "name": "Space", "default_llm_provider_id": 5, "default_llm_model_name": "model"}
         self.agents: dict[int, dict] = {}
@@ -110,6 +140,8 @@ class FakePlatform:
             if int(number) not in self.providers:
                 return 404, {"detail": f"provider {number} not found", "error_type": "ResourceNotFound"}
             return 200, {"id": int(number), **self.providers[int(number)]}
+        if kind == "apps" and path.endswith("/events"):
+            return 200, {"userId": "7", "events": self.histories.get(path.split("/")[-2], [])}
         items = self.agents if kind == "agents" else self.apps
         if not number:
             if method == "GET":
@@ -194,8 +226,12 @@ class FakePlatform:
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
                 if self.path.endswith("/run_sse"):
-                    if not self.fails("run"):
-                        self.answer_question(body["new_message"]["parts"][0]["text"])
+                    if not self.is_lost(platform.lose_request, "POST", self.path) and not self.fails("run") and self.rewind(body):
+                        platform.messages.append(body["new_message"])
+                        platform.histories.setdefault(body["session_id"], []).append(message_event(body["new_message"]["parts"]))
+                        platform.artifacts.setdefault(body["session_id"], []).extend(
+                            image_names(platform.histories[body["session_id"]][-1]))
+                        self.answer_question(body["new_message"]["parts"][0]["text"], body["session_id"])
                 elif self.path.endswith("/sessions"):
                     if not self.fails("create"):
                         self.create(body["session_id"])
@@ -236,6 +272,15 @@ class FakePlatform:
                     return
                 self.send_json(answer, status)
 
+            def refuses_delete(self):
+                """The rule of the test, or a lost call, for a Session or a file of a Session."""
+                if self.is_lost(platform.lose_request, "DELETE", self.path):
+                    return True
+                refused = platform.refuse("DELETE", self.path, None)
+                if refused:
+                    self.send_json(refused[1], refused[0])
+                return bool(refused)
+
             def is_lost(self, call, method, path):
                 """Close the connection with no answer, when the test wants it for this call."""
                 if call is None or method != call[0] or not path.endswith(call[1]):
@@ -264,12 +309,43 @@ class FakePlatform:
                 self.end_headers()
                 self.wfile.write(data)
 
-            def answer_question(self, question):
+            def rewind(self, body):
+                """The platform takes out the message with this id and all after it. False: it does not know the id (Ch.14)."""
+                wanted = body.get("rewind_before_invocation_id")
+                platform.rewinds.append(wanted)
+                history = platform.histories.setdefault(body["session_id"], [])
+                at = next((n for n, event in enumerate(history) if event.get("invocationId") == wanted), None) if wanted else 0
+                if at is None:
+                    error = {"error": f"Invocation ID not found: {wanted}", "error_type": "RewindInvocationNotFound"}
+                    self.send_events(error, 404)
+                elif wanted and platform.can_rewind:
+                    del history[at:]
+                return at is not None
+
+            def send_events(self, event, status):
+                self.send_response(status)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
+
+            def refuses(self, session):
+                """The model gets all images of the Session with each message."""
+                history = platform.histories[session]
+                if not any(platform.refuses_image(part["inlineData"]) for event in history if event["author"] == "user"
+                           for part in event["content"]["parts"] if "inlineData" in part):
+                    return False
+                history.append({"author": "a", "invocationId": history[-1]["invocationId"], "content": {"role": "model", "parts": []}})
+                self.send_events(platform.refusal, platform.refusal_status)
+                return True
+
+            def answer_question(self, question, session):
                 platform.calls.append("run")
                 platform.questions.append(question)
                 reply = platform.reply
                 time.sleep(platform.reply_after)
                 platform.on_question()
+                if self.refuses(session):
+                    return
                 if reply != SILENT:
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
@@ -295,7 +371,16 @@ class FakePlatform:
                     platform.sent.append(("DELETE", self.path, {}))
                     self.answer("DELETE", self.path)
                     return
+                if "/artifacts/" in self.path:
+                    session, name = [unquote(self.path.split("/")[number]) for number in (-3, -1)]
+                    platform.calls.append(f"delete {name}")
+                    if not self.refuses_delete():
+                        platform.artifacts[session] = [one for one in platform.artifacts.get(session, []) if one != name]
+                        self.send_json(None)   # also when there is no such file
+                    return
                 platform.calls.append("delete")
+                if self.refuses_delete():
+                    return
                 platform.sessions.discard(self.path.rsplit("/", 1)[1])
                 self.send_response(204)
                 self.end_headers()

@@ -2,6 +2,7 @@
 
     <id>.jsonl   what the agent remembers. Only peas-agent-core writes it, and it always replaces the whole file. It keeps
                  all messages: the summary of a long chat is only in the first line, for the model
+    <id>.images/ the 圖片 that the student sent. Only VCStage writes them (shell/peas_chat_images.py)
     <id>.json    what only VCStage knows: the name, and what VCStage itself said in a reply. PEAS never opens it
 
 So no file has two writers, and what the student reads is what the agent remembers, also after a crash.
@@ -21,6 +22,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import IO, Iterator
 
+from . import peas_chat_images
 from .agent_files import read_json, write_json
 from .agent_list import RETRY_SECONDS, with_file
 from .file_lock import AlreadyOpen, take_lock
@@ -75,6 +77,7 @@ def is_hidden(file: Path) -> bool:
 
 
 def remove(file: Path) -> None:
+    peas_chat_images.remove(file)   # first: when it fails, the Session is still in the list, so the student can try again
     for path in (file, file.with_name(file.name + ".tmp"), about(file)):   # .tmp: a program that ended in the middle of a save
         with_file(lambda: path.unlink(missing_ok=True))
 
@@ -156,7 +159,8 @@ def name_of(file: Path) -> str:
     if known:
         return known["name"]
     try:   # as server.py makes it
-        first = next((one["text"] for one in messages(file) if one["role"] == "user"), "")
+        texts = (without_note(row["content"]).strip() for row in read_rows(file) if row["role"] == "user")
+        first = next(filter(None, texts), "")
     except MitacError:
         first = ""
     return " ".join(first.split())[:20] or NO_NAME
@@ -172,21 +176,48 @@ def updated(file: Path) -> float:
 
 
 def messages(file: Path) -> list[dict]:
-    """The 對話記錄, as mitac.chat_history(): [{"role": "user" | "agent", "text"}]. One reply is one message."""
+    """The 對話記錄, as mitac.chat_history(): [{"role": "user" | "agent", "text"}]. One reply is one message.
+    A message with 圖片 also has "images": [{"mime_type", "data"} | None]. None: nobody can read this one."""
     known: dict = read_about(file) or {}
-    turns: list[tuple[str, list[str]]] = []   # turns: (the text of the student, the texts of the agent)
+    turns: list[tuple[str, list, list[str]]] = []   # (the text of the student, the paths of the images, the texts of the agent)
     for row in read_rows(file):
         if row.get("role") == "user":
-            turns.append((without_note(row["content"]), []))
+            turns.append((without_note(row["content"]), image_paths(row), []))
         elif row.get("role") == "assistant" and row["content"] and turns:
-            turns[-1][1].append(row["content"])
+            turns[-1][2].append(row["content"])
     notes, out = known.get("notes", {}), []
-    for number, (asked, said) in enumerate(turns, start=1):
+    for number, (asked, paths, said) in enumerate(turns, start=1):
         if str(number) in notes:
             said.append(notes[str(number)])
-        both = ("user", asked.strip()), ("agent", "\n\n".join(said).strip())
-        out += [{"role": role, "text": text} for role, text in both if text]
+        images = [peas_chat_images.for_screen(file, path) for path in paths]
+        if images or asked.strip():
+            out.append({"role": "user", "text": asked.strip(), **({"images": images} if images else {})})
+        if answer := "\n\n".join(said).strip():
+            out.append({"role": "agent", "text": answer})
     return out
+
+
+def image_paths(row: dict) -> list:
+    """What the row of a student says about its images: one is in image_path, and more are in images. It can be no path at all."""
+    images = row.get("images")
+    if isinstance(images, list):
+        return [one.get("path") if isinstance(one, dict) else None for one in images]
+    return [row["image_path"]] if row.get("image_path") else []
+
+
+def has_images(file: Path, paths: list[str]) -> bool:
+    """Is the message with these new images in the chat? No, when nobody can read the chat."""
+    try:
+        return any(path in paths for row in read_rows(file) for path in image_paths(row))
+    except MitacError:
+        return False
+
+
+def remove_unused_images(file: Path) -> None:
+    """After a reply: the images of a message that is not in the chat. Also the ones that a crash left. It can raise a MitacError
+    or an OSError, and then the next reply does it."""
+    if peas_chat_images.folder(file).exists():
+        peas_chat_images.keep_only(file, [path for row in read_rows(file) for path in image_paths(row)])
 
 
 def add_note(file: Path, note: str) -> None:

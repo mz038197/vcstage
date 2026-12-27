@@ -95,9 +95,11 @@ class Agent:
                 file.write(json.dumps({"_type": "metadata"}) + "\n")
             file.writelines(json.dumps({"role": role, "content": text}) + "\n" for role, text in rows)
 
-    def chat(self, text, *, on_token, on_reasoning, on_tool_event, stop):
+    def chat(self, text, *, image_paths, on_token, on_reasoning, on_tool_event, stop):
         print("a package prints the answer")
         on_reasoning("a thought")
+        with (CONTROL / "images.jsonl").open("a", encoding="utf-8") as file:
+            file.write(json.dumps(image_paths) + "\n")
         if text in ERRORS:
             raise ERRORS[text]
         if text == "stop":
