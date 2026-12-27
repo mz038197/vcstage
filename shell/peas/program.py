@@ -42,6 +42,7 @@ def load():
         stop = StopSignal()
         reply.on_stop(stop.stop)
         model = start["model"]
+        skills_only = start["file_limit"] != protocol.PROJECT
 
         def on_tool(event: ToolEvent) -> None:
             tool_name = event.args.get("tool_name")   # of use_my_tool. The model can write anything there
@@ -53,7 +54,8 @@ def load():
                         "dream": {"enabled": False}},
                 workspace=start["workspace"], project_root=start["project"], host_context=start["instructions"],
                 builtin_tools=start["builtin_tools"],
-                tool_check=lambda tool, args: peas_files.refusal(start["project"], tool, args), max_tool_rounds=start["max_tool_rounds"],
+                tool_check=lambda tool, args: peas_files.refusal(start["project"], tool, args, skills_only=skills_only),
+                max_tool_rounds=start["max_tool_rounds"],
                 long_term_memory=False, session_file=start["chat_file"], save_session=start["chat_file"] is not None,
                 mcp_servers=start["mcp_servers"])
             for server, why in agent.mcp_failed.items():

@@ -1,5 +1,6 @@
 """The limits of the file tools of 這台電腦 (docs/adr/0014): only files of the project, no file with secrets, and nothing of
-.vcstage/. program.py gives refusal() to peas-agent-core, which asks it before each tool.
+.vcstage/. Without 這台電腦, an agent only reads the files of the Skills, and all these limits count there too (docs/adr/0019).
+program.py gives refusal() to peas-agent-core, which asks it before each tool. shell/peas_skills.py asks it about each SKILL.md.
 
 peas-agent-tools has no limits of its own. So this file must understand a path exactly as its paths.py does: from the project
 folder, then expanduser(), then resolve(), which also follows links and the short names of Windows. Look at both files after an
@@ -20,6 +21,7 @@ from pathlib import Path
 # so the tool would open another path than the one that we look at here
 PARAMETERS = {"read_file": {"path", "offset", "limit"}, "write_file": {"path", "content"},
               "edit_file": {"path", "old_text", "new_text", "replace_all"}, "list_dir": {"path", "recursive", "max_entries"}}
+SKILLS = (".peas", "skills")   # the folder of the Skills in the project
 TELL = "請把這個原因告訴學生，不要換別的方法打開它。"
 SSH_KEY = re.compile(r"id_(rsa|dsa|ecdsa|ed25519)(_sk)?")
 PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
@@ -33,12 +35,13 @@ class OtherWay(Refused):
     """The agent can do it in another way, and the text says how."""
 
 
-def refusal(project: str, tool: str, args: dict) -> str | None:
-    """Why the agent cannot do this, or None. A tool that is not a file tool has no limits here."""
+def refusal(project: str, tool: str, args: dict, *, skills_only: bool) -> str | None:
+    """Why the agent cannot do this, or None. A tool that is not a file tool has no limits here.
+    skills_only: the agent only reads, and only the files of the Skills."""
     if tool not in PARAMETERS:
         return None
     try:
-        _check(Path(project).expanduser().resolve(), tool, args)
+        _check(Path(project).expanduser().resolve(), tool, args, skills_only)
     except OtherWay as refused:
         return str(refused)
     except Refused as refused:
@@ -48,12 +51,15 @@ def refusal(project: str, tool: str, args: dict) -> str | None:
     return None
 
 
-def _check(root: Path, tool: str, args: dict) -> None:
+def _check(root: Path, tool: str, args: dict, skills_only: bool) -> None:
     path = args.get("path")
     if not isinstance(path, str) or not args.keys() <= PARAMETERS[tool]:
         raise Refused(f"{tool} 的參數不對。path 要是一個路徑，也不能有別的參數。")
     path.encode("utf-8")   # a ValueError for half a letter, which nobody could write into an answer
     target = _target(root, path)
+    # target has all links followed. So a link that leads out is not in the folder, and also not when the folder itself is a link
+    if skills_only and (tool != "read_file" or not target.is_relative_to(root.joinpath(*SKILLS))):
+        raise Refused(f"不能用「{path}」。你現在只能讀 {'/'.join(SKILLS)}/ 裡的檔案。")
     if tool == "list_dir":
         if args.get("recursive", False) is not False:   # a text such as "true" counts for the tool too
             _check_all_folders(root, target)

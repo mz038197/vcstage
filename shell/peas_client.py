@@ -329,7 +329,8 @@ class Run:
                 "instructions": "\n\n".join([self._instructions, *given.about]), "message": self._sent_text,
                 "max_tool_rounds": MAX_TOOL_ROUNDS,
                 "model": {"url": ai.ROUTER, "name": self._model, "key": self._key},
-                "mcp_servers": given.servers, "builtin_tools": given.builtin_tools}
+                "mcp_servers": given.servers, "builtin_tools": given.builtin_tools,
+                "file_limit": given.file_limit}
 
     # --- from the program, on its thread
 
