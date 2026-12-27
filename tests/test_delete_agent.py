@@ -215,6 +215,11 @@ def lost(made, path):
     made.platform.lose_answer = ("GET", path)
 
 
+def custom_parts(*numbers):
+    """The sub_agent of an agent of the type custom, as the platform says it: each part has its condition (VC-666)."""
+    return [{"condition": f"review == '{number}'", "sub_agent_id": number} for number in numbers]
+
+
 CHECKS = {
     # 3. the number and the name
     "another agent has the number": (lambda made: made.agent.update(name="other"), "other_agent"),
@@ -235,6 +240,12 @@ CHECKS = {
     # 6. other agents
     "a sub_agent": (lambda made: another(made, sub_agent=[made.number]), "used_by_others"),
     "a sub_agent as an object": (lambda made: another(made, sub_agent=[{"agent_id": made.number}]), "used_by_others"),
+    "a part of a custom agent": (
+        lambda made: another(made, type="custom", sub_agent=custom_parts(another(made), made.number)), "used_by_others"),
+    "a part with a number of its own": (
+        lambda made: another(made, type="custom", sub_agent=[{"id": 7, "sub_agent_id": made.number}]), "used_by_others"),
+    "a custom agent does not say its part": (
+        lambda made: another(made, type="custom", sub_agent=custom_parts(None)), "cannot_tell"),
     "a tool of another agent": (lambda made: another(made, tools={"agents": [{"id": made.number}]}), "used_by_others"),
     "an unknown sub_agent": (lambda made: another(made, sub_agent="104"), "cannot_tell"),
     "unknown tools": (lambda made: another(made, tools=["?"]), "cannot_tell"),
@@ -294,6 +305,13 @@ def test_its_own_parts_in_the_app_do_not_stop_it_and_stay(made):
     app_of(made, agents=[made.number, middle, small])
     assert made.press()["ok"]
     assert {small, middle} <= set(made.platform.agents) and made.number not in made.platform.agents
+
+
+def test_a_custom_agent_of_others_in_the_space_does_not_stop_it(made):
+    """VC-666: with one in the Space, nobody could delete any agent."""
+    group = another(made, type="custom", sub_agent=custom_parts(another(made), another(made)))
+    assert made.is_deleted(made.press())
+    assert group in made.platform.agents
 
 
 def test_at_most_8_agents_are_read_at_the_same_time(made):
