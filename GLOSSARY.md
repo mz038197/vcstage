@@ -70,12 +70,16 @@ An agent of the project that runs on the student's computer, made from an Agent 
 _Avoid_: 本機 agent (its model is not on the computer), Remote Agent, Coding Agent
 
 **這台電腦** (this computer):
-The tools of a PEAS agent that read and write files of the project or run commands. The student ticks them for each agent, and agrees to their warning one time for each agent on each computer. A project folder that moved needs a new agreement. A 網頁提問 cannot use them. The reading of a Skill does not count as 這台電腦.
+The tools of a PEAS agent that read and write files of the project or run commands. The student ticks them for each agent, and agrees to their warning one time for each agent on each computer. A project folder that moved needs a new agreement. A 網頁提問 cannot use them. The reading of a Skill or of the 參考資料 does not count as 這台電腦.
 _Avoid_: 我的工具 (the student writes those), Local Tool (that is a tool of VansPod)
 
 **Skill**:
 A folder in `.peas/skills/` of the project with steps for one kind of job, such as the check of an order. Each PEAS agent of the project can use it, also in a 網頁提問, and the student switches nothing on. The student or the Coding Agent puts it there. It gives the agent no right to run a command. The skills in `.agents/skills/` are mainly for the Coding Agent, and a PEAS agent does not get them as Skills. The vcstage skill there also has rules for the other agents.
 _Avoid_: 技能, 技能卷軸 (the word of peas-agent-skills), 我的工具 (that is a program), Agent 設定 (that says who the agent is), vcstage skill (that has the rules of VCStage for agents)
+
+**參考資料** (reference file):
+A file in `.peas/docs/` of the project that the PEAS agents search before they answer, such as the rules of a class. Each PEAS agent of the project can use it, also in a 網頁提問, and the student switches nothing on. The student or the Coding Agent puts it there. A PEAS agent only reads it with this.
+_Avoid_: 資料 alone (that is mostly the rows of the database), 知識庫, RAG on the screen of the student, Skill (that has steps for one kind of job, and can have files for these steps)
 
 **agent 名單** (agent list):
 The names that the pages of this project can write, and the Remote Agent behind each name. It does not say which page uses an agent: that comes from the files of the pages. The student sees no list to tick. An agent made in the project gets its name and purpose from its Agent 設定. The list can be empty.
