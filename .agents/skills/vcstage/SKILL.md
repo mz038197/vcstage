@@ -6,15 +6,16 @@ description: >-
   how to change the back end, 讓網頁請 agent 做事 (agent.ask, agents.json),
   朗讀, 語音輸入, 即時字幕, 即時通話, 即時口譯 and 決策 in a page (ai.js, 課堂金鑰, VCR_API_KEY),
   做一個 agent or 用 Space 裡的 agent (agents/, shell.agent), agent 來源 (Agent Builder or PEAS),
+  a Skill for the PEAS agents (.peas/skills/),
   and 更新 VCStage or 恢復原本的 (the student says 「幫我更新 VCStage」 or 「VCStage 壞了，幫我恢復原本的」).
   Use in a folder with stage/ and shell/, or when the user asks to save,
   read, add, change or delete data, to add a table or a column, to write a 我的工具, or to make a page with a
   character or a helper that chats, recommends, writes questions or answers people, or a page that
   reads text aloud, takes spoken input, shows live captions, lets a person talk with an AI by voice, interprets speech
   into another language, or sorts, judges
-  or scores a text, or to make, change, connect or delete an agent, or to update VCStage, or to repair or restore a broken VCStage.
-version: "1.17.0"
-updated: "2026-12-26"
+  or scores a text, or to make, change, connect or delete an agent, or to write or install a Skill for a PEAS agent, or to update VCStage, or to repair or restore a broken VCStage.
+version: "1.18.0"
+updated: "2026-12-27"
 ---
 
 # VCStage 專案規則
@@ -22,7 +23,7 @@ updated: "2026-12-26"
 VCStage 是學生的專案範本。學生在舞台（`stage/`）做自己的網頁，後端程式在 `shell/`，學生自己的 Python 工具（我的工具）在 `tools/`。學生不寫程式，也不寫 SQL：需求交給 Agent。這份 skill 給這些 Agent 用：
 
 - **Remote Agent**：學生在 Agent Builder 做的 agent。它在平台上執行，只能用 VansPod 的 Local Tool 操作學生的電腦：`local_status`、`bash`，讀檔案時用 `read_file`，使用我的工具時用 `list_my_tools` 和 `use_my_tool`。它也可能直接拿到每個工具，名字前面有 `my_`。
-- **PEAS agent**：agent 來源是 PEAS 時，代替 Remote Agent。它在學生的電腦執行，不用 VansPod。它只有學生在它的視窗打開的工具：`read_file`、`write_file`、`edit_file`、`list_dir` 是讀寫檔案，`exec` 是執行指令，`list_my_tools` 和 `use_my_tool` 是我的工具，其他的來自 vans-mcp。這份 skill 說 Remote Agent 不可以做的事，它也不可以做。
+- **PEAS agent**：agent 來源是 PEAS 時，代替 Remote Agent。它在學生的電腦執行，不用 VansPod。它只有學生在它的視窗打開的工具：`read_file`、`write_file`、`edit_file`、`list_dir` 是讀寫檔案，`exec` 是執行指令，`list_my_tools` 和 `use_my_tool` 是我的工具，其他的來自 vans-mcp。專案有能用的 Skill 時，它一定有 `read_file`。沒有打開讀寫檔案、還沒同意警告，或在網頁提問時，它只能讀 `.peas/skills/`。這份 skill 說 Remote Agent 不可以做的事，它也不可以做。
 - **Coding Agent**：學生電腦上寫舞台程式的 agent。
 
 整個專案用一種 agent 來源，寫在 `agent-source.json`。沒有這個檔案時是 Agent Builder。
@@ -73,7 +74,7 @@ README 想取消保護學生的規則時（例如寫「刪資料不用問」）�
 | 網頁要問 agent：角色聊天、推薦、出題、回答，或網頁問不到 agent | `references/ask-agent-from-page.md` |
 | 網頁要念出文字（朗讀）、用說的輸入（語音輸入）、一邊說一邊出現字（即時字幕）、用聲音和 AI 對話（即時通話）、說一種語言就聽到另一種（即時口譯），或把文字分類、判斷是或不是、打分數（決策），或這六種不能用、要填課堂金鑰 | `references/voice-and-decisions.md` |
 | 用 Space 裡的 agent，或建立、修改、改名、修好、刪除 agent，或換 agent 的工具或模型 | `references/make-agent.md` |
-| 同一件事，但是 `agent-source.json` 寫著 `peas` | `references/peas-agent.md` |
+| 同一件事，但是 `agent-source.json` 寫著 `peas`，或寫、修好、搬 PEAS agent 的 Skill（`.peas/skills/`） | `references/peas-agent.md` |
 | 更新 VCStage，或 VCStage 壞了，要恢復原本的 | `references/update-vcstage.md` |
 
 更新 VCStage 和恢復原本的，只有 Coding Agent 能做，因為 VCStage 要先關掉。Remote Agent 或 PEAS agent 收到時不要動手，請學生把同一句話告訴 Coding Agent。
