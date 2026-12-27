@@ -29,8 +29,8 @@ LINK_OUT = f"連到 {FOLDER}/ 外面"
 # peas-agent-core refuses each message when its system prompt and the message have more than 50,000 characters, and it does not say
 # which Skill is too long. So there is a limit for one Skill, and one for all of them that leaves room for the rest
 MOST, MOST_TOGETHER = 20_000, 40_000
-TOO_LONG = f"每則訊息要帶的字超過 {MOST:,} 字，請改短，或拿掉 always: true"
-TOO_LONG_TOGETHER = f"和前面的 Skill 加起來超過 {MOST_TOGETHER:,} 字，請改短，或拿掉 always: true"
+TOO_LONG = f"每則訊息要帶的字超過 {MOST:,} 字，請改短"
+TOO_LONG_TOGETHER = f"和前面的 Skill 加起來超過 {MOST_TOGETHER:,} 字，請改短"
 
 
 class Unusable(Exception):

@@ -233,8 +233,8 @@ def test_a_broken_skill_has_its_reason_and_the_agent_gets_nothing_of_it(peas, ma
 
 # --- too long: peas-agent-core refuses each message when its system prompt and the message have more than 50,000 characters
 
-TOO_LONG = "每則訊息要帶的字超過 20,000 字，請改短，或拿掉 always: true"
-TOO_LONG_TOGETHER = "和前面的 Skill 加起來超過 40,000 字，請改短，或拿掉 always: true"
+TOO_LONG = "每則訊息要帶的字超過 20,000 字，請改短"
+TOO_LONG_TOGETHER = "和前面的 Skill 加起來超過 40,000 字，請改短"
 
 
 def always(length):
