@@ -12,6 +12,7 @@ from fake_router_oauth import LINKED_KEY
 from fake_vans_mcp import PNG, FakeVansMcp
 from peas_project import peas  # noqa: F401 (a fixture)
 from test_agent_source import CAPTAIN, words
+from test_chat_images import image
 from test_peas_my_tools import SNACK
 
 from shell import peas_client, peas_tools, server
@@ -42,7 +43,7 @@ def test_a_start_that_does_not_say_the_file_limit_makes_no_agent(program, wrong)
     """It must not mean that there is no limit, so the program ends."""
     start = {"kind": "start", "id": "1", "chat_file": None, "workspace": str(program.root), "project": str(program.root),
              "instructions": "x", "message": "你好", "max_tool_rounds": 1, "model": {"url": program.router.url, "name": "x", "key": "x"},
-             "mcp_servers": {}, "builtin_tools": ["read_file"]}
+             "mcp_servers": {}, "builtin_tools": ["read_file"], "images": [], "max_images": 1}
 
     def says(start):
         """The kinds of the messages of the program. Its stdin stays open until its last word: the end of stdin ends it too."""
@@ -66,6 +67,14 @@ def test_the_agent_keeps_no_file_of_the_test_in_step_4(program):
     test, chat = program._notes("made.jsonl")
     assert (test["session_file"], test["save_session"], test["long_term_memory"]) == (None, False, False)
     assert chat["session_file"] and chat["save_session"] is True
+
+
+def test_the_agent_gets_the_images_and_how_many_of_the_chat_count(program):
+    program.say("看", images=[image(), image()])
+    program.say("你好")
+    first, second = program._notes("images.jsonl")
+    assert len(first) == 2 and all(path.startswith(".vcstage/") for path in first) and second == []
+    assert [made["max_images"] for made in program._notes("made.jsonl")] == [10, 10]
 
 
 def test_a_stop_gets_to_the_agent(program):

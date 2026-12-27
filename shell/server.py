@@ -1441,14 +1441,11 @@ def delete_session(body: SessionBody):
     return {"ok": True}
 
 
-def images_of(body: ChatBody, source: ChatSource) -> list[chat_images.Image]:
+def images_of(body: ChatBody) -> list[chat_images.Image]:
     try:
-        images = chat_images.check(body.images)
+        return chat_images.check(body.images)
     except chat_images.BadImages as e:
         raise ApiError(400, str(e), "bad_images") from e
-    if images and source is not AGENT_BUILDER:   # the screen shows no button there
-        raise ApiError(400, "PEAS 的 agent 還不能看圖片。請拿掉圖片，再送一次。", "bad_images")
-    return images
 
 
 @app.post("/api/chat")
@@ -1466,7 +1463,7 @@ def chat(body: ChatBody, request: Request):
         if body.app_id is not None and body.app_id != app_id:
             raise ApiError(409, "你在另一個分頁換人了。請再看一次和誰聊。", "partner_changed")
         after_stop = body.after_stop and not body.test   # no note for the settings test
-        images = [] if body.test else images_of(body, source)   # before a new Session
+        images = [] if body.test else images_of(body)   # before a new Session
         if body.test:
             own_id = () if source is AGENT_BUILDER else (PAGE_PREFIX + uuid.uuid4().hex,)   # with it, PEAS keeps nothing
             session_id = call_chat(source, c.create_session, space, app_id, "設定測試", *own_id)

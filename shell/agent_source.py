@@ -23,7 +23,7 @@ FEATURES = {
     # tool_links: step 3 has the tools of the Space
     # images: the student can send 圖片 in the chat
     # router_link: step 3 has vans-mcp, with 連結 and 撤銷 (router_link.py)
-    PEAS: ("agent_list", "router_link"),
+    PEAS: ("agent_list", "router_link", "images"),
 }
 
 

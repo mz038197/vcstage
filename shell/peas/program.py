@@ -55,7 +55,7 @@ def load():
                 workspace=start["workspace"], project_root=start["project"], host_context=start["instructions"],
                 builtin_tools=start["builtin_tools"],
                 tool_check=lambda tool, args: peas_files.refusal(start["project"], tool, args, skills_only=skills_only),
-                max_tool_rounds=start["max_tool_rounds"],
+                max_tool_rounds=start["max_tool_rounds"], max_images=start["max_images"],
                 long_term_memory=False, session_file=start["chat_file"], save_session=start["chat_file"] is not None,
                 mcp_servers=start["mcp_servers"])
             for server, why in agent.mcp_failed.items():
@@ -66,8 +66,8 @@ def load():
                 for name in given["tools"]:
                     if name in agent.runtime.tools:
                         agent.runtime.tools[name] = Tool(agent.runtime.tools[name], start, server, reply)
-            agent.chat(start["message"], on_token=reply.text, on_reasoning=lambda _text: reply.thinking(),
-                       on_tool_event=on_tool, stop=stop)
+            agent.chat(start["message"], image_paths=start["images"], on_token=reply.text,
+                       on_reasoning=lambda _text: reply.thinking(), on_tool_event=on_tool, stop=stop)
         except openai.APIStatusError as error:
             raise Failed(protocol.REFUSED, error, error.status_code, error.code)
         except (openai.APITimeoutError, httpx.TimeoutException) as error:   # before the next one: it is a part of it

@@ -99,20 +99,13 @@ def test_an_image_that_nobody_can_use_is_refused_before_anything_is_sent(platfor
     assert platform.calls == []   # also no new Session
 
 
-def test_peas_refuses_an_image_for_now(platform, monkeypatch):
-    monkeypatch.setattr(server, "MOCK", True)
-    agent_source.choose(server.AGENTS_FILE.parent, "peas", {})
-    [error] = send(images=[image()])
-    assert error["code"] == "bad_images" and "PEAS" in error["error"]
-
-
-def test_only_agent_builder_shows_the_button_for_an_image(platform, monkeypatch):
+def test_both_sources_show_the_button_for_an_image(platform, monkeypatch):
     def features():
         return this_computer().get("/api/status").json()["source"]["features"]
     assert "images" in features()
     monkeypatch.setattr(server, "MOCK", True)
     agent_source.choose(server.AGENTS_FILE.parent, "peas", {})
-    assert "images" not in features()
+    assert "images" in features()
 
 
 # --- the 對話記錄
@@ -193,3 +186,14 @@ def test_the_mock_keeps_the_image_after_a_stop(mock_platform):  # noqa: F811
     stop()
     thread.join(5)
     assert reopen() == [{"role": "user", "text": "這是什麼？", "images": [image()]}]
+
+
+def test_the_mock_of_peas_keeps_the_image_too(mock_platform, tmp_path, monkeypatch):  # noqa: F811
+    from shell import mock
+    monkeypatch.setattr(mock, "STEP_SECONDS", 0)
+    monkeypatch.setattr(server, "AGENTS_FILE", tmp_path / "agents.json")
+    monkeypatch.setattr(server, "MOCK", True)
+    monkeypatch.setattr(server.STATE, "peas", None)
+    agent_source.choose(server.AGENTS_FILE.parent, "peas", {})
+    assert send(images=[image()])[-1] == {"done": True}
+    assert reopen()[0] == {"role": "user", "text": "這是什麼？", "images": [image()]}
