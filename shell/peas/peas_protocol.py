@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 
-VERSION = 5   # change it with each change that the other side must know. An update of VCStage can bring a new program
+VERSION = 6   # change it with each change that the other side must know. An update of VCStage can bring a new program
 NONE = type(None)
 FIELDS = {
     # chat_file: the program keeps the chat there. None: it keeps nothing. workspace: a folder that only PEAS uses.
@@ -26,7 +26,8 @@ FIELDS = {
     "start": {"id": str, "chat_file": (str, NONE), "workspace": str, "project": str, "instructions": str, "message": str,
               "max_tool_rounds": int, "model": dict,   # model: {url, name, key}
               "mcp_servers": dict,   # name: {url, headers, tools}. tools: the only ones that the agent gets
-              "builtin_tools": list},   # names of tools of peas-agent-core. The file tools have the limits of peas_files.py
+              "builtin_tools": list,   # names of tools of peas-agent-core. The file tools have the limits of peas_files.py
+              "file_limit": str},   # what the file tools can use. A start without it is refused: it never means "no limit"
     "stop": {"id": str},
     "ready": {"protocol": int},
     "cannot_start": {"error_type": str},
@@ -50,8 +51,10 @@ MCP_SERVER = {"url": str, "headers": dict, "tools": list}
 DONE, STOPPED, ROUND_LIMIT = "done", "stopped", "round_limit"   # reason
 # category. REFUSED: the router answered with an error, and status and code say which one
 REFUSED, NETWORK, TIMEOUT, TOO_LONG, NOT_SAVED, FAILED = "refused", "network", "timeout", "too_long", "not_saved", "failed"
-CHOICES = {("end", "reason"): (DONE, STOPPED, ROUND_LIMIT), ("tool", "phase"): ("start", "end"),
-           ("error", "category"): (REFUSED, NETWORK, TIMEOUT, TOO_LONG, NOT_SAVED, FAILED)}
+# file_limit. ONLY_SKILLS: they only read, and only in .peas/skills/. PROJECT: the student agreed to 讀寫檔案
+ONLY_SKILLS, PROJECT = "only_skills", "project"
+CHOICES = {("start", "file_limit"): (ONLY_SKILLS, PROJECT), ("end", "reason"): (DONE, STOPPED, ROUND_LIMIT),
+           ("tool", "phase"): ("start", "end"), ("error", "category"): (REFUSED, NETWORK, TIMEOUT, TOO_LONG, NOT_SAVED, FAILED)}
 
 
 def encode(kind: str, **fields) -> bytes:

@@ -3,6 +3,7 @@ builtin tools of peas-agent-core that the agent gets with one message, and what 
 
 這台電腦 is only for an agent whose warning the student agreed to on this computer (peas_agreement.py). The ticks come with
 git, and the Coding Agent can change them, so a tick alone is not enough. Its file tools also have limits: peas/peas_files.py.
+The Skills need no tick (docs/adr/0019): with one, each agent gets read_file, but only for the files of the Skills.
 
 servers() is asked again for each message, because the address, the code, the key and the choices of the student can change.
 The code and the linked key go only through stdin to the PEAS program (peas/peas_protocol.py): this file never puts them into a
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Protocol
 
-from . import peas_agreement, peas_choices, peas_vans_mcp
+from . import peas_agreement, peas_choices, peas_skills, peas_vans_mcp
 from .agent_tools import VANS_MCP_HOST
 from .agent_work import Stop
 from .peas import peas_protocol as protocol
@@ -27,8 +28,9 @@ FROM_PEAS = "X-VCStage-From-PEAS"   # so that the tool port does not take it for
 VANS_MCP_URL = f"https://{VANS_MCP_HOST}/mcp/"   # a test puts another address here
 # The keys in peas_choices.py, and what a new agent has
 NEW_AGENT = {"my_tools": True, "files": False, "commands": False, "vans_mcp": []}
+READ = "read_file"   # the only builtin tool that an agent can also get without 這台電腦
 # 這台電腦: the tick, and the builtin tools of peas-agent-core that it gives. The other ones, such as its web tools, are for nobody
-THIS_COMPUTER = {"files": ["read_file", "write_file", "edit_file", "list_dir"], "commands": ["exec"]}
+THIS_COMPUTER = {"files": [READ, "write_file", "edit_file", "list_dir"], "commands": ["exec"]}
 WARNING = ("agent 用這些工具以前不會再問你。執行指令可能會刪掉或改掉專案外的檔案，也讀得到放密鑰的檔案，例如 .env。"
            "讀寫檔案可以改這個專案的程式和設定，包括這裡的勾選。網頁、檔案或別人的訊息裡的文字，也可能讓 agent 這樣做。"
            "這是你自己的電腦，要由你自己承擔。")
@@ -50,10 +52,11 @@ MyToolsPort = Callable[[], tuple[Port | None, str]]   # the open tool port, or N
 
 @dataclass
 class Given:
-    """servers and builtin_tools: "mcp_servers" and "builtin_tools" of a start. notices: what the student must know before the
-    answer. asks: the student did not agree to 這台電腦 yet (NOT_AGREED). about: what the agent must know about its tools."""
+    """servers, builtin_tools and file_limit: "mcp_servers", "builtin_tools" and "file_limit" of a start. notices: what the
+    student must know before the answer. asks: the student did not agree to 這台電腦 yet (NOT_AGREED). about: what the agent must know about its tools."""
     servers: dict[str, dict] = field(default_factory=dict)
     builtin_tools: list[str] = field(default_factory=list)
+    file_limit: str = protocol.ONLY_SKILLS
     asks: bool = False
     notices: list[str] = field(default_factory=list)
     about: list[str] = field(default_factory=list)
@@ -61,7 +64,19 @@ class Given:
 
 def servers(root: Path, file: str, my_tools_port: MyToolsPort, key: str, *, this_computer: bool) -> Given:
     """What the agent of this Agent 設定 can use now. key: the linked one (router_link.py). Only vans-mcp gets it.
-    this_computer: True only for the chat with the student. A 網頁提問 never gets these tools, also when they are ticked."""
+    this_computer: True only for the chat with the student. A 網頁提問 never gets these tools, also when they are ticked.
+    The Skills do not depend on the choices, so a broken file of the choices does not take them away."""
+    given = _chosen(root, file, my_tools_port, key, this_computer)
+    skills = peas_skills.read(root).usable
+    if skills:
+        given.about.append(peas_skills.about(skills))
+        if READ not in given.builtin_tools:   # then file_limit is ONLY_SKILLS
+            given.builtin_tools = [READ, *given.builtin_tools]
+    return given
+
+
+def _chosen(root: Path, file: str, my_tools_port: MyToolsPort, key: str, this_computer: bool) -> Given:
+    """What the student switched on for this agent."""
     given = Given()
     try:
         choices = read(root, file)
@@ -78,6 +93,8 @@ def servers(root: Path, file: str, my_tools_port: MyToolsPort, key: str, *, this
     if this_computer and ticked:
         if peas_agreement.has(root, file):
             given.builtin_tools = ticked
+            if choices["files"]:
+                given.file_limit = protocol.PROJECT
         else:
             given.asks = True
     known = peas_vans_mcp.known(choices["vans_mcp"])
