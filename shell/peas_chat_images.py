@@ -2,8 +2,7 @@
 next to the chat file <id>.jsonl. Only VCStage writes them. The program gets their paths, and peas-agent-core keeps these paths in
 the chat file. They start at the project folder, so the images are still there after the student moves the project.
 
-A command of an agent can change the chat file and the folder. So a path from there opens only a file that VCStage itself
-could have written for this Session, and no link leads to another place.
+A path in the chat file opens only an image that VCStage itself could have written for this Session, and never through a link.
 """
 
 from __future__ import annotations
@@ -20,7 +19,7 @@ from .chat_images import LARGEST, Image, read
 
 ENDS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}   # peas-agent-core knows the format from it
 KINDS = {end: mime_type for mime_type, end in ENDS.items()}
-NAME = re.compile(r"[0-9a-f]{32}(\.jpg|\.png|\.webp)")
+NAME = re.compile(r"[0-9a-f]{16}(\.jpg|\.png|\.webp)")
 
 
 def folder(chat: Path) -> Path:
@@ -39,9 +38,9 @@ def save(chat: Path, images: Sequence[Image]) -> list[str]:
     if _is_link(folder(chat)):
         folder(chat).unlink()
     folder(chat).mkdir(parents=True, exist_ok=True)
-    paths = []
+    paths = []   # short names: Windows limits a path
     for image in images:
-        name = uuid.uuid4().hex + ENDS[image.mime_type]
+        name = uuid.uuid4().hex[:16] + ENDS[image.mime_type]
         (folder(chat) / name).write_bytes(image.data)
         paths.append(in_project(chat, name))
     return paths

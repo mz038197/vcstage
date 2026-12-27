@@ -125,7 +125,7 @@ class RealPeas:
 
     def delete_chats(self, place, file) -> None:
         folder = chats_folder(self._root(), file)
-        gone = folder.with_name(f"{file}-deleted-{uuid.uuid4().hex}")   # no Agent 設定 can have this name
+        gone = folder.with_name(f"-{uuid.uuid4().hex[:8]}")   # no Agent 設定 can have this name. Short: Windows limits a path
         with self._lock:
             self._put_away(folder, gone)
             for chat in [chat for chat in self._chats.values() if chat.ids == (place, file)]:

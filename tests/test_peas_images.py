@@ -260,7 +260,7 @@ def test_the_next_message_removes_the_image_that_a_crash_left(peas):
     """VCStage ended between the image and the row of the message."""
     peas.say("看", images=[image()])
     [kept] = files(peas)
-    kept.with_name("0" * 32 + ".jpg").write_bytes(JPEG)
+    kept.with_name("0" * 16 + ".jpg").write_bytes(JPEG)
     peas.restart()
     assert images(peas, "看") == [[image()]]   # it is the open one again
     peas.say("再來")
