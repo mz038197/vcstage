@@ -259,7 +259,7 @@ body.elsewhere :is(.chatpane,.settingspane,#conn-chip .gear){display:none}
 body.elsewhere #conn-chip{cursor:default;border-color:var(--line2);color:var(--ink2)}
 
 /* the dock shows either the chat or the connection settings */
-.chatpane{flex:1;min-height:0;display:flex;flex-direction:column}
+.chatpane{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
 .settingspane{display:none;flex:1;overflow-y:auto;padding:12px 2px 24px}
 .settingspane .card{padding:12px 13px}
 body.settings-open .chatpane{display:none}
@@ -362,7 +362,12 @@ body:is(.needs-login,.elsewhere) #page-hint{display:none}
 .image-tray{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0 0;border-top:1px solid var(--line)}
 .image-tray[hidden]{display:none}
 .image-tray:not([hidden]) + .composer{border-top:0}
-.image-tray p{margin:0;font-size:12.5px;color:var(--ink2)}
+.image-tray p{margin:0;font-size:12.5px;color:var(--ink2);white-space:pre-line;min-width:0;overflow-wrap:anywhere}
+/* While a file is dragged over the page. The mouse goes through it, to what is below */
+.image-drop{position:absolute;inset:8px 0;z-index:25;display:flex;align-items:center;justify-content:center;pointer-events:none;
+            background:var(--accent-soft);opacity:.92;border:2px dashed var(--accent);border-radius:12px;
+            color:var(--accent);font-size:15px;font-weight:600}
+.image-drop[hidden]{display:none}
 .thumb{position:relative;display:inline-flex}
 .thumb img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line2);background:#fff}
 .thumb button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;padding:0;border:1px solid var(--line2);border-radius:50%;

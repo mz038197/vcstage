@@ -17,6 +17,7 @@ KINDS = {   # how the content of each kind starts
     "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
     "image/webp": lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP",
 }
+NO_TEXT = "請看這張圖片。"   # the text of a message that has only images. The screen shows the same one (static/js/chat-images.js)
 TOO_MANY = f"一則訊息最多 {MOST} 張圖片。請拿掉幾張，再送一次。"
 WRONG_KIND = "這種圖片不能用。請另存成 JPG，再選一次。"
 TOO_LARGE = f"圖片太大，一張最多 {LARGEST // 1024 // 1024} MB。請換一張小一點的。"
@@ -46,6 +47,11 @@ def check(given) -> list[Image]:
     if len(given) > MOST:
         raise BadImages(TOO_MANY)
     return [_check_one(one) for one in given]
+
+
+def text_of(message: str, images: list[Image]) -> str:
+    """The text that the agent gets: a message with images always has one."""
+    return NO_TEXT if images and not message.strip() else message
 
 
 def _check_one(one) -> Image:

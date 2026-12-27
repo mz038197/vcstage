@@ -12,12 +12,18 @@ let onDelete = async () => ({ ok: true });   // the answer of a delete
 let hold = null;       // a promise: the browser reads no image before it
 let nextUrl = 1;
 
-const file = (width, height, more = {}) => ({ name: "a.png", type: "image/png", size: 100, width, height, ...more });
+// How the content of a file starts, one sign for each byte
+const START = { png: "\x89PNG\r\n\x1a\n", jpg: "\xff\xd8\xff\xe0", webp: "RIFF\x10\0\0\0WEBPVP8 ", heic: "\0\0\0\x18ftypheic", gif: "GIF89a", pdf: "%PDF-1.7", zeros: "\0".repeat(20) };
+const file = (width, height, more = {}) => ({ name: "a.png", type: "image/png", size: 100, starts: START.png, width, height,
+  slice(from, to){ return { arrayBuffer: async () => Uint8Array.from(this.starts.slice(from, to), sign => sign.charCodeAt(0)).buffer }; }, ...more });
+const heic = (name = "IMG_1.HEIC", more = {}) => file(9, 9, { name, type: "", starts: START.heic, ...more });
+const listeners = {};   // of the window
 const element = id => ({
   id, innerHTML: "", textContent: "", hidden: false, disabled: false, dataset: {}, style: {}, scrollTop: 0, scrollHeight: 0, children: [], value: "",
-  classList: { add() {}, remove() {}, toggle() {} }, contains: () => false, closest: () => null, querySelector: () => null, querySelectorAll: () => [],
+  classList: { names: new Set(), add(name) { this.names.add(name); }, remove(name) { this.names.delete(name); }, contains(name) { return this.names.has(name); },
+    toggle(name, on = !this.names.has(name)) { this.names[on ? "add" : "delete"](name); } }, contains: () => false, closest: () => null, querySelector: () => null, querySelectorAll: () => [],
   getBoundingClientRect: () => ({ top: 0, bottom: 0, left: 0, width: 0, height: 0 }), scrollIntoView() {}, before() {},
-  addEventListener() {}, replaceChildren() {}, focus() { page.document.activeElement = this; }, click() { this.clicked = true; },
+  listeners: {}, addEventListener(name, act) { this.listeners[name] = act; }, replaceChildren() {}, focus() { page.document.activeElement = this; }, click() { this.clicked = true; },
 });
 function canvas(){
   const one = { drawn: [], getContext: () => ({
@@ -31,7 +37,7 @@ const page = {
   console, Date, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams, AbortController, TextDecoderStream, atob, Blob, Uint8Array,
   URL: { createObjectURL: blob => { const url = `blob:${nextUrl++}`; openUrls.add(url); page.lastBlob = blob; return url; }, revokeObjectURL: url => openUrls.delete(url) },
   localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-  addEventListener() {}, ResizeObserver: class { observe() {} },
+  addEventListener(name, act) { listeners[name] = act; }, ResizeObserver: class { observe() {} },
   createImageBitmap: async (one, options) => {
     if (hold) await hold;
     if (!one.width) throw new Error("not an image");
@@ -61,6 +67,7 @@ const page = {
   },
 };
 page.window = page;
+page.document.getElementById("image-drop").hidden = true;   // as in index.html
 vm.createContext(page);
 const html = fs.readFileSync(path.join(process.argv[2], "..", "index.html"), "utf-8");
 for (const [, name] of html.matchAll(/<script src="\/static\/([^"]+)"/g)){   // in the order of the page
@@ -74,6 +81,22 @@ const start = async () => { run("wireDock()"); await run("loadStatus()"); await 
 const choose = async (...files) => { boxes["image-file"].files = files; boxes["image-file"].onchange(); await settle(); };
 const send = async text => { boxes.dmsg.value = text; boxes.dsend.onclick(); await settle(); await settle(); };
 const tray = () => boxes["image-tray"].innerHTML;
+// An event of the browser. prevented: the browser does not do what it usually does.
+const event = more => ({ prevented: false, preventDefault() { this.prevented = true; }, ...more });
+const paste = async (text, ...files) => {
+  const ev = event({ target: boxes.dmsg, clipboardData: { files, types: files.length ? ["Files"] : [], getData: kind => kind === "text/plain" ? text : "<b>html</b>" } });
+  boxes.chatpane.listeners.paste(ev);
+  await settle();
+  return ev;
+};
+const CHAT_PANE = { inChat: true }, ELSEWHERE = {};   // where the mouse is
+const drag = async (name, target, files, types = ["Files"]) => {
+  boxes.chatpane.contains = one => !!one.inChat;
+  const ev = event({ type: name, target, dataTransfer: { types, files, dropEffect: "copy" } });
+  listeners[name](ev);
+  await settle();
+  return ev;
+};
 const pictures = html => (html.match(/<img /g) || []).length;
 const jpeg = size => ({ mime_type: "image/jpeg", data: btoa(`jpeg-${size}`) });
 
@@ -175,12 +198,216 @@ const tests = {
     await start();
     await choose(file(1, 1), file(2, 2));
     assert.ok(!boxes["image-add"].disabled);
+    assert.doesNotMatch(boxes["image-add"].title, /最多/);
     await choose(file(3, 3), file(4, 4));
     assert.equal(pictures(tray()), 3);
+    assert.match(boxes["image-add"].title, /最多 3 張/);
     assert.ok(boxes["image-add"].disabled);
     await send("看");
     assert.deepEqual(sent[0].images, [jpeg("1x1"), jpeg("2x2"), jpeg("3x3")]);
     assert.ok(!boxes["image-add"].disabled);
+  },
+
+  async files_over_three_stay_out_and_the_chat_says_so(){
+    await start();
+    await choose(file(1, 1), file(2, 2), file(3, 3));
+    assert.doesNotMatch(tray(), /role="status"/);
+    run("removeImage(2)");
+    await choose(file(4, 4), file(5, 5), file(6, 6));
+    assert.equal(pictures(tray()), 3);
+    assert.match(tray(), /一則訊息最多 3 張圖片，其他的沒有放進去。/);
+    run("removeImage(0)");
+    assert.doesNotMatch(tray(), /沒有放進去/);
+    await send("看");
+    assert.deepEqual(sent[0].images, [jpeg("2x2"), jpeg("4x4")]);
+  },
+
+  // ---------- paste
+  async a_pasted_screenshot_is_an_image(){
+    await start();
+    assert.ok((await paste("", file(7, 7))).prevented);
+    assert.equal(pictures(tray()), 1);
+  },
+
+  async pasted_text_is_text_also_with_a_picture_of_it(){   // Word and Excel give both
+    await start();
+    assert.ok(!(await paste("你好")).prevented);
+    assert.ok(!(await paste("你好", file(7, 7))).prevented);
+    assert.equal(pictures(tray()), 0);
+    assert.ok((await paste(" \r\n", file(7, 7))).prevented);   // only an image, out of Word
+    assert.equal(pictures(tray()), 1);
+  },
+
+  // ---------- drag
+  async an_image_can_be_dropped_on_the_chat(){
+    await start();
+    const over = await drag("dragover", CHAT_PANE, []);
+    assert.ok(over.prevented);
+    assert.equal(over.dataTransfer.dropEffect, "copy");
+    assert.equal(boxes["image-drop"].hidden, false);
+    assert.ok((await drag("drop", CHAT_PANE, [file(7, 7), file(8, 8)])).prevented);
+    assert.equal(boxes["image-drop"].hidden, true);
+    assert.equal(pictures(tray()), 2);
+    assert.equal(page.document.activeElement, boxes.dmsg);   // the text comes next
+  },
+
+  async the_browser_does_not_open_an_image_beside_the_chat(){
+    await start();
+    const over = await drag("dragover", ELSEWHERE, []);
+    assert.ok(over.prevented);
+    assert.equal(over.dataTransfer.dropEffect, "none");
+    assert.equal(boxes["image-drop"].hidden, false);   // the student sees where it can go
+    assert.ok((await drag("drop", ELSEWHERE, [file(7, 7)])).prevented);
+    assert.equal(pictures(tray()), 0);
+  },
+
+  async a_drag_of_text_or_a_link_is_the_same_as_before(){
+    await start();
+    for (const types of [["text/plain"], ["text/uri-list", "text/html"]])
+      for (const name of ["dragenter", "dragover", "drop"]) assert.ok(!(await drag(name, CHAT_PANE, [], types)).prevented);
+    assert.equal(boxes["image-drop"].hidden, true);
+  },
+
+  async a_small_picture_in_the_box_cannot_be_dragged(){   // the browser gives it as a file: a drop makes a second one
+    await start();
+    await choose(file(7, 7));
+    assert.match(tray(), /<img draggable="false"/);
+  },
+
+  async the_place_to_drop_goes_away_when_the_drag_leaves(){
+    await start();
+    await drag("dragover", CHAT_PANE, []);
+    await new Promise(resolve => setTimeout(resolve, 900));
+    assert.equal(boxes["image-drop"].hidden, true);
+  },
+
+  async a_drag_over_the_page_of_the_student_only_shows_the_place(){
+    await start();
+    const pageOfStudent = element("page");
+    page.document.getElementById("stage").contentDocument = pageOfStudent;
+    run("noteDragOfStage()");
+    const ev = event({ target: ELSEWHERE, dataTransfer: { types: ["Files"], files: [], dropEffect: "move" } });
+    pageOfStudent.listeners.dragover(ev);
+    assert.equal(boxes["image-drop"].hidden, false);
+    assert.ok(!ev.prevented);
+    assert.equal(ev.dataTransfer.dropEffect, "move");
+    assert.deepEqual(Object.keys(pageOfStudent.listeners), ["dragover"]);
+  },
+
+  // ---------- a file that cannot be used
+  async a_wrong_kind_of_file_says_save_it_as_jpg(){
+    await start();
+    for (const one of [heic(), heic("a.jpg", { type: "image/jpeg" }), file(5, 5, { name: "a.gif", type: "image/gif", starts: START.gif }),
+                       file(0, 0, { name: "a.pdf", type: "application/pdf", starts: START.pdf })]){
+      await choose(one);
+      assert.equal(pictures(tray()), 0, one.name);
+      assert.ok(tray().includes(`「${one.name}」的格式不能用。請另存成 JPG，再放一次。`), tray());
+    }
+  },
+
+  async the_content_decides_and_not_the_name(){
+    await start();
+    await choose(file(1, 1, { name: "a", type: "", starts: START.jpg }), file(2, 2, { name: "a.heic", type: "image/heic", starts: START.webp }));
+    assert.equal(pictures(tray()), 2);
+    assert.doesNotMatch(tray(), /role="status"/);
+  },
+
+  async a_broken_jpg_does_not_open(){
+    await start();
+    await choose(file(0, 0, { name: "壞.jpg", type: "image/jpeg", starts: START.zeros }), file(0, 0, { name: "空.png", size: 0, starts: "" }));
+    assert.match(tray(), /「壞\.jpg」等 2 個檔案打不開。請換一張，再試一次。/);
+    await choose(file(1, 1, { name: "folder", type: "", slice: () => ({ arrayBuffer: async () => { throw new Error("a folder"); } }) }));
+    assert.match(tray(), /「folder」打不開/);
+  },
+
+  async a_file_can_have_20_mb_and_not_more(){
+    await start();
+    const most = 20 * 1024 * 1024;
+    await choose(file(1, 1, { size: most }), file(2, 2, { name: "大.png", size: most + 1 }));
+    assert.equal(pictures(tray()), 1);
+    assert.match(tray(), /「大\.png」太大，一張最多 20 MB。請換一張小一點的。/);
+  },
+
+  async bad_files_do_not_stop_the_good_ones(){
+    await start();
+    await choose(heic("<b>.heic"), file(1, 1), file(0, 0, { name: "壞.png" }), file(2, 2), file(3, 3, { name: "大.png", size: 1e9 }), heic("2.heic"), file(3, 3), file(4, 4));
+    const shown = tray();
+    assert.equal(pictures(shown), 3);
+    for (const text of ["「&lt;b&gt;.heic」等 2 個檔案的格式不能用", "「壞.png」打不開", "「大.png」太大", "其他的沒有放進去"]) assert.ok(shown.includes(text), text);
+    await send("看");
+    assert.deepEqual(sent[0].images, [jpeg("1x1"), jpeg("2x2"), jpeg("3x3")]);
+    assert.doesNotMatch(tray(), /role="status"/);
+  },
+
+  async a_file_added_soon_after_a_bad_one_does_not_hide_the_reason(){
+    await start();
+    boxes["image-file"].files = [heic()];
+    boxes["image-file"].onchange();
+    await choose(file(1, 1));
+    assert.equal(pictures(tray()), 1);
+    assert.match(tray(), /IMG_1\.HEIC/);
+  },
+
+  // ---------- a message with no text
+  async an_image_with_no_text_goes_with_the_usual_text(){
+    await start();
+    await choose(file(1, 1), file(2, 2));
+    await send("  ");
+    assert.equal(sent[0].message, "請看這張圖片。");
+    assert.equal(sent[0].images.length, 2);
+    assert.match(boxes.messages.innerHTML, /<\/span>請看這張圖片。<\/div>/);
+  },
+
+  async with_no_text_and_no_image_nothing_goes(){
+    await start();
+    await send("  ");
+    assert.equal(sent.length, 0);
+    await choose(file(1, 1));
+    server.features = ["agent_list"];   // a source without images: the one in the box is not on the screen
+    await run("loadStatus()");
+    await send("");
+    assert.equal(sent.length, 0);
+  },
+
+  async when_nobody_got_it_the_usual_text_does_not_come_into_the_box(){
+    server.reply = [{ error: "你在另一個分頁換人了。", code: "partner_changed" }];
+    await start();
+    await choose(file(5, 5));
+    await send("");
+    assert.equal(sent.length, 1);
+    assert.equal(boxes.dmsg.value, "");
+    assert.equal(pictures(tray()), 1);
+  },
+
+  // ---------- the next message
+  async the_student_can_add_images_during_a_reply_but_not_send_them(){
+    await start();
+    let end;
+    page.streamChat = (body, on) => { sent.push(JSON.parse(JSON.stringify(body))); return new Promise(resolve => { end = () => { on({ delta: "好" }); resolve(); }; }); };
+    await send("第一則");
+    await paste("", file(5, 5));
+    boxes.dmsg.value = "下一則";
+    assert.equal(boxes["image-add"].disabled, false);
+    boxes.dmsg.onkeydown({ key: "Enter" });
+    await settle();
+    assert.equal(sent.length, 1);
+    run("stopChat()");   // the next message stays, also after 停止
+    end();
+    await settle(); await settle();
+    assert.equal(pictures(tray()), 1);
+    await send("下一則");
+    assert.deepEqual(sent[1].images, [jpeg("5x5")]);
+  },
+
+  async a_new_chat_and_another_agent_keep_the_text_and_the_images(){
+    await start();
+    await choose(file(5, 5));
+    boxes.dmsg.value = "等一下";
+    await run("newChat()");
+    await run(`talkTo({ app_id: "77", name: "廚師" })`);
+    await run("loadSessions(true)");
+    assert.equal(boxes.dmsg.value, "等一下");
+    assert.equal(pictures(tray()), 1);
   },
 
   // ---------- the 對話記錄
@@ -290,8 +517,23 @@ const tests = {
     await run("loadSessions(true)");
     assert.equal(boxes["image-add"].hidden, true);
     assert.equal(boxes["image-tray"].hidden, true);
+    assert.ok(!(await paste("", file(6, 6))).prevented);
+    await drag("dragover", CHAT_PANE, []);
+    assert.equal(boxes["image-drop"].hidden, true);
+    assert.ok((await drag("drop", CHAT_PANE, [file(7, 7)])).prevented);   // and the browser does not open it
+    assert.equal(boxes["image-tray"].hidden, true);
     await send("你好");
     assert.ok(!("images" in sent[0]));
+  },
+
+  async when_nobody_can_write_no_image_comes_in(){
+    await start();
+    for (const why of [`document.body.classList.add("needs-login")`, `document.body.classList.remove("needs-login"); PARTNER_GONE = true; syncSessions()`]){
+      run(why);
+      assert.ok((await drag("drop", CHAT_PANE, [file(7, 7)])).prevented);
+      await paste("", file(7, 7));
+      assert.equal(pictures(tray()), 0);
+    }
   },
 
   async the_settings_test_sends_no_image(){

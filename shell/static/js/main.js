@@ -223,8 +223,10 @@ async function boot(){
   wireChrome(); wireDock(); wireAuth(); wireLights(); watchStage();
   document.getElementById("stage").addEventListener("load", styleStageScrollbars);
   document.getElementById("stage").addEventListener("load", noteKeysOfStage);
+  document.getElementById("stage").addEventListener("load", noteDragOfStage);
   styleStageScrollbars();   // the first page may be loaded already
   noteKeysOfStage();
+  noteDragOfStage();
   document.getElementById("tools-link").innerHTML = icon("tool") + "<span>我的工具</span>";
   await Promise.all([loadPages(), loadToolsPage()]);
   showPage();
