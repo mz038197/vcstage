@@ -1,6 +1,6 @@
 # The agents of a project come from Agent Builder or from PEAS
 
-Status: accepted (VC-553). For PEAS, it amends ADR 0002, ADR 0005, ADR 0006, ADR 0008, ADR 0010, ADR 0012 and ADR 0013. It also amends the model rule of ADR 0012 for both sources. Vans agreed to the main decisions on 2026-12-25 (comments 11350, 11354 and 11360 on VC-553). ADR 0015 adds 即時字幕. It uses the 課堂金鑰 and the model as this ADR says for 朗讀, 語音輸入 and 決策, but only with an OpenAI model.
+Status: accepted (VC-553). For PEAS, it amends ADR 0002, ADR 0005, ADR 0006, ADR 0008, ADR 0010, ADR 0012 and ADR 0013. It also amends the model rule of ADR 0012 for both sources. Vans agreed to the main decisions on 2026-12-25 (comments 11350, 11354 and 11360 on VC-553). ADR 0015 adds 即時字幕. It uses the 課堂金鑰 and the model as this ADR says for 朗讀, 語音輸入 and 決策, but only with an OpenAI model. ADR 0019 adds the Skills: each PEAS agent can use the Skills in `.peas/skills/`, with a `read_file` that also works without 讀寫檔案 and for a 網頁提問, but then reads only that folder.
 
 Today all agents of VCStage run on Agent Builder. That needs a login and, for some students, a VPN. Vans wants a second source, `peas-agent-core`, and wants to choose for each situation. With this decision a project has one agent 來源: Agent Builder or PEAS. A PEAS agent runs on the student's computer and uses a model through the router. The student sees the same screens.
 
@@ -50,7 +50,7 @@ With Agent Builder as the source, this ADR changes only two things for the stude
 
 ### The tools
 
-- **The window of an agent has three groups:**
+- **The window of an agent has three groups of tools:**
 
 | Group | Tools | New agent |
 |---|---|---|

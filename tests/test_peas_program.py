@@ -2,6 +2,8 @@
 VCStage starts the real file, through its HTTP entries. Small modules take the place of the packages (peas_stubs/run_program.py)."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,6 +35,29 @@ def test_the_agent_gets_all_from_vcstage(program, router):
     assert (made["builtin_tools"], made["max_tool_rounds"]) == ([], 10)
     vcstage = program.root / ".vcstage"
     assert vcstage in Path(made["session_file"]).parents and KEY not in str(made)
+
+
+@pytest.mark.parametrize("wrong", [{}, {"file_limit": None}, {"file_limit": "none"}])
+def test_a_start_that_does_not_say_the_file_limit_makes_no_agent(program, wrong):
+    """It must not mean that there is no limit, so the program ends."""
+    start = {"kind": "start", "id": "1", "chat_file": None, "workspace": str(program.root), "project": str(program.root),
+             "instructions": "x", "message": "你好", "max_tool_rounds": 1, "model": {"url": program.router.url, "name": "x", "key": "x"},
+             "mcp_servers": {}, "builtin_tools": ["read_file"]}
+
+    def says(start):
+        """The kinds of the messages of the program. Its stdin stays open until its last word: the end of stdin ends it too."""
+        with subprocess.Popen([sys.executable, str(peas_client.PROGRAM)], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as running:
+            running.stdin.write(json.dumps(start).encode() + b"\n")
+            running.stdin.flush()
+            kinds = []
+            for line in running.stdout:
+                kinds.append(json.loads(line)["kind"])
+                if kinds[-1] in ("end", "error"):
+                    break
+        return kinds
+    assert says({**start, "file_limit": "only_skills"})[-1] == "end" and len(program._notes("made.jsonl")) == 1
+    assert not {"text", "end"} & set(says({**start, **wrong}))
+    assert len(program._notes("made.jsonl")) == 1
 
 
 def test_the_agent_keeps_no_file_of_the_test_in_step_4(program):

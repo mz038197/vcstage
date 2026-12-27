@@ -1,4 +1,4 @@
-# agent 來源是 PEAS 時：做和改 agent
+# agent 來源是 PEAS 時：做和改 agent、寫 Skill
 
 這一份給 Coding Agent。agent 來源記在專案根目錄的 `agent-source.json`：`{"source": "peas"}` 是 PEAS，沒有這個檔案就是 Agent Builder。它由學生在「連線設定」第 1 步選，你只讀它。
 
@@ -29,6 +29,35 @@ PEAS agent 在學生的電腦執行，不用登入，也沒有 Space。它需要
 5. 改了名字時，把網頁裡的舊名字一起改。
 6. 提醒學生把 `agents/` commit。
 
+## Skill
+
+Skill 是做一種事的步驟，放在專案的 `.peas/skills/<名字>/SKILL.md`。專案裡每個 PEAS agent 都能用，網頁提問也一樣。不用勾，改了從下一則訊息開始算。例如 `.peas/skills/check-order/SKILL.md`：
+
+```markdown
+---
+description: >-
+  檢查點心訂單時用。
+---
+
+1. 讀 `.peas/skills/check-order/prices.md`，找出每種點心的價錢。
+2. 算出總價，和訂單上的比。
+3. 不一樣時，告訴使用者差多少。
+```
+
+- **資料夾的名字**就是 Skill 的名字。Skill 直接放在 `.peas/skills/` 下面，放在更裡面的找不到。
+- **`description`** 寫什麼時候用，例如「扮演店長時用」。agent 平常只看到名字和它，靠它決定要不要讀全文。
+- 說明用上面的 `>-` 寫法，下一行縮排。寫在同一行又沒有引號時，空格和 `#` 後面的字會不見，也不會有錯誤。
+- **附的檔案**放在同一個資料夾，並在 `SKILL.md` 寫出從專案算起的完整路徑，因為 agent 不一定能列出資料夾。
+- **`always: true`** 寫在 `description` 下面，會讓每個 PEAS agent 的每則訊息都帶著全文，多用老師的額度。學生要 agent 每次都照做時才寫。一個最多 20,000 字，全部加起來最多 40,000 字，超過的不能用。長的資料放在附的檔案。
+- Skill 不會打開工具。步驟要用工具時，請學生在視窗勾。要執行指令時，學生要自己勾「執行指令」，並同意警告。
+- 不要寫密碼、key 或個人資料。Skill 會進 git，用網頁的人也可能問得出來。
+- 安裝 Skill 的工具常把它放到別的資料夾，例如 `.agents/skills/`。把這次裝的整個資料夾搬到 `.peas/skills/`，再改好 `SKILL.md` 裡的路徑。不要用連結代替：連到外面的 Skill 不能用。
+
+寫好或搬好以後：
+
+1. 請學生看：「連線設定」第 2 步，按 agent 的名字，視窗右邊的「工具」下面有一行「Skill：」，要有它的名字。寫著「不能用」時，照後面的原因修好，再請他重新打開視窗。
+2. 提醒學生把 `.peas/skills/` commit。
+
 ## 工具和模型
 
 學生的選擇在 `agents/<檔名>.peas.json`，會進 git：
@@ -46,4 +75,4 @@ PEAS agent 在學生的電腦執行，不用登入，也沒有 Space。它需要
 
 「這台電腦」的工具還要學生在這台電腦看過警告並同意，每個 agent 一次。同意的規則在 `SKILL.md` 第 6 節。
 
-會讀別人留言的網頁，用沒有工具的 agent：請學生在視窗關掉「我的工具」，也拿掉 vans-mcp 的勾。
+會讀別人留言的網頁，用工具最少的 agent：請學生在視窗關掉「我的工具」，也拿掉 vans-mcp 的勾。專案有能用的 Skill 時，它還是讀得到 `.peas/skills/` 裡的檔案。

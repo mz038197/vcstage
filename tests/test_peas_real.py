@@ -186,6 +186,34 @@ def test_an_image_of_vans_mcp_goes_into_the_project(real, router, monkeypatch): 
     assert vans.origin not in results(router.received[-1].json)[0]
 
 
+@pytest.mark.parametrize("way", ["chat", "page"])
+def test_the_agent_reads_a_skill_and_then_answers(real, router, way):  # noqa: F811
+    folder = real.root / ".peas" / "skills" / "check-order"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\ndescription: 檢查訂單時\n---\n價錢在 prices.md。", encoding="utf-8")
+    (folder / "prices.md").write_text("布丁 30 元", encoding="utf-8")
+    (real.root / "notes.md").write_text("別人不能看", encoding="utf-8")
+    path = ".peas/skills/check-order/"
+    reads = [f"{path}SKILL.md", f"{path}prices.md", "notes.md"]
+
+    def model(body):
+        done = len(results(body))
+        yield ("read_file", {"path": reads[done]}) if done < len(reads) else "布丁 30 元"
+    router.chat = model
+    if way == "chat":
+        assert words(real.say("檢查訂單")) == "布丁 30 元"
+    else:
+        page = this_computer().post("/api/agent/ask", json={"question": "檢查訂單", "agent": "船長"})
+        assert page.json() == {"answer": "布丁 30 元", "agent": "船長"}
+    first, last = router.received[0].json, router.received[-1].json
+    said = texts(first)[0][1]
+    assert "檢查訂單時" in said and f"{path}SKILL.md" in said and "價錢在" not in said
+    assert [one["name"] for one in first["tools"]] == ["read_file"]
+    skill, prices, other = results(last)
+    assert "價錢在 prices.md。" in skill and "布丁 30 元" in prices
+    assert "只能讀 .peas/skills/" in other and "別人" not in other
+
+
 def test_a_page_gets_its_answer_during_a_chat(real, router, stage):  # noqa: F811
     answered = threading.Event()
 

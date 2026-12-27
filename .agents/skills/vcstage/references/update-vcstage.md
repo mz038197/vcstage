@@ -9,7 +9,7 @@
 
 學生只說「壞了」，沒有說要恢復時，先找原因。找不到或修不好時，再問學生要不要恢復原本的。
 
-範本檔案是老師會更新的檔案，例如 `shell/`、`.agents/skills/` 裡我們發布的檔案、`stage/db.js`、`stage/agent.js` 和 `stage/ai.js`。學生的網頁、工具、agent、`.env`、`agents.json`、`agent-source.json`、`README.md` 和資料庫，更新和恢復都不會改。
+範本檔案是老師會更新的檔案，例如 `shell/`、`.agents/skills/` 裡我們發布的檔案、`stage/db.js`、`stage/agent.js` 和 `stage/ai.js`。學生的網頁、工具、agent、`.peas/skills/`、`.env`、`agents.json`、`agent-source.json`、`README.md` 和資料庫，更新和恢復都不會改。
 
 小程式負責比較、換檔案、commit 和退回。你負責合併、問學生，和用白話說明。只用小程式換範本檔案，不要自己複製檔案，也不要讀 `.env`。
 

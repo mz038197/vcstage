@@ -97,6 +97,17 @@ agent 來源就是 agent 在哪裡執行。整個專案用同一種，在「連�
 
 用「這台電腦」以前，你要先看警告，再勾「我看過了，我同意」。每台電腦、每個 agent 都要同意一次。請自己看、自己勾，不要請 Coding Agent 代替你。
 
+### 給 PEAS agent 加 Skill
+
+Skill 是做一種事的步驟，例如怎麼檢查訂單。放進 `.peas/skills/` 以後，專案裡每個 PEAS agent 都能用，網頁問的也一樣。不用勾，下一則訊息就開始算。
+
+- **請 Coding Agent 做**：例如「幫我做一個 PEAS agent 的 Skill：檢查訂單時，先看數量，再算總價」。它會放在 `.peas/skills/<名字>/SKILL.md`。
+- **看它能不能用**：按 agent 的名字，視窗右邊的「工具」下面有一行「Skill：」，列出它們的名字。壞掉的會寫「不能用」和原因。把那句話告訴 Coding Agent，請它修好，再重新打開視窗。
+- **別人寫的 Skill，先看過再放進去**：agent 會照它做，也會直接用你已經打開的工具。
+- **不要放密碼或個人資料**：Skill 會進 git，用網頁的人也可能問得出來。
+- **執行指令**：Skill 不會打開它。需要時，你要自己勾「執行指令」，並同意警告。
+- **`always: true`**：Skill 寫了這一行，每個 PEAS agent 的每則訊息都會帶著全文，會多用老師的額度。每次都要照做時才用。一個最多 20,000 字，全部加起來最多 40,000 字，超過的不能用。
+
 ### PEAS 的模型、對話和刪除
 
 - **模型**：在 agent 的視窗選。老師設「自動」時，只有「自動」。老師開放幾個模型時，可以選一個。你選的模型這堂課沒開放時，VCStage 會請你重選。
@@ -312,7 +323,7 @@ Remote Agent 的 skill 由老師裝在平台上。
 - 「幫我更新 VCStage」：拿到老師修好和新加的東西。你改過的地方會留著，或和新版合起來。不能兩個都要時，Coding Agent 會先問你。只有 vcstage skill 一律換成新版。
 - 「VCStage 壞了，幫我恢復原本的」：把 VCStage 的程式換回你這一版的原版。你在這些檔案裡的修改會不見，所以 Coding Agent 會先告訴你是哪些，你同意才換。
 
-兩種都不會改你的網頁、工具、agent、agent 來源、`.env` 和資料庫。更新以後，PEAS 可能要再安裝一次，第 1 步會告訴你。Coding Agent 會先請你關掉 VCStage，再把你現在的東西 commit。做完以後不會自動 push，要自己 push。
+兩種都不會改你的網頁、工具、agent、Skill、agent 來源、`.env` 和資料庫。更新以後，PEAS 可能要再安裝一次，第 1 步會告訴你。Coding Agent 會先請你關掉 VCStage，再把你現在的東西 commit。做完以後不會自動 push，要自己 push。
 
 Coding Agent 說不知道怎麼做時，貼這一句：
 
@@ -479,6 +490,7 @@ AGENTS.md       給 Coding Agent 的說明：請它先讀 vcstage skill。可以
 agents.json     agent 名單：在「連線設定」第 2 步選好 Space 後才有，只由 VCStage 寫
 agent-source.json  agent 來源：在第 1 步選過才有，只由 VCStage 寫
 agents/         這個專案做的 agent：一個 .md 檔案一個，說明在 agents/README.md
+.peas/skills/   PEAS agent 的 Skill：一個資料夾一個，裡面有 SKILL.md
 .vcstage/       這台電腦自己的東西，不進 git：PEAS 的對話、套件和金鑰。不要改，也不要傳給別人
 shell/          後端（殼層）：可以改，改完重新執行 uv run app
   agent_list.py             讀寫和檢查 agent 名單

@@ -3,6 +3,7 @@ builtin tools of peas-agent-core that the agent gets with one message, and what 
 
 這台電腦 is only for an agent whose warning the student agreed to on this computer (peas_agreement.py). The ticks come with
 git, and the Coding Agent can change them, so a tick alone is not enough. Its file tools also have limits: peas/peas_files.py.
+The Skills need no tick (docs/adr/0019): with one, each agent gets read_file, but only for the files of the Skills.
 
 servers() is asked again for each message, because the address, the code, the key and the choices of the student can change.
 The code and the linked key go only through stdin to the PEAS program (peas/peas_protocol.py): this file never puts them into a
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Protocol
 
-from . import peas_agreement, peas_choices, peas_vans_mcp
+from . import peas_agreement, peas_choices, peas_skills, peas_vans_mcp
 from .agent_tools import VANS_MCP_HOST
 from .agent_work import Stop
 from .peas import peas_protocol as protocol
@@ -27,12 +28,14 @@ FROM_PEAS = "X-VCStage-From-PEAS"   # so that the tool port does not take it for
 VANS_MCP_URL = f"https://{VANS_MCP_HOST}/mcp/"   # a test puts another address here
 # The keys in peas_choices.py, and what a new agent has
 NEW_AGENT = {"my_tools": True, "files": False, "commands": False, "vans_mcp": []}
+READ = "read_file"   # the only builtin tool that an agent can also get without 這台電腦
 # 這台電腦: the tick, and the builtin tools of peas-agent-core that it gives. The other ones, such as its web tools, are for nobody
-THIS_COMPUTER = {"files": ["read_file", "write_file", "edit_file", "list_dir"], "commands": ["exec"]}
+THIS_COMPUTER = {"files": [READ, "write_file", "edit_file", "list_dir"], "commands": ["exec"]}
 WARNING = ("agent 用這些工具以前不會再問你。執行指令可能會刪掉或改掉專案外的檔案，也讀得到放密鑰的檔案，例如 .env。"
            "讀寫檔案可以改這個專案的程式和設定，包括這裡的勾選。網頁、檔案或別人的訊息裡的文字，也可能讓 agent 這樣做。"
            "這是你自己的電腦，要由你自己承擔。")
 NOT_AGREED = "這個 agent 勾了「這台電腦」的工具，但是你在這台電腦還沒有看過警告並同意，所以這次它不能用這些工具。"
+NO_SKILL = f"還沒有，可以放在 {peas_skills.FOLDER}/"
 MISSING = {   # what the agent cannot use, and what the student can do
     MY_TOOLS: ("我的工具", "請關掉開著這個專案的 VCStage，再執行 uv run app。還是不行就問老師。"),
     VANS_MCP: ("vans-mcp", "請檢查網路，再試一次。還是不行就到「連線設定」第 3 步重新連結，或問老師。"),
@@ -50,10 +53,11 @@ MyToolsPort = Callable[[], tuple[Port | None, str]]   # the open tool port, or N
 
 @dataclass
 class Given:
-    """servers and builtin_tools: "mcp_servers" and "builtin_tools" of a start. notices: what the student must know before the
-    answer. asks: the student did not agree to 這台電腦 yet (NOT_AGREED). about: what the agent must know about its tools."""
+    """servers, builtin_tools and file_limit: "mcp_servers", "builtin_tools" and "file_limit" of a start. notices: what the
+    student must know before the answer. asks: the student did not agree to 這台電腦 yet (NOT_AGREED). about: what the agent must know about its tools."""
     servers: dict[str, dict] = field(default_factory=dict)
     builtin_tools: list[str] = field(default_factory=list)
+    file_limit: str = protocol.ONLY_SKILLS
     asks: bool = False
     notices: list[str] = field(default_factory=list)
     about: list[str] = field(default_factory=list)
@@ -61,12 +65,24 @@ class Given:
 
 def servers(root: Path, file: str, my_tools_port: MyToolsPort, key: str, *, this_computer: bool) -> Given:
     """What the agent of this Agent 設定 can use now. key: the linked one (router_link.py). Only vans-mcp gets it.
-    this_computer: True only for the chat with the student. A 網頁提問 never gets these tools, also when they are ticked."""
+    this_computer: True only for the chat with the student. A 網頁提問 never gets these tools, also when they are ticked.
+    The Skills do not depend on the choices, so a broken file of the choices does not take them away."""
+    given = _chosen(root, file, my_tools_port, key, this_computer)
+    skills = peas_skills.read(root).usable
+    if skills:
+        given.about.append(peas_skills.about(skills))
+        if READ not in given.builtin_tools:   # then file_limit is ONLY_SKILLS
+            given.builtin_tools = [READ, *given.builtin_tools]
+    return given
+
+
+def _chosen(root: Path, file: str, my_tools_port: MyToolsPort, key: str, this_computer: bool) -> Given:
+    """What the student switched on for this agent."""
     given = Given()
     try:
         choices = read(root, file)
     except BadChoices as bad:   # nobody knows what the student switched off
-        given.notices.append(f"這次 agent 沒有工具可以用。{bad}")
+        given.notices.append(f"這次 agent 不能用你勾選的工具。{bad}")
         return given
     port, why = my_tools_port() if choices["my_tools"] else (None, "")
     if port:
@@ -78,6 +94,8 @@ def servers(root: Path, file: str, my_tools_port: MyToolsPort, key: str, *, this
     if this_computer and ticked:
         if peas_agreement.has(root, file):
             given.builtin_tools = ticked
+            if choices["files"]:
+                given.file_limit = protocol.PROJECT
         else:
             given.asks = True
     known = peas_vans_mcp.known(choices["vans_mcp"])
@@ -102,17 +120,20 @@ def read(root: Path, file: str) -> dict:
 # --- the window of an agent
 
 
-def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str | None = None) -> dict:
-    """The setting "tools" of the window (peas-tools.js): {peas: true, groups, note}. groups:
+def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str | None = None,
+          skills_root: Path | None = None) -> dict:
+    """The setting "tools" of the window (peas-tools.js): {peas: true, groups, note, skills}. groups:
     [{name, note, ticks: [{id, name, about, on, warning}]}], or None when the student cannot change them here, and note says why.
     warning: what the student reads when they tick it, or None. link_problem: why the linked key does not work, or None.
-    A group can have a warning too: {text, agreed}. The student must agree to it one time before a tick of the group counts."""
+    A group can have a warning too: {text, agreed}. The student must agree to it one time before a tick of the group counts.
+    skills: _shown_skills(), also when nobody can read the ticks. skills_root: the project folder with the Skills, when it is not root."""
+    skills = _shown_skills(skills_root or root)
     try:
         choices = read(root, file)
     except BadChoices as bad:
-        return {"peas": True, "groups": None, "note": str(bad)}
+        return {"peas": True, "groups": None, "note": str(bad), "skills": skills}
     port, why = my_tools_port()
-    return {"peas": True, "note": None, "groups": [
+    return {"peas": True, "note": None, "skills": skills, "groups": [
         {"name": "我的工具", "note": no_server(MY_TOOLS, why) if why and not port else None,
          "ticks": [{"id": "my_tools", "name": "可以用我的工具", "about": "",
                     "warning": None, "on": choices["my_tools"]}]},
@@ -122,6 +143,17 @@ def shown(root: Path, file: str, my_tools_port: MyToolsPort, link_problem: str |
                    {"id": "commands", "name": "執行指令", "about": "不限於這個專案",
                     "warning": None, "on": choices["commands"]}]},
         {"name": VANS_MCP, "note": link_problem, "ticks": peas_vans_mcp.ticks(choices["vans_mcp"])}]}
+
+
+def _shown_skills(root: Path) -> dict:
+    """The Skill line, the same for each agent: {names, broken: [{name, reason}], note}. note: the text when there is no Skill, or None."""
+    found = peas_skills.read(root)
+
+    def name_of(one) -> str:   # a folder can have a name that is no text, and the window could not open with it
+        return one.name.encode("utf-8", "replace").decode("utf-8")
+    return {"names": [name_of(one) for one in found.usable],
+            "broken": [{"name": name_of(one), "reason": one.reason} for one in found.unusable],
+            "note": None if found.usable or found.unusable else NO_SKILL}
 
 
 def choices_of(root: Path, file: str, ticks) -> tuple[dict, bool]:

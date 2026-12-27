@@ -109,6 +109,8 @@ body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays
 .win .group p.small{font-size:12px;margin-top:2px}
 .win .group .row{margin-top:5px}
 .win .group .row p{margin:0}
+.skills b{font-weight:650;color:var(--ink)}
+.skills .broken{color:var(--bad)}
 .ticks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(235px,100%),1fr));gap:2px 14px;margin-top:6px}
 .ticks:empty{display:none}
 .ticks .tool{cursor:pointer;min-width:0}
