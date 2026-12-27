@@ -19,6 +19,7 @@
     Ch.15 POST /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions
     Ch.15 GET  /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}/events  一個 Session 的對話記錄
     Ch.15 DELETE /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}
+    Ch.16 DELETE /api/v1/spaces/{space}/apps/{app}/users/{user}/sessions/{id}/artifacts/{name}  一張圖片，所有版本
     Ch.14 POST /api/v1/spaces/{space}/apps/{app}/run_sse
     Ch.8  GET  /api/v1/identity/oauth/connectable?space_id=<id>（Space 成員就能用，不用 Admin）
     Ch.8  {BASE}/api/v1/identity/oauth/connect?server_id=<id>       API 工具的授權連結
@@ -43,6 +44,7 @@ import threading
 import time
 import uuid
 from typing import Callable, Iterator, Sequence
+from urllib.parse import quote
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -67,7 +69,7 @@ AFTER_STOP_PREFIX = AFTER_STOP_NOTE + "\n\n"   # 提示和空行，放在學生�
 
 
 # 平台在學生的每張圖片前面加的文字 part。它的結尾沒有文件，所以只看開頭和雙引號裡的名字。
-PLATFORM_IMAGE_TEXT = re.compile(r'\[Uploaded Artifact:[^"\n]*"[^"\n]+"[^\n]*')
+PLATFORM_IMAGE_TEXT = re.compile(r'\[Uploaded Artifact:[^"\n]*"([^"\n]+)"[^\n]*')
 
 
 def message_parts(text: str, after_stop: bool = False, images: Sequence[chat_images.Image] = ()) -> list[dict]:
@@ -217,7 +219,7 @@ def chat_history(events: list[dict]) -> list[dict]:
         parts = ((ev.get("content") or {}).get("parts")) or []
         images = []
         if role == "user":
-            parts, images = without_images(parts)
+            parts, images, _ = without_images(parts)
         texts = [p["text"] for p in parts
                  if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")]
         if role == "user":
@@ -232,26 +234,36 @@ def chat_history(events: list[dict]) -> list[dict]:
     return out
 
 
-def without_images(parts: list) -> tuple[list, list[dict | None]]:
-    """(其他的 part, 圖片)，從學生的一則訊息分出來。平台加的文字不留下來。
+def image_names(events: list) -> list[str]:
+    """學生的圖片在平台上的名字（artifact）。agent 的檔案和學生的其他檔案不在裡面。"""
+    names = [name for ev in events if isinstance(ev, dict) and ev.get("author") == "user"
+             for name in without_images(((ev.get("content") or {}).get("parts")) or [])[2]]
+    return list(dict.fromkeys(names))
+
+
+def without_images(parts: list) -> tuple[list, list[dict | None], list[str]]:
+    """(其他的 part, 圖片, 圖片在平台上的名字)，從學生的一則訊息分出來。平台加的文字不留下來。
 
     學生可以打一樣的字。VCStage 的學生文字一定是第一個 part，平台的文字後面才是圖片，所以用位置分。"""
     is_image = [isinstance(part, dict) and "inlineData" in part and _can_be_image(part["inlineData"]) for part in parts]
     if not any(is_image):
-        return parts, []
-    others, images = [], []
+        return parts, [], []
+    others, images, names = [], [], []
     for number, part in enumerate(parts):
         before_image = is_image[number + 1] if number + 1 < len(parts) else False
         if is_image[number]:
             data = part["inlineData"] if isinstance(part["inlineData"], dict) else {}
             image = chat_images.read(data.get("mimeType"), data.get("data"))
             images.append(image and image.for_json())
-        elif (number or before_image) and _is_platform_image_text(part):
-            if not before_image and not _has_file(parts, number + 1):   # 平台沒有給它的圖片
+        elif (number or before_image) and (name := _platform_image_name(part)):
+            if before_image:
+                names.append(name)
+            elif not _has_file(parts, number + 1):   # 平台沒有給它的圖片
+                names.append(name)
                 images.append(None)
         else:
             others.append(part)
-    return others, images
+    return others, images, names
 
 
 def _can_be_image(data) -> bool:
@@ -260,9 +272,10 @@ def _can_be_image(data) -> bool:
     return not isinstance(kind, str) or kind.startswith("image/")
 
 
-def _is_platform_image_text(part) -> bool:
+def _platform_image_name(part) -> str | None:
     text = part.get("text") if isinstance(part, dict) else None
-    return isinstance(text, str) and PLATFORM_IMAGE_TEXT.fullmatch(text.strip()) is not None
+    found = PLATFORM_IMAGE_TEXT.fullmatch(text.strip()) if isinstance(text, str) else None
+    return found and found[1]
 
 
 def _has_file(parts: list, number: int) -> bool:
@@ -328,6 +341,8 @@ def auth_state(connected: bool, check: dict) -> str:
 CONNECTION_TIMEOUT = 5     # 秒。/version 只回版本號，平台在線就很快
 PROVIDER_TIMEOUT = 15     # 秒。讀一個 provider 時，平台會去問模型服務有哪些模型
 APP_HEALTH_TIMEOUT = 10    # 秒。App 健康檢查會檢查父代理和子代理鏈，比較慢
+IMAGE_TIMEOUT = 15         # 秒。刪對話以前，讀它的事件或刪一張圖片
+IMAGES_SECONDS = 45        # 秒。過了以後不再刪圖片：平台沒有回答時，學生不用等每一張
 
 
 def connection_from(version_status: int | None, app_status: int | None) -> str:
@@ -648,12 +663,20 @@ class MitacClient:
             raise NotFoundError("找不到這個對話。")
 
     def session_history(self, space_id: int, app_id: int, session_id: str) -> list[dict]:
+        return chat_history(self.session_events(space_id, app_id, session_id))
+
+    def session_events(self, space_id: int, app_id: int, session_id: str, **kw) -> list[dict]:
+        """一個 Session 的事件，照平台的格式。"""
         self._check_mine(session_id)
-        data = self._request("GET", f"{self._sessions_path(space_id, app_id)}/{session_id}/events", CHAT).json()
+        resp = self._request("GET", f"{self._sessions_path(space_id, app_id)}/{session_id}/events", CHAT, **kw)
+        data = json_body(resp)
+        events = (data.get("events") or []) if isinstance(data, dict) else None
+        if not isinstance(events, list):
+            raise self._bad_answer("平台回傳的對話記錄格式不對。", CHAT, resp)
         if is_other_user(data, self.user_id):
             self.other_sessions.add(session_id)
             self._check_mine(session_id)
-        return chat_history(data.get("events") or [])
+        return events
 
     def create_session(self, space_id: int, app_id: int, name: str, session_id: str | None = None) -> str:
         """session_id：自己指定 ID。網頁提問用 page- 開頭的 ID（docs/adr/0008）。"""
@@ -672,6 +695,39 @@ class MitacClient:
             threading.Thread(target=delete, daemon=True).start()
             raise self._bad_answer("平台回傳的 Session 格式不對。", CHAT, resp)
         return made
+
+    def delete_images(self, space_id: int, app_id: int, session_id: str) -> bool:
+        """刪掉學生在這個 Session 傳的圖片。平台刪 Session 時不會刪它們，所以要先呼叫這個（VC-696）。
+
+        False 是圖片可能還在平台。它不丟 MitacError：接著刪 Session 時，那個錯誤才是給學生看的。
+        讀事件失敗時再讀一次。有圖片刪不掉時，剩下的再刪一次。"""
+        end = time.monotonic() + IMAGES_SECONDS
+        try:
+            try:
+                events = self.session_events(space_id, app_id, session_id, timeout=IMAGE_TIMEOUT)
+            except AuthError:
+                raise
+            except MitacError:
+                events = self.session_events(space_id, app_id, session_id, timeout=IMAGE_TIMEOUT)
+            left = image_names(events)
+            for _ in range(2):
+                left = [name for name in left
+                        if time.monotonic() >= end or not self._delete_image(space_id, app_id, session_id, name)]
+            return not left
+        except MitacError:   # 事件讀不到，或登入過期：再試也沒有用
+            return False
+
+    def _delete_image(self, space_id: int, app_id: int, session_id: str, name: str) -> bool:
+        path = f"{self._sessions_path(space_id, app_id)}/{session_id}/artifacts/{quote(name, safe='')}"
+        try:
+            self._request("DELETE", path, CHAT, timeout=IMAGE_TIMEOUT)
+        except AuthError:
+            raise
+        except NotFoundError:   # 已經不在
+            pass
+        except MitacError:
+            return False
+        return True
 
     def delete_session(self, space_id: int, app_id: int, session_id: str) -> None:
         self._check_mine(session_id)

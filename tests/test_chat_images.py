@@ -78,6 +78,12 @@ def test_a_question_of_a_page_sends_no_image(platform):
     assert platform.messages[0]["parts"] == [{"text": "推薦點心"}]
 
 
+@pytest.mark.parametrize("message, text", [("", "請看這張圖片。"), (" \n", "請看這張圖片。"), (" 看 ", " 看 ")])
+def test_images_with_no_text_get_the_usual_text(platform, message, text):
+    send(message, images=[image(), image()])
+    assert platform.messages[0]["parts"][0] == {"text": text}
+
+
 # --- what VCStage refuses
 
 @pytest.mark.parametrize("images, why", [
@@ -176,6 +182,14 @@ def test_the_mock_keeps_the_image_with_the_session(mock_platform, monkeypatch): 
     assert reopen() == [{"role": "user", "text": "這是什麼？", "images": [image()]}, {"role": "agent", "text": mock.CANNED_REPLY}]
     assert this_computer().post("/api/session/delete", json={"session_id": session}).status_code == 200
     assert reopen(session) == []
+
+
+def test_the_usual_text_names_the_session(mock_platform, monkeypatch):  # noqa: F811
+    from shell import mock
+    monkeypatch.setattr(mock, "STEP_SECONDS", 0)
+    send("", images=[image()])
+    assert this_computer().get("/api/sessions").json()["sessions"][0]["name"] == "請看這張圖片。"
+    assert reopen()[0]["text"] == "請看這張圖片。"
 
 
 def test_the_mock_keeps_the_image_after_a_stop(mock_platform):  # noqa: F811

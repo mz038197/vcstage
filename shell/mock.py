@@ -217,6 +217,9 @@ class MockSessions:
                               "app": (space_id, app_id)}
         return sid
 
+    def delete_images(self, space_id, app_id, session_id: str) -> bool:
+        return True   # 圖片在 events 裡，跟著 Session 一起不見
+
     def delete_session(self, space_id, app_id, session_id: str) -> None:
         if self._session(space_id, app_id, session_id):
             del self.sessions[session_id]

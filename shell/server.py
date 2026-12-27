@@ -1430,15 +1430,20 @@ def new_session():
     return {"ok": True}
 
 
+# VCStage possibly could not read the messages, so it does not say that there was a 圖片.
+IMAGES_CAN_STAY = "對話刪掉了。裡面如果有圖片，圖片可能還在 Agent Builder。不想留著的話，請告訴老師。"
+
+
 @app.post("/api/session/delete")
 def delete_session(body: SessionBody):
     source = chat_source()
     c = source.client()
     space, app_id = chat_ids(source)
+    images_gone = c.delete_images(space, app_id, body.session_id)
     call_source(source, c.delete_session, space, app_id, body.session_id)
     if STATE.chat_session == body.session_id:
         STATE.chat_session = None
-    return {"ok": True}
+    return {"ok": True} if images_gone else {"ok": True, "notice": IMAGES_CAN_STAY}
 
 
 def images_of(body: ChatBody) -> list[chat_images.Image]:
@@ -1464,18 +1469,19 @@ def chat(body: ChatBody, request: Request):
             raise ApiError(409, "你在另一個分頁換人了。請再看一次和誰聊。", "partner_changed")
         after_stop = body.after_stop and not body.test   # no note for the settings test
         images = [] if body.test else images_of(body)   # before a new Session
+        message = chat_images.text_of(body.message, images)
         if body.test:
             own_id = () if source is AGENT_BUILDER else (PAGE_PREFIX + uuid.uuid4().hex,)   # with it, PEAS keeps nothing
             session_id = call_chat(source, c.create_session, space, app_id, "設定測試", *own_id)
         else:
             if not STATE.chat_session:
                 after_stop = False   # no note for the first message of a new Session
-                name = " ".join(body.message.split())[:SESSION_NAME_LEN] or "舞台對話"
+                name = " ".join(message.split())[:SESSION_NAME_LEN] or "舞台對話"
                 use_session(call_chat(source, c.create_session, space, app_id, name), (space, app_id))
             session_id = STATE.chat_session
     except HTTPException as e:
         return error_stream(e)
-    return ReplyResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test,
+    return ReplyResponse(stream_reply(c, space, app_id, session_id, message, throwaway=body.test,
                                       reply_id=body.reply_id, after_stop=after_stop, source=source, images=images),
                          media_type="text/event-stream",
                          headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

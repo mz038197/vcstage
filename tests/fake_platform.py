@@ -10,8 +10,9 @@ import socket
 import re
 import threading
 import time
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from shell import mitac
 
@@ -30,7 +31,7 @@ def provider(name, models):
 def message_event(parts: list[dict]) -> dict:
     """The event of a message of the student, as the platform gave it on 2026-12-27 (VC-674): a text before each image,
     names in camelCase, and the base64 for addresses."""
-    kept, message = [], "e-6b1f0c52-0000-4000-8000-000000000000"
+    kept, message = [], f"e-{uuid.uuid4()}"
     for number, part in enumerate(parts):
         if "inline_data" in part:
             image = part["inline_data"]
@@ -40,6 +41,11 @@ def message_event(parts: list[dict]) -> dict:
         else:
             kept.append(part)
     return {"author": "user", "invocationId": message, "content": {"role": "user", "parts": kept}}
+
+
+def image_names(event: dict) -> list[str]:
+    """The names of the images in an event of message_event()."""
+    return [part["text"].split('"')[1] for part in event["content"]["parts"][1:] if "text" in part]
 
 
 class FakePlatform:
@@ -65,6 +71,7 @@ class FakePlatform:
         self.questions: list[str] = []           # the text of each question
         self.messages: list[dict] = []           # the new_message of each question, as it arrived
         self.histories: dict[str, list[dict]] = {}   # the id of a Session: its events. A question adds the message of the student
+        self.artifacts: dict[str, list[str]] = {}   # the id of a Session: the names of its files. They stay after its delete
         # Agents and Apps. The numbers start at 101, so no App is the App 81 of the list below.
         self.space = {"id": 2, "name": "Space", "default_llm_provider_id": 5, "default_llm_model_name": "model"}
         self.agents: dict[int, dict] = {}
@@ -217,6 +224,8 @@ class FakePlatform:
                     if not self.fails("run"):
                         platform.messages.append(body["new_message"])
                         platform.histories.setdefault(body["session_id"], []).append(message_event(body["new_message"]["parts"]))
+                        platform.artifacts.setdefault(body["session_id"], []).extend(
+                            image_names(platform.histories[body["session_id"]][-1]))
                         self.answer_question(body["new_message"]["parts"][0]["text"])
                 elif self.path.endswith("/sessions"):
                     if not self.fails("create"):
@@ -257,6 +266,15 @@ class FakePlatform:
                 if self.is_lost(platform.lose_answer, method, path):
                     return
                 self.send_json(answer, status)
+
+            def refuses_delete(self):
+                """The rule of the test, or a lost call, for a Session or a file of a Session."""
+                if self.is_lost(platform.lose_request, "DELETE", self.path):
+                    return True
+                refused = platform.refuse("DELETE", self.path, None)
+                if refused:
+                    self.send_json(refused[1], refused[0])
+                return bool(refused)
 
             def is_lost(self, call, method, path):
                 """Close the connection with no answer, when the test wants it for this call."""
@@ -317,7 +335,16 @@ class FakePlatform:
                     platform.sent.append(("DELETE", self.path, {}))
                     self.answer("DELETE", self.path)
                     return
+                if "/artifacts/" in self.path:
+                    session, name = [unquote(self.path.split("/")[number]) for number in (-3, -1)]
+                    platform.calls.append(f"delete {name}")
+                    if not self.refuses_delete():
+                        platform.artifacts[session] = [one for one in platform.artifacts.get(session, []) if one != name]
+                        self.send_json(None)   # also when there is no such file
+                    return
                 platform.calls.append("delete")
+                if self.refuses_delete():
+                    return
                 platform.sessions.discard(self.path.rsplit("/", 1)[1])
                 self.send_response(204)
                 self.end_headers()
