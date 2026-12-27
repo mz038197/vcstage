@@ -1467,18 +1467,19 @@ def chat(body: ChatBody, request: Request):
             raise ApiError(409, "你在另一個分頁換人了。請再看一次和誰聊。", "partner_changed")
         after_stop = body.after_stop and not body.test   # no note for the settings test
         images = [] if body.test else images_of(body, source)   # before a new Session
+        message = chat_images.text_of(body.message, images)
         if body.test:
             own_id = () if source is AGENT_BUILDER else (PAGE_PREFIX + uuid.uuid4().hex,)   # with it, PEAS keeps nothing
             session_id = call_chat(source, c.create_session, space, app_id, "設定測試", *own_id)
         else:
             if not STATE.chat_session:
                 after_stop = False   # no note for the first message of a new Session
-                name = " ".join(body.message.split())[:SESSION_NAME_LEN] or "舞台對話"
+                name = " ".join(message.split())[:SESSION_NAME_LEN] or "舞台對話"
                 use_session(call_chat(source, c.create_session, space, app_id, name), (space, app_id))
             session_id = STATE.chat_session
     except HTTPException as e:
         return error_stream(e)
-    return ReplyResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test,
+    return ReplyResponse(stream_reply(c, space, app_id, session_id, message, throwaway=body.test,
                                       reply_id=body.reply_id, after_stop=after_stop, source=source, images=images),
                          media_type="text/event-stream",
                          headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

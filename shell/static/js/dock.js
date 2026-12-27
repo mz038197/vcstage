@@ -337,9 +337,9 @@ function lastTurnStopped(){
 
 async function sendChat(){
   const input = document.getElementById("dmsg"), btn = document.getElementById("dsend");
-  const text = input.value.trim();
-  if (!text || busy() || imagesWait()) return;
-  const images = takeImages();
+  const typed = input.value.trim();
+  if (!(typed || hasImages()) || busy() || imagesWait()) return;
+  const images = takeImages(), text = typed || ONLY_IMAGES;
   input.value = ""; PARTNER_NOTE = "";
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
   const current = {id: newReplyId(), abort: new AbortController(), request: null, reply};
@@ -363,7 +363,7 @@ async function sendChat(){
   if (!reply.text && !reply.error && !reply.stopped) reply.error = "agent 沒有回覆文字。";
   if (reply.code === "partner_changed" || reply.code === "partner_gone"){   // nobody got the text, so it comes back
     CHAT.splice(-2);
-    input.value = [text, input.value].filter(Boolean).join(" ");   // the student can have more words there now
+    input.value = [typed, input.value].filter(Boolean).join(" ");   // the student can have more words there now
     giveImagesBack(images);
     if (reply.code === "partner_changed") PARTNER_NOTE = reply.error;
     else {   // loadSessions() below asks the platform if the agent is really gone
