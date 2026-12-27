@@ -18,7 +18,7 @@ KINDS = {   # how the content of each kind starts
     "image/webp": lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP",
 }
 TOO_MANY = f"一則訊息最多 {MOST} 張圖片。請拿掉幾張，再送一次。"
-WRONG_KIND = "這種圖片不能用。請另存成 JPG、PNG 或 WebP，再選一次。"
+WRONG_KIND = "這種圖片不能用。請另存成 JPG，再選一次。"
 TOO_LARGE = f"圖片太大，一張最多 {LARGEST // 1024 // 1024} MB。請換一張小一點的。"
 BROKEN = "打不開這張圖片。請換一張，再試一次。"
 

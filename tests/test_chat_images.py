@@ -82,7 +82,7 @@ def test_a_question_of_a_page_sends_no_image(platform):
 
 @pytest.mark.parametrize("images, why", [
     ([image()] * 4, "最多 3 張"),
-    ([image(b"GIF89a" + b"\0" * 20, "image/gif")], "JPG、PNG 或 WebP"),
+    ([image(b"GIF89a" + b"\0" * 20, "image/gif")], "另存成 JPG"),
     ([image(), image(b"<html>not an image</html>")], "打不開"),
     ([image(PNG)], "打不開"),   # it says JPEG
     ([image(b"")], "打不開"),
@@ -188,9 +188,8 @@ def test_the_mock_keeps_the_image_with_the_session(mock_platform, monkeypatch): 
 def test_the_mock_keeps_the_image_after_a_stop(mock_platform):  # noqa: F811
     thread, _ = chat_in_thread("這是什麼？", images=[image()])
     deadline = time.monotonic() + 5
-    while server.STATE.reply is None and time.monotonic() < deadline:
+    while not any(one["events"] for one in mock_platform.sessions.values()) and time.monotonic() < deadline:
         time.sleep(0.01)
-    time.sleep(0.2)
     stop()
     thread.join(5)
     assert reopen() == [{"role": "user", "text": "這是什麼？", "images": [image()]}]

@@ -231,6 +231,7 @@ class MockSessions:
         asked = {"author": "user", "content": {"role": "user", "parts": kept_parts(message_parts(text, after_stop, images))}}
         if s is not None and images:   # 和平台一樣，停止後圖片還在。沒有圖片的訊息照舊，回答完才存
             s["events"].append(asked)
+            s["lastUpdateTime"] = time.time()
         # agent 動態：先思考，再用工具，再思考，然後才回覆文字。沒有 tool 時不用工具。
         yield thinking_item()
         if stopped.wait(STEP_SECONDS * THINK_STEPS):
