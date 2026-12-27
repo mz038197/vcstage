@@ -22,7 +22,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, ContextManager
 
-from . import agent_files, agent_list, agent_names, agent_state, my_tools, peas_agreement, peas_choices, peas_model, peas_tools
+from . import (agent_files, agent_list, agent_names, agent_state, my_tools, peas_agreement, peas_choices, peas_docs_window, peas_model,
+               peas_tools)
 from .agent_files import AgentFile
 from .agent_work import Desk, Plan, Stop, check_file_name, no_such_file, not_written, settings_from
 from .mitac import MitacError
@@ -103,15 +104,15 @@ class PeasAgents:
     open_models: the models of this class session (peas_model.open_with_link), or a MitacError.
     closed: why PEAS does not work here, or None. is_busy: does a work of Agent Builder still run?
     my_tools_port: the open tool port, or why there is none. link_problem: why the linked key does not work, or None.
-    skills_root: the project folder with the Skills, when it is not root (模擬模式)."""
+    project_root: the project folder with the Skills and the 參考資料, when it is not root (模擬模式)."""
 
     def __init__(self, root: Path, pages: Callable[[], Found], partner: Callable[[], str | None],
                  delete_chats: Callable[[str], None], no_reply: Callable[[str], ContextManager],
                  open_models: Callable[[], list[str]], closed: Callable[[], str | None] = lambda: None,
                  is_busy: Callable[[], bool] = lambda: False,
                  clock: Callable[[], float] = time.monotonic, my_tools_port: peas_tools.MyToolsPort = lambda: (None, ""),
-                 link_problem: Callable[[], str | None] = lambda: None, skills_root: Path | None = None):
-        self._my_tools_port, self._link_problem, self._skills_root = my_tools_port, link_problem, skills_root
+                 link_problem: Callable[[], str | None] = lambda: None, project_root: Path | None = None):
+        self._my_tools_port, self._link_problem, self._project_root = my_tools_port, link_problem, project_root or root
         self._root, self._pages, self._partner, self._delete_chats = root, pages, partner, delete_chats
         self._open_models = open_models
         self._no_reply, self._closed, self._is_busy, self._clock = no_reply, closed, is_busy, clock
@@ -222,7 +223,8 @@ class PeasAgents:
             # The right side of the window. type "llm" opens it, for the settings that agent.js knows (SETTINGS).
             "type": None if is_broken else "llm", "members": None, "model": model, "unknown_save": None,
             "tools": None if is_broken else peas_tools.shown(self._root, file, self._my_tools_port, self._link_problem(),
-                                                                self._skills_root)}},
+                                                                self._project_root),
+            "docs": None if is_broken else peas_docs_window.shown(self._project_root)}},
             {} if is_broken else {"save": PeasAgents.save_choices}, model=model)
 
     def save_choices(self, plan: Plan, given: dict) -> dict:

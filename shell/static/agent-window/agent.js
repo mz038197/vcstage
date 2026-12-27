@@ -7,12 +7,13 @@
 // when the window opened, and sides(mine, before): two lists of elements, or null when nothing is different. mine: the
 // changes() of the older one. before: its start(). What only somebody else changed has the version of the platform on both
 // sides. split(mine): [what the student can still choose here, what not], each as changes(), or null. tell(mine): a text for
-// each of these changes of its own. A setting that nobody understands has only its element. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
+// each of these changes of its own. A setting that nobody understands has only its element, and so have the 參考資料. lacks() is optional: why the change of now cannot be saved yet. canChange: can the student change it?
 const whereItIs = plan => inPeas(plan) ? "專案裡" : "平台上";   // PEAS has no platform
 const NOT_READ = "VCStage 現在讀不到它，所以不知道它好不好。請等一下再試一次。";
 
-// null: this agent does not have the setting. A PEAS agent has settings of its own (peas-model.js and peas-tools.js)
+// null: this agent does not have the setting. A PEAS agent has settings of its own (peas-model.js, peas-docs.js and peas-tools.js)
 const SETTINGS = {model: a => a.model && (a.model.open ? makePeasModel : makeModel)(a.model),
+                  docs: a => a.docs && makePeasDocs(a.docs),
                   tools: a => a.tools && (a.tools.peas ? makePeasTools : makeTicks)(a.tools)};
 
 // All settings of one agent, or null when it has none that the student can change. typed: {tools: …}, from before F5.
