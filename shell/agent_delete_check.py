@@ -182,7 +182,8 @@ def numbers(value) -> set[int]:
     if isinstance(value, list):
         return set().union(*map(numbers, value))
     if isinstance(value, dict):
-        key = next((key for key in ("agent_id", "id", "agents") if value.get(key) is not None), None)
+        # an agent of the type custom has sub_agent_id. It goes first: id can be the number of the part itself
+        key = next((key for key in ("sub_agent_id", "agent_id", "id", "agents") if value.get(key) is not None), None)
         if key:
             return numbers(value[key])
     raise Unclear
