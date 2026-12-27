@@ -109,6 +109,9 @@ class RealPeas:
             raise MitacError(peas_sessions.IN_USE) from error
         return id
 
+    def delete_images(self, place, file, session_id: str) -> bool:
+        return True   # delete_session does it
+
     def delete_session(self, place, file, session_id: str) -> None:
         with self._lock:
             chat = self._chat(place, file, session_id)

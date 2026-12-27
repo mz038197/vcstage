@@ -8,6 +8,7 @@
 //     types it here instead of going through the settings again.
 
 const CHAT = [];   // {role:"user", text, images} | {role:"agent", text, pending, activity, stopped, error, code, details, open}
+                  // | {role:"note", text}: a line of VCStage, for example after a delete. Only on the screen.
                   // details: the 詳細內容 of a platform error. open: the student opened it.
                   // activity: the newest agent 動態 of a pending reply ({activity, tool, text}), or null.
                   // It is only on the screen: it is not saved, and it goes away when the reply ends.
@@ -308,7 +309,8 @@ function renderChatLog(){
     const line = m.pending && m.activity ? `<div class="meta activity">${activityText(m)}</div>` : "";
     return `<div class="card"><div class="r">${esc(m.text)}${m.pending && !m.activity ? '<span class="caret"></span>' : ""}</div>${line}</div>`;
   };
-  return CHAT.map((m, i) => m.role === "user" ? `<div class="bubble">${imagesInChat(m.images)}${esc(m.text)}</div>`
+  return CHAT.map((m, i) => m.role === "note" ? `<div class="note">${esc(m.text)}</div>`
+    : m.role === "user" ? `<div class="bubble">${imagesInChat(m.images)}${esc(m.text)}</div>`
     : (m.notices || []).map((one, n) => `<div class="note">${esc(one.notice)}${one.link ? ` <a href="${esc(one.link)}" target="_blank" rel="noopener noreferrer">打開連結頁</a>` : ""}${one.agent_window
       ? ` <button type="button" class="sessbtn" onclick="openAgentWindow('agent', CHAT[${i}].notices[${n}].agent_window)">看警告</button>` : ""}</div>`).join("") + card(m, i)).join("");
 }
@@ -331,7 +333,7 @@ function newReplyId(){
 // Stopped: the last agent reply has stopped, or the last message is a student message with no reply
 // (a stopped turn after a reopened Session or F5). A failed reply has an agent entry with error: not stopped.
 function lastTurnStopped(){
-  const last = CHAT[CHAT.length - 1];
+  const last = CHAT.findLast(m => m.role !== "note");
   return !!last && (last.role === "user" || !!last.stopped);
 }
 
@@ -514,10 +516,13 @@ async function deleteChat(){
     DEL_TIMER = setTimeout(disarmDelete, 4000);
     return;
   }
-  disarmDelete();
+  LOADING = true; syncSessions();   // with 圖片 it can take a while: nobody writes into this Session now
+  del.textContent = "刪除中…";
   const r = await postJSON("/api/session/delete", {session_id: CURRENT});
+  LOADING = false; syncSessions(); disarmDelete();
   if (!r.ok) return chatError(r.data.error || "刪除失敗。", "agent", r.data.details);
   await loadSessions(true);
+  if (r.data.notice){ CHAT.push({role: "note", text: r.data.notice}); syncChatLog(); }
 }
 
 function setDockClosed(v){

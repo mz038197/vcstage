@@ -1430,15 +1430,20 @@ def new_session():
     return {"ok": True}
 
 
+# VCStage possibly could not read the messages, so it does not say that there was a 圖片.
+IMAGES_CAN_STAY = "對話刪掉了。裡面如果有圖片，圖片可能還在 Agent Builder。不想留著的話，請告訴老師。"
+
+
 @app.post("/api/session/delete")
 def delete_session(body: SessionBody):
     source = chat_source()
     c = source.client()
     space, app_id = chat_ids(source)
+    images_gone = c.delete_images(space, app_id, body.session_id)
     call_source(source, c.delete_session, space, app_id, body.session_id)
     if STATE.chat_session == body.session_id:
         STATE.chat_session = None
-    return {"ok": True}
+    return {"ok": True} if images_gone else {"ok": True, "notice": IMAGES_CAN_STAY}
 
 
 def images_of(body: ChatBody, source: ChatSource) -> list[chat_images.Image]:

@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const settle = () => new Promise(resolve => setTimeout(resolve, 5));
 const boxes = {}, sent = [], canvases = [], openUrls = new Set();
 const server = { features: ["login", "space", "agent_list", "tool_links", "images"], messages: [], reply: [{ delta: "好" }, { done: true }] };
+let onDelete = async () => ({ ok: true });   // the answer of a delete
 let hold = null;       // a promise: the browser reads no image before it
 let nextUrl = 1;
 
@@ -45,6 +46,11 @@ const page = {
       sent.push(JSON.parse(body));
       const text = server.reply.map(one => `data: ${JSON.stringify(one)}\n\n`).join("");
       return { ok: true, status: 200, body: new Blob([text]).stream() };
+    }
+    if (url === "/api/session/delete"){
+      sent.push(JSON.parse(body));
+      const data = await onDelete();
+      return { ok: !data.error, status: data.error ? 500 : 200, json: async () => data };
     }
     const data = url === "/api/status" ? { mock: false, source: { id: "agent_builder", features: server.features, problem: null, closed: {}, install: null },
         logged_in: true, base_url: "http://p", email: "a@b.c", space_id: "2", app_id: "76", agent: "店長", partner: "ok", no_agent: false, list_error: null }
@@ -221,6 +227,57 @@ const tests = {
     await send("看");
     assert.equal(boxes.dmsg.value, "看");
     assert.equal(pictures(tray()), 1);
+  },
+
+  // ---------- 刪除 (VC-696)
+  async after_a_delete_the_chat_says_when_an_image_can_still_be_there(){
+    server.messages = [{ role: "user", text: "另一個對話" }];
+    onDelete = async () => ({ ok: true, notice: "圖片可能還在 <那裡>。" });
+    await start();
+    boxes.delchat.onclick();
+    assert.equal(sent.length, 0);
+    boxes.delchat.onclick();
+    await settle();
+    assert.deepEqual(sent, [{ session_id: "s1" }]);
+    assert.match(boxes.messages.innerHTML, /另一個對話<\/div><div class="note">圖片可能還在 &lt;那裡&gt;。<\/div>$/);
+    await run("newChat()");
+    assert.doesNotMatch(boxes.messages.innerHTML, /可能還在/);
+  },
+
+  async the_agent_still_hears_of_a_stop_when_that_line_is_below_it(){
+    server.messages = [{ role: "user", text: "停止的問題" }];
+    onDelete = async () => ({ ok: true, notice: "圖片可能還在。" });
+    await start();
+    boxes.delchat.onclick(); boxes.delchat.onclick();
+    await settle();
+    await send("下一則");
+    assert.equal(sent[1].after_stop, true);
+  },
+
+  async a_delete_with_nothing_to_say_says_nothing(){
+    await start();
+    boxes.delchat.onclick(); boxes.delchat.onclick();
+    await settle();
+    assert.equal(sent.length, 1);
+    assert.doesNotMatch(boxes.messages.innerHTML, /class="note"|error/);
+  },
+
+  async nobody_can_write_into_a_session_while_it_is_deleted(){
+    await start();
+    let go;
+    onDelete = () => new Promise(resolve => { go = resolve; });
+    boxes.delchat.onclick(); boxes.delchat.onclick();
+    await settle();
+    assert.equal(boxes.delchat.textContent, "刪除中…");
+    assert.ok(boxes.delchat.disabled && boxes.dsend.disabled && boxes.sesspick.disabled);
+    await send("等一下");
+    boxes.delchat.onclick();
+    assert.equal(sent.length, 1);
+    go({ error: "平台出錯了。" });
+    await settle();
+    assert.match(boxes.messages.innerHTML, /平台出錯了。/);
+    assert.equal(boxes.delchat.textContent, "刪除");
+    assert.ok(!boxes.delchat.disabled && !boxes.dsend.disabled);
   },
 
   // ---------- who gets no image
