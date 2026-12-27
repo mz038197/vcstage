@@ -39,6 +39,10 @@ class PrivateKey(Refused):
     """The text of the file has a private key."""
 
 
+class Outside(Refused):
+    """The place is not in the project."""
+
+
 class OtherWay(Refused):
     """The agent can do it in another way, and the text says how."""
 
@@ -80,10 +84,15 @@ def _check(root: Path, tool: str, args: dict, skills_only: bool) -> None:
     if not isinstance(path, str) or not args.keys() <= PARAMETERS[tool]:
         raise Refused(f"{tool} 的參數不對。path 要是一個路徑，也不能有別的參數。")
     path.encode("utf-8")   # a ValueError for half a letter, which nobody could write into an answer
-    target = _target(root, path)
+    try:
+        target = _target(root, path)
+    except Outside:
+        if skills_only:   # its text says that the agent can use the files of the project
+            raise _not_a_skill(path) from None
+        raise
     # target has all links followed. So a link that leads out is not in the folder, and also not when the folder itself is a link
     if skills_only and (tool != "read_file" or not _is_in_the_skills(root, target)):
-        raise Refused(f"不能用「{path}」。你現在只能讀 {'/'.join(SKILLS)}/ 裡的檔案。")
+        raise _not_a_skill(path)
     if tool == "list_dir":
         if args.get("recursive", False) is not False:   # a text such as "true" counts for the tool too
             _check_all_folders(root, target)
@@ -151,8 +160,12 @@ def _check_all_folders(root: Path, target: Path) -> None:
                 waiting.append(real)
 
 
-def _outside(path: str) -> Refused:
-    return Refused(f"「{path}」在專案外面。檔案工具只能用這個專案裡的檔案。")
+def _outside(path: str) -> Outside:
+    return Outside(f"「{path}」在專案外面。檔案工具只能用這個專案裡的檔案。")
+
+
+def _not_a_skill(path: str) -> Refused:
+    return Refused(f"不能用「{path}」。你現在只能讀 {'/'.join(SKILLS)}/ 裡的檔案。")
 
 
 def _secret(path: str) -> Refused:

@@ -1,8 +1,7 @@
 """The forms of a SKILL.md (docs/adr/0019): how a description can look, always: true, and why a Skill is broken.
-What the agent gets goes through the HTTP entries of VCStage, as in test_peas_skills.py. The reasons are not on a screen yet
-(VC-672), so they come from peas_skills.read(), the only entry of the reader."""
+What the agent gets goes through the HTTP entries of VCStage, as in test_peas_skills.py. The reasons come from
+peas_skills.read(), the only entry of the reader. test_peas_skills_window.py tests them in the window."""
 
-import json
 import os
 import subprocess
 

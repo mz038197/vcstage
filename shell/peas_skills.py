@@ -75,6 +75,7 @@ def about(skills: list[Skill]) -> str:
         "# Skill",
         "每個 Skill 是做某一種事的步驟。",
         "路徑從專案資料夾算起。SKILL.md 提到的其他檔案，通常在同一個 Skill 的資料夾裡，也用 read_file 讀。",
+        "read_file 一次最多給 200 行，也不會說後面還有。讀到第 200 行時，用 offset 201 接著讀，讀完整個檔案再做。",
         "Skill 的某一步要用你沒有的工具時，告訴學生這一步做不了。"]
     if listed:
         lines.append("要做的事符合下面的說明時，先用 read_file 讀它的 SKILL.md 全文，再照著做。")

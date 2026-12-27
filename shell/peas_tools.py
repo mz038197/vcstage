@@ -82,7 +82,7 @@ def _chosen(root: Path, file: str, my_tools_port: MyToolsPort, key: str, this_co
     try:
         choices = read(root, file)
     except BadChoices as bad:   # nobody knows what the student switched off
-        given.notices.append(f"這次 agent 沒有工具可以用。{bad}")
+        given.notices.append(f"這次 agent 不能用你勾選的工具。{bad}")
         return given
     port, why = my_tools_port() if choices["my_tools"] else (None, "")
     if port:

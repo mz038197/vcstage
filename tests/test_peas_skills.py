@@ -101,6 +101,20 @@ def test_only_a_folder_directly_in_the_folder_is_a_skill(peas):  # noqa: F811
         assert other not in said
 
 
+def test_the_agent_knows_that_a_long_file_comes_in_parts(peas):  # noqa: F811
+    """read_file of peas-agent-tools gives 200 lines and does not say that there are more."""
+    skill(peas)
+    assert "200 行" in got(peas)["instructions"] and "offset" in got(peas)["instructions"]
+
+
+def test_the_notice_of_broken_ticks_is_true_with_a_skill(peas):  # noqa: F811
+    skill(peas)
+    (peas.root / "agents" / "captain.peas.json").write_text('{"files": "yes"}', encoding="utf-8")
+    [notice] = [one["notice"] for one in peas.say("你好") if "notice" in one]
+    assert peas.starts()[-1]["builtin_tools"] == ["read_file"]
+    assert "agents/captain.peas.json" in notice and "勾選的工具" in notice and "沒有工具" not in notice
+
+
 # --- without a Skill that works
 
 
@@ -271,7 +285,8 @@ def test_the_agent_reads_the_files_of_a_skill_and_no_other_ones(ask):
         reason = ask("read_file", bad)
         assert LIMITED in reason and "告訴學生" in reason, bad
     for bad in ("../outside/a.txt", ".peas/skills/../../../outside/a.txt", outside / "a.txt"):
-        assert "專案外" in ask("read_file", bad), bad
+        reason = ask("read_file", bad)
+        assert LIMITED in reason and "這個專案裡的檔案" not in reason, bad   # it cannot use the other files of the project
     assert "沒有" in ask("read_file", ".peas/skills/check-order/not-there.md")
 
 
@@ -290,7 +305,7 @@ def test_a_link_out_of_the_folder_does_not_work(ask):
     link(links / "outside", ask.root.parent / "outside")
     link(links / "inside", links / "more")
     assert LIMITED in ask("read_file", ".peas/skills/check-order/project/a.txt")
-    assert "專案外" in ask("read_file", ".peas/skills/check-order/outside/a.txt")
+    assert LIMITED in ask("read_file", ".peas/skills/check-order/outside/a.txt")
     assert ask("read_file", ".peas/skills/check-order/inside/a.txt") == "可以"
 
 
