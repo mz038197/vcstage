@@ -7,12 +7,13 @@
 //   - the re-login card: after a restart only the password is gone, so the student
 //     types it here instead of going through the settings again.
 
-const CHAT = [];   // {role:"user", text} | {role:"agent", text, pending, activity, stopped, error, code, details, open}
+const CHAT = [];   // {role:"user", text, images} | {role:"agent", text, pending, activity, stopped, error, code, details, open}
                   // details: the 詳細內容 of a platform error. open: the student opened it.
                   // activity: the newest agent 動態 of a pending reply ({activity, tool, text}), or null.
                   // It is only on the screen: it is not saved, and it goes away when the reply ends.
                   // stopped: the student clicked 停止. "（已停止）" is only on the screen (docs/adr/0005).
                   // notices: what the agent could not use ({notice, link}, shell/peas_client.py). Only on the screen too.
+                  // images: the 圖片 of a message, or nothing (chat-images.js).
 let SENDING = false;
 let CURRENT_REPLY = null;  // while SENDING: {id, abort: AbortController, request: the POST /api/chat/stop or null, reply}
 let SESSIONS = [];        // the 對話清單: [{id, name, updated}], newest first
@@ -307,7 +308,7 @@ function renderChatLog(){
     const line = m.pending && m.activity ? `<div class="meta activity">${activityText(m)}</div>` : "";
     return `<div class="card"><div class="r">${esc(m.text)}${m.pending && !m.activity ? '<span class="caret"></span>' : ""}</div>${line}</div>`;
   };
-  return CHAT.map((m, i) => m.role === "user" ? `<div class="bubble">${esc(m.text)}</div>`
+  return CHAT.map((m, i) => m.role === "user" ? `<div class="bubble">${imagesInChat(m.images)}${esc(m.text)}</div>`
     : (m.notices || []).map((one, n) => `<div class="note">${esc(one.notice)}${one.link ? ` <a href="${esc(one.link)}" target="_blank" rel="noopener noreferrer">打開連結頁</a>` : ""}${one.agent_window
       ? ` <button type="button" class="sessbtn" onclick="openAgentWindow('agent', CHAT[${i}].notices[${n}].agent_window)">看警告</button>` : ""}</div>`).join("") + card(m, i)).join("");
 }
@@ -315,6 +316,7 @@ function renderChatLog(){
 function syncChatLog(){
   const el = document.getElementById("messages");
   el.innerHTML = renderChatLog();
+  forgetOldImages();
   el.scrollTop = el.scrollHeight;
 }
 
@@ -336,18 +338,19 @@ function lastTurnStopped(){
 async function sendChat(){
   const input = document.getElementById("dmsg"), btn = document.getElementById("dsend");
   const text = input.value.trim();
-  if (!text || busy()) return;
+  if (!text || busy() || imagesWait()) return;
+  const images = takeImages();
   input.value = ""; PARTNER_NOTE = "";
   const reply = {role: "agent", text: "", pending: true, started: Date.now()};
   const current = {id: newReplyId(), abort: new AbortController(), request: null, reply};
   const afterStop = lastTurnStopped();
   SENDING = true; CURRENT_REPLY = current; syncSessions();   // the send button is now "■ 停止"
-  CHAT.push({role: "user", text});
+  CHAT.push({role: "user", text, images});
   CHAT.push(reply);
   syncChatLog();
   const ticker = setInterval(() => { if (reply.pending && !reply.text) syncChatLog(); }, 1000);
   const app = chatAppId();   // who the student sees at the top
-  await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app}, ev => {
+  await streamChat({message: text, reply_id: current.id, after_stop: afterStop, app_id: app, ...(images.length ? {images} : {})}, ev => {
     if (reply.stopped) return;
     if (ev.notice) (reply.notices ||= []).push(ev);
     if (ev.delta){ reply.text += ev.delta; reply.activity = null; }   // the line hides while text comes
@@ -361,6 +364,7 @@ async function sendChat(){
   if (reply.code === "partner_changed" || reply.code === "partner_gone"){   // nobody got the text, so it comes back
     CHAT.splice(-2);
     input.value = [text, input.value].filter(Boolean).join(" ");   // the student can have more words there now
+    giveImagesBack(images);
     if (reply.code === "partner_changed") PARTNER_NOTE = reply.error;
     else {   // loadSessions() below asks the platform if the agent is really gone
       PARTNER_GONE = true; SESSIONS = []; CURRENT = null;
@@ -413,7 +417,7 @@ function syncSessions(){
   pick.disabled = busy() || !isConfigured() || PARTNER_GONE;
   const send = document.getElementById("dsend");   // while the agent replies, it is the 停止 button
   const stopped = !!LIST_ERROR || NO_AGENT || PARTNER_GONE || noApp();
-  send.disabled = LOADING || (stopped && !SENDING) || (SENDING && !!CURRENT_REPLY && !!CURRENT_REPLY.request);
+  send.disabled = LOADING || ((stopped || imagesWait()) && !SENDING) || (SENDING && !!CURRENT_REPLY && !!CURRENT_REPLY.request);
   document.getElementById("dmsg").disabled = stopped;
   send.textContent = SENDING ? "■ 停止" : "送出";
   send.classList.toggle("stop", SENDING);
@@ -421,7 +425,7 @@ function syncSessions(){
   const del = document.getElementById("delchat");
   del.disabled = busy() || !CURRENT;
   if (del.disabled) disarmDelete();
-  renderWhoBar(); syncTalkButtons(); syncSourceButtons();
+  syncImages(stopped); renderWhoBar(); syncTalkButtons(); syncSourceButtons();
 }
 
 function chatError(text, code = "agent", details = null){
@@ -477,7 +481,7 @@ async function openSession(id){
   CHAT.length = 0;
   if (r.ok){
     CURRENT = id;
-    for (const m of r.data.messages) CHAT.push({role: m.role, text: m.text});
+    for (const m of r.data.messages) CHAT.push({role: m.role, text: m.text, images: m.images});
     syncChatLog();
   } else {
     if (r.status === 401) await loadStatus();
@@ -528,6 +532,7 @@ function wireDock(){
   document.getElementById("dmsg").onkeydown = ev => {
     if (ev.key === "Enter" && !ev.isComposing && !SENDING) sendChat();
   };
+  wireImages();   // chat-images.js
   document.getElementById("newchat").onclick = newChat;
   document.getElementById("delchat").onclick = deleteChat;
   document.getElementById("sesspick").onchange = e => { if (e.target.value) openSession(e.target.value); };

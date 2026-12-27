@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 from dotenv import load_dotenv, set_key
@@ -29,7 +30,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
-from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, agents_that_stay,
+from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, agents_that_stay, chat_images,
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
@@ -1275,8 +1276,10 @@ def sse(obj: dict) -> str:
 
 
 def chat_code(e: HTTPException) -> str:
-    """The code of an error for the chat: partner_gone means that the student must choose another agent."""
-    return "partner_gone" if getattr(e, "code", None) == "partner_gone" else "config"
+    """The code of an error for the chat: partner_gone means that the student must choose another agent, and bad_images
+    that nobody can send the 圖片 of this message."""
+    code = getattr(e, "code", None)
+    return code if code in ("partner_gone", "bad_images") else "config"
 
 
 def session_or_agent_gone(source: ChatSource, client, space, app_id, throwaway: bool) -> tuple[str, str]:
@@ -1305,16 +1308,19 @@ def for_browser(item: dict) -> dict:
 
 
 def stream_reply(client, space, app_id, session_id: str, text: str, throwaway: bool = False,
-                 reply_id: str | None = None, after_stop: bool = False, source: ChatSource = AGENT_BUILDER):
+                 reply_id: str | None = None, after_stop: bool = False, source: ChatSource = AGENT_BUILDER,
+                 images: list[chat_images.Image] | None = None):
     """source: where client comes from.
     throwaway: the Session of the settings test. Delete it after the reply,
     so it does not sit at the top of the 對話清單.
     reply_id: the id of this reply for 停止. A 停止 that came before this point closes the stream
     before its first read, so the connection to the platform never opens.
-    after_stop: put the note after 停止 before the text (VC-109)."""
+    after_stop: put the note after 停止 before the text (VC-109).
+    images: the 圖片 of this message."""
     stream = None
     try:
-        stream = client.run_sse(space, app_id, session_id, text, after_stop=after_stop)   # no connection yet
+        more = {"images": images} if images else {}
+        stream = client.run_sse(space, app_id, session_id, text, after_stop=after_stop, **more)   # no connection yet
         if reply_id is not None and not throwaway:
             with REPLY_LOCK:
                 stopped = STATE.stopped_reply == reply_id
@@ -1382,6 +1388,7 @@ class ChatBody(BaseModel):
     reply_id: str | None = None   # the browser's id of this reply; 停止 sends the same id
     after_stop: bool = False   # the last turn was stopped: the Remote Agent gets the note (VC-109)
     app_id: int | str | None = None   # the App, or for PEAS the file, of the 聊天對象 on the screen. Another tab can have changed it
+    images: Any = None   # the 圖片: [{"mime_type", "data": base64}]. chat_images.check() looks at them, so the student gets its text
 
 
 class StopBody(BaseModel):
@@ -1434,6 +1441,16 @@ def delete_session(body: SessionBody):
     return {"ok": True}
 
 
+def images_of(body: ChatBody, source: ChatSource) -> list[chat_images.Image]:
+    try:
+        images = chat_images.check(body.images)
+    except chat_images.BadImages as e:
+        raise ApiError(400, str(e), "bad_images") from e
+    if images and source is not AGENT_BUILDER:   # the screen shows no button there
+        raise ApiError(400, "PEAS 的 agent 還不能看圖片。請拿掉圖片，再送一次。", "bad_images")
+    return images
+
+
 @app.post("/api/chat")
 def chat(body: ChatBody, request: Request):
     source = chat_source()
@@ -1449,6 +1466,7 @@ def chat(body: ChatBody, request: Request):
         if body.app_id is not None and body.app_id != app_id:
             raise ApiError(409, "你在另一個分頁換人了。請再看一次和誰聊。", "partner_changed")
         after_stop = body.after_stop and not body.test   # no note for the settings test
+        images = [] if body.test else images_of(body, source)   # before a new Session
         if body.test:
             own_id = () if source is AGENT_BUILDER else (PAGE_PREFIX + uuid.uuid4().hex,)   # with it, PEAS keeps nothing
             session_id = call_chat(source, c.create_session, space, app_id, "設定測試", *own_id)
@@ -1461,7 +1479,7 @@ def chat(body: ChatBody, request: Request):
     except HTTPException as e:
         return error_stream(e)
     return ReplyResponse(stream_reply(c, space, app_id, session_id, body.message, throwaway=body.test,
-                                      reply_id=body.reply_id, after_stop=after_stop, source=source),
+                                      reply_id=body.reply_id, after_stop=after_stop, source=source, images=images),
                          media_type="text/event-stream",
                          headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 

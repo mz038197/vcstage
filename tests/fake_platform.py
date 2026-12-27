@@ -4,6 +4,7 @@ A fake client cannot show that a connection really closes, so here the real Mita
 It also keeps agents and Apps, as the platform documents say (Ch.10, 11, 12 and 17).
 """
 
+import base64
 import json
 import socket
 import re
@@ -24,6 +25,21 @@ PROVIDER_URL = "http://models.school.example:11434/v1"
 def provider(name, models):
     return {"name": name, "type": "hosted_vllm", "space_id": 2, "base_url": PROVIDER_URL, "api_key": PROVIDER_KEY,
             "available_models": models}
+
+
+def message_event(parts: list[dict]) -> dict:
+    """The event of a message of the student, as the platform gave it on 2026-12-27 (VC-674): a text before each image,
+    names in camelCase, and the base64 for addresses."""
+    kept, message = [], "e-6b1f0c52-0000-4000-8000-000000000000"
+    for number, part in enumerate(parts):
+        if "inline_data" in part:
+            image = part["inline_data"]
+            data = base64.urlsafe_b64encode(base64.b64decode(image["data"])).decode().rstrip("=")
+            kept += [{"text": f'[Uploaded Artifact: "artifact_{message}_{number}"]'},
+                     {"inlineData": {"mimeType": image["mime_type"], "data": data}}]
+        else:
+            kept.append(part)
+    return {"author": "user", "invocationId": message, "content": {"role": "user", "parts": kept}}
 
 
 class FakePlatform:
@@ -47,6 +63,8 @@ class FakePlatform:
         self.sessions: set[str] = set()
         self.created: list[str] = []             # the id of each Session, also after its delete
         self.questions: list[str] = []           # the text of each question
+        self.messages: list[dict] = []           # the new_message of each question, as it arrived
+        self.histories: dict[str, list[dict]] = {}   # the id of a Session: its events. A question adds the message of the student
         # Agents and Apps. The numbers start at 101, so no App is the App 81 of the list below.
         self.space = {"id": 2, "name": "Space", "default_llm_provider_id": 5, "default_llm_model_name": "model"}
         self.agents: dict[int, dict] = {}
@@ -110,6 +128,8 @@ class FakePlatform:
             if int(number) not in self.providers:
                 return 404, {"detail": f"provider {number} not found", "error_type": "ResourceNotFound"}
             return 200, {"id": int(number), **self.providers[int(number)]}
+        if kind == "apps" and path.endswith("/events"):
+            return 200, {"userId": "7", "events": self.histories.get(path.split("/")[-2], [])}
         items = self.agents if kind == "agents" else self.apps
         if not number:
             if method == "GET":
@@ -195,6 +215,8 @@ class FakePlatform:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])) or b"{}")
                 if self.path.endswith("/run_sse"):
                     if not self.fails("run"):
+                        platform.messages.append(body["new_message"])
+                        platform.histories.setdefault(body["session_id"], []).append(message_event(body["new_message"]["parts"]))
                         self.answer_question(body["new_message"]["parts"][0]["text"])
                 elif self.path.endswith("/sessions"):
                     if not self.fails("create"):

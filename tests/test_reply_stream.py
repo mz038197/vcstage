@@ -84,7 +84,7 @@ def platform(monkeypatch):
     server.STATE.reply, server.STATE.stopped_reply = None, None
 
 
-def chat(message="你好", test=False, reply_id="r1", after_stop=None):
+def chat(message="你好", test=False, reply_id="r1", after_stop=None, images=None):
     """Send one chat message. Return the SSE messages that the browser gets.
     reply_id: the id that the browser gives each reply in the Session. The settings test has none.
     after_stop: the flag that the browser sends after 停止. None sends no flag."""
@@ -93,6 +93,8 @@ def chat(message="你好", test=False, reply_id="r1", after_stop=None):
         body["reply_id"] = reply_id
     if after_stop is not None:
         body["after_stop"] = after_stop
+    if images is not None:
+        body["images"] = images
     response = this_computer().post("/api/chat", json=body)
     return [json.loads(line[len("data: "):]) for line in response.text.splitlines() if line.startswith("data: ")]
 
@@ -345,10 +347,10 @@ class BlockingResponse(FakeResponse):
         self.closed_event.set()
 
 
-def chat_in_thread(message="你好", test=False, reply_id="r1"):
+def chat_in_thread(message="你好", test=False, reply_id="r1", images=None):
     """Start one chat message in a second thread. Return the thread and the list that gets the SSE messages."""
     messages = []
-    thread = threading.Thread(target=lambda: messages.extend(chat(message, test, reply_id)), daemon=True)
+    thread = threading.Thread(target=lambda: messages.extend(chat(message, test, reply_id, images=images)), daemon=True)
     thread.start()
     return thread, messages
 

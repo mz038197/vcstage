@@ -6,9 +6,11 @@ AgentBuilderChat in server.py is the one for Agent Builder, and PeasChat in peas
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, Sequence
 
 from fastapi import HTTPException
+
+from .chat_images import Image
 
 Ids = tuple[int | str, int | str]   # which agent: the Space and the App on Agent Builder. The screen gets the second one as app_id
 
@@ -36,13 +38,16 @@ class ChatClient(Protocol):
     """It keeps the Sessions and gives the replies. Each call can raise a MitacError.
 
     list_sessions gives mitac.session_list(), session_history gives mitac.chat_history(), and run_sse gives a
-    mitac.ReplyStream with the items of mitac.reply_items. The first two arguments are the Ids."""
+    mitac.ReplyStream with the items of mitac.reply_items. The first two arguments are the Ids.
+    images: the 圖片 of this message. server.py gives it only when there are some, and only to a source with "images" in
+    agent_source.FEATURES."""
 
     def list_sessions(self, space_id, app_id) -> list[dict]: ...
     def session_history(self, space_id, app_id, session_id: str) -> list[dict]: ...
     def create_session(self, space_id, app_id, name: str, session_id: str | None = None) -> str: ...
     def delete_session(self, space_id, app_id, session_id: str) -> None: ...
-    def run_sse(self, space_id, app_id, session_id: str, text: str, after_stop: bool = False): ...
+    def run_sse(self, space_id, app_id, session_id: str, text: str, after_stop: bool = False,
+                images: Sequence[Image] = ()): ...
 
 
 class ChatSource(Protocol):

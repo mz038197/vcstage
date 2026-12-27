@@ -37,16 +37,17 @@ token 只放在記憶體，不寫檔。
 from __future__ import annotations
 
 import json
+import re
 import socket
 import threading
 import time
 import uuid
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Sequence
 
 import requests
 from requests.adapters import HTTPAdapter
 
-from . import platform_errors
+from . import chat_images, platform_errors
 from .my_tool_calls import PlatformCall
 from .platform_errors import (ADD_TOOLS, ATTACH, CHAT, CHECK_SPACE, CHECK_USE, DELETE_AGENT, MAKE_AGENT, MAKE_APP,
                               READ_BACK, READ_PROVIDERS, READ_TOOLS, UPDATE_AGENT)
@@ -65,10 +66,15 @@ AFTER_STOP_NOTE = ("（系統提示：使用者按了停止，中斷了上面所
 AFTER_STOP_PREFIX = AFTER_STOP_NOTE + "\n\n"   # 提示和空行，放在學生文字的前面
 
 
-def message_parts(text: str, after_stop: bool = False) -> list[dict]:
-    """送給 Remote Agent 的 new_message.parts：只有一個 part。
-    after_stop 時，提示、空行、學生文字在同一個 part（平台的 agent 不讀第二個 part，見 docs/adr/0005）。"""
-    return [{"text": AFTER_STOP_PREFIX + text if after_stop else text}]
+# 平台在學生的每張圖片前面加的文字 part。它的結尾沒有文件，所以只看開頭和雙引號裡的名字。
+PLATFORM_IMAGE_TEXT = re.compile(r'\[Uploaded Artifact:[^"\n]*"[^"\n]+"[^\n]*')
+
+
+def message_parts(text: str, after_stop: bool = False, images: Sequence[chat_images.Image] = ()) -> list[dict]:
+    """送給 Remote Agent 的 new_message.parts：一個文字 part，後面每張圖片一個 part。
+    after_stop 時，提示、空行、學生文字在同一個 part（平台的 agent 不讀第二個文字 part，見 docs/adr/0005）。"""
+    return [{"text": AFTER_STOP_PREFIX + text if after_stop else text},
+            *({"inline_data": image.for_json()} for image in images)]
 
 
 def without_note(text: str) -> str:
@@ -199,6 +205,7 @@ def session_list(sessions: list[dict]) -> list[dict]:
 
 def chat_history(events: list[dict]) -> list[dict]:
     """把平台的 Session events 變成對話記錄：[{"role": "user" | "agent", "text"}]。
+    學生的訊息有圖片時，多一個 "images"：[{"mime_type", "data"} | None]。None 是讀不到的圖片，它也佔一個位置。
 
     只留學生的文字和 agent 的文字（docs/adr/0002）。略過 thought、functionCall、
     functionResponse 和空的事件。functionResponse 的 role 也是 "user"，所以用 author 分。
@@ -208,18 +215,58 @@ def chat_history(events: list[dict]) -> list[dict]:
     for ev in events:
         role = "user" if ev.get("author") == "user" else "agent"
         parts = ((ev.get("content") or {}).get("parts")) or []
+        images = []
+        if role == "user":
+            parts, images = without_images(parts)
         texts = [p["text"] for p in parts
                  if isinstance(p, dict) and isinstance(p.get("text"), str) and not p.get("thought")]
         if role == "user":
             texts = [without_note(t) for t in texts]
         text = "\n\n".join(t.strip() for t in texts if t.strip())
-        if not text:
+        if not text and not images:
             continue
         if role == "agent" and out and out[-1]["role"] == "agent":
             out[-1]["text"] += "\n\n" + text
         else:
-            out.append({"role": role, "text": text})
+            out.append({"role": role, "text": text, **({"images": images} if images else {})})
     return out
+
+
+def without_images(parts: list) -> tuple[list, list[dict | None]]:
+    """(其他的 part, 圖片)，從學生的一則訊息分出來。平台加的文字不留下來。
+
+    學生可以打一樣的字。VCStage 的學生文字一定是第一個 part，平台的文字後面才是圖片，所以用位置分。"""
+    is_image = [isinstance(part, dict) and "inlineData" in part and _can_be_image(part["inlineData"]) for part in parts]
+    if not any(is_image):
+        return parts, []
+    others, images = [], []
+    for number, part in enumerate(parts):
+        before_image = is_image[number + 1] if number + 1 < len(parts) else False
+        if is_image[number]:
+            data = part["inlineData"] if isinstance(part["inlineData"], dict) else {}
+            image = chat_images.read(data.get("mimeType"), data.get("data"))
+            images.append(image and image.for_json())
+        elif (number or before_image) and _is_platform_image_text(part):
+            if not before_image and not _has_file(parts, number + 1):   # 平台沒有給它的圖片
+                images.append(None)
+        else:
+            others.append(part)
+    return others, images
+
+
+def _can_be_image(data) -> bool:
+    """不是圖片的檔案（例如從平台的網頁傳的 PDF）會寫自己是什麼。"""
+    kind = data.get("mimeType") if isinstance(data, dict) else None
+    return not isinstance(kind, str) or kind.startswith("image/")
+
+
+def _is_platform_image_text(part) -> bool:
+    text = part.get("text") if isinstance(part, dict) else None
+    return isinstance(text, str) and PLATFORM_IMAGE_TEXT.fullmatch(text.strip()) is not None
+
+
+def _has_file(parts: list, number: int) -> bool:
+    return number < len(parts) and isinstance(parts[number], dict) and "inlineData" in parts[number]
 
 
 # --- 授權還能不能用（docs/adr/0003）
@@ -659,13 +706,13 @@ class MitacClient:
 
     # --- Ch.14
     def run_sse(self, space_id: int, app_id: int, session_id: str, text: str,
-                after_stop: bool = False) -> ReplyStream:
+                after_stop: bool = False, images: Sequence[chat_images.Image] = ()) -> ReplyStream:
         """agent 的回覆，是一個 ReplyStream。事件的規則見 reply_items。
-        第一次讀它的時候，才開和平台的連線。after_stop：在文字前面放停止後的提示。"""
+        第一次讀它的時候，才開和平台的連線。after_stop：在文字前面放停止後的提示。images：這則訊息的圖片。"""
         payload = {
             "user_id": self.user_id,  # 伺服器會以登入者覆寫
             "session_id": session_id,
-            "new_message": {"role": "user", "parts": message_parts(text, after_stop)},
+            "new_message": {"role": "user", "parts": message_parts(text, after_stop, images)},
             "streaming": True,
         }
         sockets: list[socket.socket] = []
