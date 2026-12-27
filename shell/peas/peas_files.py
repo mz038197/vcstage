@@ -88,11 +88,11 @@ def _check(root: Path, tool: str, args: dict, skills_only: bool) -> None:
         target = _target(root, path)
     except Outside:
         if skills_only:   # its text says that the agent can use the files of the project
-            raise _not_a_skill(path) from None
+            raise _only_skills(path) from None
         raise
     # target has all links followed. So a link that leads out is not in the folder, and also not when the folder itself is a link
     if skills_only and (tool != "read_file" or not _is_in_the_skills(root, target)):
-        raise _not_a_skill(path)
+        raise _only_skills(path)
     if tool == "list_dir":
         if args.get("recursive", False) is not False:   # a text such as "true" counts for the tool too
             _check_all_folders(root, target)
@@ -164,7 +164,7 @@ def _outside(path: str) -> Outside:
     return Outside(f"「{path}」在專案外面。檔案工具只能用這個專案裡的檔案。")
 
 
-def _not_a_skill(path: str) -> Refused:
+def _only_skills(path: str) -> Refused:
     return Refused(f"不能用「{path}」。你現在只能讀 {'/'.join(SKILLS)}/ 裡的檔案。")
 
 

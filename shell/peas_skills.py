@@ -26,6 +26,11 @@ NOT_UTF8 = "SKILL.md 不是 UTF-8，請用 UTF-8 重新存檔"
 NO_DESCRIPTION = "SKILL.md 開頭沒有說明（description）"
 NOT_CLEAR = "看不懂 SKILL.md 的說明（description），請檢查引號和縮排"
 LINK_OUT = f"連到 {FOLDER}/ 外面"
+# peas-agent-core refuses each message when its system prompt and the message have more than 50,000 characters, and it does not say
+# which Skill is too long. So there is a limit for one Skill, and one for all of them that leaves room for the rest
+MOST, MOST_TOGETHER = 20_000, 40_000
+TOO_LONG = f"每則訊息要帶的字超過 {MOST:,} 字，請改短，或拿掉 always: true"
+TOO_LONG_TOGETHER = f"和前面的 Skill 加起來超過 {MOST_TOGETHER:,} 字，請改短，或拿掉 always: true"
 
 
 class Unusable(Exception):
@@ -40,6 +45,11 @@ class Skill:
     description: str
     path: str
     always: str | None = None
+
+    @property
+    def length(self) -> int:
+        """How much of its text goes to the model with each message."""
+        return len(self.description if self.always is None else self.always)
 
 
 @dataclass(frozen=True)
@@ -58,10 +68,16 @@ class Found:
 
 def read(root: Path) -> Found:
     """The Skills of this project folder now, in the order of their names. It raises nothing for a broken Skill."""
-    found = Found()
+    found, together = Found(), 0
     for name in _names(root):
         try:
-            found.usable.append(_skill(root, name))
+            skill = _skill(root, name)
+            if skill.length > MOST:
+                raise Unusable(TOO_LONG)
+            if together + skill.length > MOST_TOGETHER:
+                raise Unusable(TOO_LONG_TOGETHER)
+            together += skill.length
+            found.usable.append(skill)
         except Unusable as unusable:
             found.unusable.append(Broken(name, str(unusable)))
     return found
@@ -75,7 +91,8 @@ def about(skills: list[Skill]) -> str:
         "# Skill",
         "每個 Skill 是做某一種事的步驟。",
         "路徑從專案資料夾算起。SKILL.md 提到的其他檔案，通常在同一個 Skill 的資料夾裡，也用 read_file 讀。",
-        "read_file 一次最多給 200 行，也不會說後面還有。讀到第 200 行時，用 offset 201 接著讀，讀完整個檔案再做。",
+        "read_file 沒有寫 limit 時，一次最多給 200 行，也不會說後面還有。拿到的行數和上限一樣時，用 offset 從下一行接著讀，"
+        "直到拿到的比上限少，再照著做。SKILL.md 和其他檔案都一樣。",
         "Skill 的某一步要用你沒有的工具時，告訴學生這一步做不了。"]
     if listed:
         lines.append("要做的事符合下面的說明時，先用 read_file 讀它的 SKILL.md 全文，再照著做。")

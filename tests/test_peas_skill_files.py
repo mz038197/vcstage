@@ -231,6 +231,45 @@ def test_a_broken_skill_has_its_reason_and_the_agent_gets_nothing_of_it(peas, ma
         assert not any(part in said for part in ("broken", SECRET, KEY, reason))
 
 
+# --- too long: peas-agent-core refuses each message when its system prompt and the message have more than 50,000 characters
+
+TOO_LONG = "每則訊息要帶的字超過 20,000 字，請改短，或拿掉 always: true"
+TOO_LONG_TOGETHER = "和前面的 Skill 加起來超過 40,000 字，請改短，或拿掉 always: true"
+
+
+def always(length):
+    return f"---\ndescription: 規則\nalways: true\n---\n{'字' * length}\n"
+
+
+def unusable(project):
+    return [(one.name, one.reason) for one in peas_skills.read(project.root).unusable]
+
+
+@pytest.mark.parametrize("make", [always, lambda length: f"---\ndescription: {'字' * length}\n---\n"], ids=["always", "description"])
+def test_a_skill_with_too_much_text_for_each_message_is_broken(peas, make):  # noqa: F811
+    put(peas, "long", make(20_000))
+    assert unusable(peas) == [] and "字" * 20_000 in got(peas)["instructions"]
+    put(peas, "long", make(20_001))
+    assert unusable(peas) == [("long", TOO_LONG)]
+    put(peas, "z-good-one", "---\ndescription: 好的\n---\n")
+    said = got(peas)["instructions"]
+    assert line_of("z-good-one", "好的") in said and "字字" not in said
+
+
+def test_the_full_text_can_be_long_when_the_agent_reads_it_itself(peas):  # noqa: F811
+    put(peas, "long", always(60_000).replace("always: true", "always: false"))
+    assert unusable(peas) == []
+
+
+def test_a_skill_that_is_too_much_together_with_the_ones_before_is_broken(peas):  # noqa: F811
+    for name in ("a", "b"):
+        put(peas, name, always(20_000 - len("規則")))
+    put(peas, "c", always(5))
+    put(peas, "d", "---\ndescription: 好的\n---\n")   # it still has room
+    assert unusable(peas) == [("c", TOO_LONG_TOGETHER)]
+    assert len(got(peas)["instructions"]) < 41_000 and line_of("d", "好的") in got(peas)["instructions"]
+
+
 def test_a_link_in_the_folder_is_no_link_out(peas):  # noqa: F811
     link(peas.root / ".peas" / "skills" / "other", put(peas, "check-order", "---\ndescription: 檢查訂單\n---\n"))
     said = got(peas)["instructions"]

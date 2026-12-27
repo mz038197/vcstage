@@ -101,10 +101,19 @@ def test_only_a_folder_directly_in_the_folder_is_a_skill(peas):  # noqa: F811
         assert other not in said
 
 
-def test_the_agent_knows_that_a_long_file_comes_in_parts(peas):  # noqa: F811
+@pytest.mark.parametrize("part", [   # the table of the cases is a comment on VC-663
+    pytest.param("直到拿到的比上限少，再照著做", id="less than 200 lines"),
+    pytest.param("拿到的行數和上限一樣時", id="exactly 200 lines"),
+    pytest.param("用 offset 從下一行接著讀", id="201 to 400 lines"),
+    pytest.param("接著讀，直到", id="more than 400 lines"),
+    pytest.param("沒有寫 limit 時，一次最多給 200 行", id="the agent wrote a limit"),
+    pytest.param("SKILL.md 和其他檔案都一樣", id="another file of the Skill"),
+    pytest.param("下面是它的全文，不用再讀 SKILL.md。", id="always: true")])
+def test_the_agent_knows_how_to_read_a_long_file_to_its_end(peas, part):  # noqa: F811
     """read_file of peas-agent-tools gives 200 lines and does not say that there are more."""
     skill(peas)
-    assert "200 行" in got(peas)["instructions"] and "offset" in got(peas)["instructions"]
+    (skill(peas, "rules") / "SKILL.md").write_text("---\ndescription: 規則\nalways: true\n---\n先問好。\n", encoding="utf-8")
+    assert part in got(peas)["instructions"]
 
 
 def test_the_notice_of_broken_ticks_is_true_with_a_skill(peas):  # noqa: F811
