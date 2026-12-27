@@ -18,7 +18,7 @@ from . import peas_docs, peas_docs_search as docs_search
 SEARCH = types.Tool(
     name=peas_docs.SEARCH,
     description="用字詞在學生的參考資料裡找段落。給一到幾個可能寫在檔案裡的短詞，例如 [\"請假\", \"缺席\"]，不要給整個問題。"
-                "回答有檔案的名字、位置和原文。",
+                "回答有檔案的名字、PDF 的頁碼、位置和原文。",
     input_schema={
         "type": "object",
         "properties": {"words": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": docs_search.MOST_WORDS,
