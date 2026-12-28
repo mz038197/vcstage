@@ -103,11 +103,15 @@ function showPage(){
     history.replaceState(null, "", location.pathname + location.search + "#/" + encodeURI(page.file));
   renderNav();
   showTools();
-  document.title = (tools ? "我的工具" : page.title) + " · VCStage";
+  showTitle();
   const f = document.getElementById("stage"), src = stageUrl(page.file);
   if (f.getAttribute("src") === src) return false;
   f.setAttribute("src", src);
   return true;
+}
+
+function showTitle(){
+  document.title = (toolsOpen() ? "我的工具" : currentPage().title) + " · " + PROJECT_NAME;
 }
 
 // Called after login, logout or a new Space/App choice.
@@ -119,10 +123,13 @@ function onLoginChanged(){
 
 // --- stage scrollbars: the same thin scrollbars as the shell (style.css), on every stage page.
 // The student's pages do not have to copy this rule. color-scheme gives a dark track in dark mode.
+// A page with look.css has the color of the 外觀, and look.css wins with its color-scheme when the 外觀 is always light or
+// always dark. A page without it follows that choice too, and so do its own colors for light and dark: the browser gives
+// the iframe the color-scheme of VCStage. When VCStage has no such choice, or the page is open in its own tab, it follows the computer.
 const STAGE_SCROLLBARS = `:root{color-scheme:light dark}
 *{scrollbar-width:thin;scrollbar-color:transparent transparent}
-*:hover{scrollbar-color:#d9d8d5 transparent}
-@media (prefers-color-scheme:dark){*:hover{scrollbar-color:#333338 transparent}}`;
+*:hover{scrollbar-color:var(--page-scrollbar,#d9d8d5) transparent}
+@media (prefers-color-scheme:dark){*:hover{scrollbar-color:var(--page-scrollbar,#333338) transparent}}`;
 
 function styleStageScrollbars(){
   try {
@@ -134,7 +141,7 @@ function styleStageScrollbars(){
   } catch(e){}   // a page from another origin: leave it as it is
 }
 
-// --- stage: reload the iframe when any file in stage/ changes
+// --- stage: reload the iframe when a file in stage/ changes. A change in stage/look/ is for look-live.js
 let STAGE_SEEN = null;   // the last stage version this page has shown; null before the first hello
 
 function reloadStage(){
@@ -228,8 +235,9 @@ async function boot(){
   noteKeysOfStage();
   noteDragOfStage();
   document.getElementById("tools-link").innerHTML = icon("tool") + "<span>我的工具</span>";
-  await Promise.all([loadPages(), loadToolsPage()]);
+  await Promise.all([loadPages(), loadToolsPage(), loadLookName()]);
   showPage();
+  loadLookProblem();
   window.addEventListener("hashchange", showPage);
   // Check the 連線狀態 again now and then. When the local program stopped, see if it is back.
   // On another computer the answer stays the same: do not ask again.

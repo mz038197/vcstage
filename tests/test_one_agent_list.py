@@ -99,16 +99,18 @@ def test_a_half_made_agent_waits_in_its_place(space):  # noqa: F811
         [("first", "ok"), ("飲料師傅", "not_ready"), ("last", "ok")]
 
 
-def test_an_account_that_sees_only_the_apps_gets_a_list_too(space):  # noqa: F811
+@pytest.mark.parametrize("parent_status, light, can_chat", [(403, "ok", True), (404, "failed", False)])
+def test_an_account_that_sees_only_the_apps_gets_a_list_too(space, parent_status, light, can_chat):  # noqa: F811
     add(space, 88)
-    space.platform.apps[1088].pop("parent_agent_id")   # then nobody knows the number
+    space.platform.apps[1088].pop("parent_agent_id")   # the list alone does not say whether the App has an agent
+    space.platform.failures["GET", "/apps/1088/parent_agent"] = (parent_status, {})
     connect(space, 88, agent_id=None)
     add(space, 87)
     space.platform.apps[1087].pop("parent_agent_id")
     space.platform.failures["GET", "/agents"] = (403, {})
     answer = check()
     assert [(row["name"], row["agent_state"], row["can_chat"]) for row in answer["agents"]] == \
-        [("quiz_teacher_app", "ok", True), ("接上的88", "ok", True)]
+        [("quiz_teacher_app", "ok", True), ("接上的88", light, can_chat)]
     assert answer["limits"] == ["你的帳號只看得到可以聊天的 agent。"]
 
 

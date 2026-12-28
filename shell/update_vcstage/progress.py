@@ -22,7 +22,8 @@ from pathlib import Path
 from packages import LOCK, PYPROJECT, Merge, find, lock, needs_same_lock, why_not_toml
 from project import GITIGNORE, Project
 from repo import GitError, Stop, git, head
-from template import ASK, COMBINE, VERSION, WAITING, File, Version, in_the_way, is_text, same, unix, with_line_ends_of
+from template import (ASK, COMBINE, DESIGN, VERSION, WAITING, File, Version, in_the_way, is_text, same, unix,
+                      with_line_ends_of)
 
 FOLDER, SAVED = "vcstage-update", "vcstage-saved"
 CHANGING, STARTED, COMMITTING = "changing", "started", "committing"
@@ -154,8 +155,14 @@ class Progress:
 
     def paths(self) -> list[str]:
         """What the update commits. A file that the student keeps is not in it."""
-        return [file["path"] for file in self.data["files"] 
-                if file["ours"] and (file["answer"] != KEEP_MINE or file["with_mine"])]
+        return [file["path"] for file in self._ours()
+                if file["answer"] != KEEP_MINE or file["with_mine"]]
+
+    def _ours(self) -> list[dict]:
+        """The files that the update can have changed. A folder that the student made in the place of the added DESIGN.md
+        is not one: it must not go away, and the files in it must not get into the commit of the update."""
+        return [file for file in self.data["files"] if file["ours"]
+                and not (file["path"] == DESIGN and (self.project.folder / DESIGN).is_dir())]
 
     def waiting(self) -> list[dict]:
         """The files that need an answer, also when they have one."""
@@ -328,7 +335,7 @@ class Progress:
     def undo(self) -> None:
         """Each file of this update gets the bytes from before it. No other file changes. Later work is saved first."""
         failed = []
-        ours = [file for file in self.data["files"] if file["ours"]]
+        ours = self._ours()
         try:
             self._save(ours)
         except OSError as error:

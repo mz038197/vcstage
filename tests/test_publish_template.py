@@ -366,7 +366,7 @@ def test_the_student_gets_a_project_that_opens(tmp_path, monkeypatch):
     assert {"README.md", "SETUP.md", "shell/server.py", "stage/db/app.db", "tools/add_note.py", ".mcp.json",
             ".agents/skills/vcstage/SKILL.md", ".agents/skills/setup-matt-pocock-skills/SKILL.md"} <= set(files)
     assert {path.split("/")[0] for path in files} == {
-        ".agents", ".env.example", ".gitattributes", ".gitignore", ".mcp.json", "AGENTS.md", "README.md", "SETUP.md",
+        ".agents", ".env.example", ".gitattributes", ".gitignore", ".mcp.json", "AGENTS.md", "DESIGN.md", "README.md", "SETUP.md",
         "agents", "pyproject.toml", "shell", "stage", "tools", "uv.lock"}
     assert not [path for path in files if path.split("/")[2:3] and path.split("/")[2] in (
         "migrate-to-shoehorn", "scaffold-exercises", "setup-pre-commit", "setup-ts-deep-modules")]

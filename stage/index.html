@@ -4,70 +4,64 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>我的舞台</title>
+<link rel="stylesheet" href="/static/look.css">
 <style>
-  /* 顏色都在這裡。主色是 logo 的綠色。 */
-  :root{
-    --bg:#f7f7f6; --card:#ffffff; --line:#e5e5e3; --ink:#21201d; --ink2:#6f6e69; --ink3:#a3a29d;
-    --green:#047857; --green-bright:#10b981; --green-soft:#e3f5ec; --bad:#b3261e;
-  }
-  @media (prefers-color-scheme:dark){:root{
-    --bg:#1a1a1d; --card:#232327; --line:#333338; --ink:#ececea; --ink2:#a1a1a8; --ink3:#66666e;
-    --green:#34d399; --green-bright:#10b981; --green-soft:#0f2a22; --bad:#f08b82;
-  }}
-  *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-  body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft JhengHei',sans-serif;
-       color:var(--ink);background:var(--bg)}
+  /* 顏色、字型和圓角來自 look.css。要換，就改 stage/look/look.json：這裡、左右兩欄和其他網頁會一起變。 */
+  *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--page-line) transparent}
+  body{margin:0;font:15px/1.6 var(--font);
+       color:var(--ink);background:var(--page-bg)}
+  :where(h1,h2,h3){font-family:var(--font-head,inherit)}
   main{max-width:640px;margin:0 auto;padding:48px 24px 40px}
 
   /* 開頭 */
-  .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--green);
-       background:var(--green-soft);padding:4px 10px;border-radius:99px}
-  .tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green-bright)}
+  .tag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--accent);
+       background:var(--accent-soft);padding:4px 10px;border-radius:99px}
+  .tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--page-mark)}
   h1{font-size:30px;line-height:1.25;margin:14px 0 8px;letter-spacing:-.01em}
-  h1 span{color:var(--green)}
-  .lead{color:var(--ink2);margin:0 0 28px}
+  h1 span{color:var(--accent)}
+  .lead{color:var(--page-ink2);margin:0 0 28px}
 
   /* 三個步驟 */
   .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:28px}
-  .step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
-  .step b{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;
-          background:var(--green-soft);color:var(--green);font-size:13px;margin-bottom:8px}
-  .step div{font-size:13px;color:var(--ink2)}
+  .step{background:var(--page-panel);border:1px solid var(--page-line);border-radius:calc(12px * var(--corners));padding:14px}
+  .step b{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:calc(7px * var(--corners));
+          background:var(--accent-soft);color:var(--accent);font-size:13px;margin-bottom:8px}
+  .step div{font-size:13px;color:var(--page-ink2)}
   .step strong{display:block;color:var(--ink);font-size:14px;margin-bottom:2px}
   @media (max-width:560px){.steps{grid-template-columns:1fr}}
 
   /* notes 卡片 */
-  .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;
-         box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(4,120,87,.06)}
+  .panel{background:var(--page-panel);border:1px solid var(--page-line);border-radius:calc(16px * var(--corners));padding:20px;
+         box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px color-mix(in srgb,var(--accent-fill) 6%,transparent)}
   .head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:14px}
   .head h2{font-size:17px;margin:0}
-  .count{font-size:12.5px;color:var(--ink3)}
+  .count{font-size:12.5px;color:var(--page-ink3)}
   form{display:flex;gap:8px;margin-bottom:14px}
-  input[type=text]{flex:1;min-width:0;font:inherit;padding:10px 14px;color:var(--ink);background:var(--bg);
-                   border:1px solid var(--line);border-radius:10px;outline:none}
-  input[type=text]:focus{border-color:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
-  form button{font:inherit;font-weight:600;padding:0 18px;border:0;border-radius:10px;
-              background:#047857;color:#fff;cursor:pointer}
-  form button:hover{background:#065f46}
+  input[type=text]{flex:1;min-width:0;font:inherit;padding:10px 14px;color:var(--ink);background:var(--page-bg);
+                   border:1px solid var(--page-line);border-radius:calc(10px * var(--corners));outline:none}
+  input[type=text]:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  form button{font:inherit;font-weight:600;padding:0 18px;border:0;border-radius:calc(10px * var(--corners));
+              background:var(--accent-fill);color:var(--on-accent);cursor:pointer}
+  form button:hover{background:var(--accent-fill-hover)}
 
   ul{list-style:none;padding:0;margin:0}
-  li{display:flex;align-items:center;gap:12px;padding:11px 4px;border-top:1px solid var(--line)}
+  li{display:flex;align-items:center;gap:12px;padding:11px 4px;border-top:1px solid var(--page-line)}
   li:first-child{border-top:0}
-  .check{flex-shrink:0;width:20px;height:20px;border-radius:50%;border:2px solid var(--line);background:none;
-         cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px}
-  .check:hover{border-color:var(--green-bright)}
-  li.done .check{background:var(--green-bright);border-color:var(--green-bright)}
+  .check{flex-shrink:0;width:20px;height:20px;border-radius:50%;border:2px solid var(--page-line);background:none;
+         cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;color:var(--page-on-mark);font-size:12px}
+  .check:hover{border-color:var(--page-mark)}
+  li.done .check{background:var(--page-mark);border-color:var(--page-mark)}
   .text{flex:1;min-width:0;overflow-wrap:anywhere}
-  li.done .text{color:var(--ink3);text-decoration:line-through}
-  .time{font-size:12px;color:var(--ink3);white-space:nowrap}
-  .del{border:0;background:none;color:var(--ink3);cursor:pointer;font-size:16px;padding:2px 6px;border-radius:6px;opacity:0}
+  li.done .text{color:var(--page-ink3);text-decoration:line-through}
+  .time{font-size:12px;color:var(--page-ink3);white-space:nowrap}
+  .del{border:0;background:none;color:var(--page-ink3);cursor:pointer;font-size:16px;padding:2px 6px;border-radius:calc(6px * var(--corners));opacity:0}
   li:hover .del{opacity:1}
-  .del:hover{color:var(--bad);background:var(--bg)}
-  .empty{justify-content:center;color:var(--ink3);text-align:center;padding:20px 0;font-size:14px}
-  .error{color:var(--bad);font-size:13px;margin-top:10px}
-  .src{font-size:12px;color:var(--ink3);margin-top:16px;text-align:center}
-  code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(--green-soft);color:var(--green);
-       padding:1px 5px;border-radius:5px}
+  .del:hover{color:var(--page-bad);background:var(--page-bg)}
+  .empty{justify-content:center;color:var(--page-ink3);text-align:center;padding:20px 0;font-size:14px}
+  .error{color:var(--page-bad);font-size:13px;margin-top:10px}
+  .src{font-size:12px;color:var(--page-ink3);margin-top:16px;text-align:center}
+  code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(--accent-soft);color:var(--accent);
+       padding:1px 5px;border-radius:calc(5px * var(--corners))}
 </style>
 </head>
 <body>

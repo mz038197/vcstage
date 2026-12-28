@@ -3,11 +3,11 @@
 .edit-row .kind{font-size:12px;color:var(--ink2)}
 /* it stays on the screen while the student types far down in a long program */
 .edit-bar{position:sticky;top:0;z-index:1;background:var(--panel);padding-top:4px}
-.edit-bar .say{margin-bottom:8px;padding:7px 10px;border-radius:7px;overflow-wrap:anywhere}
+.edit-bar .say{margin-bottom:8px;padding:7px 10px;border-radius:calc(7px * var(--corners));overflow-wrap:anywhere}
 .edit-bar .note{margin-top:0;overflow-wrap:anywhere}
 .edit-bar .note .edit-row,#leave .edit-row{margin:6px 0 0}
-.editor{display:flex;background:var(--bg);border:1px solid var(--line2);border-radius:8px;padding:8px 0;
-  font:12.5px/1.65 var(--mono)}
+.editor{display:flex;background:var(--bg);border:1px solid var(--line2);border-radius:calc(8px * var(--corners));padding:8px 0;
+  font:12.5px/1.65 var(--mono);overflow:clip}   /* clip: the red of a line stays inside a very round corner */
 .editor:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 .edit-lines{flex:0 0 3.6em;padding-right:1em;text-align:right;color:var(--ink2);user-select:none;-webkit-user-select:none}
 .edit-lines .bad{background:var(--bad-soft);color:var(--bad);font-weight:700}

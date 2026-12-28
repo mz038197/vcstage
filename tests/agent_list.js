@@ -79,6 +79,18 @@ const press = (body, n) => run(buttonsOf(body)[n].attributes.match(/onclick="([^
 const opened = () => JSON.parse(run("JSON.stringify(opened.splice(0))"));
 
 const tests = {
+  async an_app_without_an_agent_stays_in_the_menu_but_cannot_be_chosen(){
+    const text = "現在不能聊天：『quiz_teacher』還沒有接上 agent。請換一個 agent，或請老師檢查 Agent Builder 的設定。";
+    run('PARTNER.agents = [{name: "quiz_teacher", app_id: 1088}, {name: "other", app_id: 90}]');
+    await show([row({listed: true, in_space: false, agent_id: null, can_chat: false, state: "no_parent", agent_state: "failed", text})]);
+    assert.equal(rowsOf()[0].words, "quiz_teacher 查看");
+    const [bad, good] = buttonsOf(boxes.whobar.innerHTML).filter(item => item.attributes.includes("menuitemradio"));
+    assert.match(bad.attributes, /aria-disabled="true"/);
+    assert.doesNotMatch(bad.attributes, /onclick/);
+    assert.ok(bad.text.includes(text));
+    assert.match(good.attributes, /onclick="talkTo/);
+  },
+
   // ---------- one row
   async a_row_has_a_light_the_name_the_pages_and_one_button(){
     const pages = [{ file: "a.html", title: "一" }, { file: "b.html", title: "二" }];

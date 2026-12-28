@@ -8,6 +8,7 @@
 .gitattributes
 .gitignore
 .mcp.json
+DESIGN.md
 README.md
 SETUP.md
 pyproject.toml

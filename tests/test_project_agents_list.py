@@ -204,7 +204,26 @@ def test_an_app_list_without_the_agents_asks_the_app(project):
     for parent in ({"parent_agent_id": 105}, {}):   # another agent, or none
         project.platform.apps[90] = {"id": 90, "name": "snack_k3f9a2c7", **parent}
         agent = only(check=True)
-        assert (agent["state"], agent["can_chat"]) == ("app_gone", False)
+        assert (agent["state"], agent["can_chat"]) == ("app_gone" if parent else "no_parent", False)
+        assert ("還沒有接上 agent" in agent["text"]) is (not parent)
+        assert agent["buttons"][0]["text"] == "修好它"
+
+
+def test_an_old_list_keeps_an_app_without_an_agent_but_disables_chat(project):
+    project.list({"name": "點心師傅", "purpose": "", "app_id": 90, "app_name": "snack"})
+    project.platform.apps[90] = {"id": 90, "name": "snack"}
+    agent = only(check=True)
+    assert (agent["can_chat"], agent["agent_state"]) == (False, "failed")
+    assert agent["text"] == "現在不能聊天：『點心師傅』還沒有接上 agent。請換一個 agent，或請老師檢查 Agent Builder 的設定。"
+
+
+
+@pytest.mark.parametrize("status", [403, 504])
+def test_an_old_app_can_chat_when_its_agent_cannot_be_read(project, status):
+    project.list({"name": "點心師傅", "purpose": "", "app_id": 90, "app_name": "snack"})
+    project.platform.apps[90] = {"id": 90, "name": "snack"}
+    project.platform.failures["GET", "/parent_agent"] = (status, {})
+    assert only(check=True)["can_chat"]
 
 
 def test_a_connected_app_with_no_agent_cannot_chat(project):
@@ -212,7 +231,10 @@ def test_a_connected_app_with_no_agent_cannot_chat(project):
     (project.root / "agents" / "snack.record.json").unlink()
     (project.root / "agents" / "snack.md").unlink()
     del project.platform.apps[90]["parent_agent_id"]
-    assert (only(check=True)["state"], only(check=True)["can_chat"]) == ("not_ready", False)
+    agent = only(check=True)
+    assert (agent["state"], agent["can_chat"]) == ("no_parent", False)
+    assert "還沒有接上 agent" in agent["text"]
+    assert agent["buttons"][0]["text"] == "準備好"
 
 
 @pytest.mark.parametrize("status", [429, 500])

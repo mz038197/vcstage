@@ -5,7 +5,7 @@ h2{font-size:12.5px;font-weight:600;color:var(--ink2);margin-bottom:10px}
 button:focus-visible,.program:focus-visible,[data-item]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 #tool-list{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
-.pick-tool{background:var(--panel);border:1px solid var(--line2);border-radius:8px;color:var(--ink);
+.pick-tool{background:var(--panel);border:1px solid var(--line2);border-radius:calc(8px * var(--corners));color:var(--ink);
   padding:6px 13px;font:inherit;font-size:13.5px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
 .pick-tool:hover{border-color:var(--accent)}
 .pick-tool[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
@@ -13,11 +13,11 @@ button:focus-visible,.program:focus-visible,[data-item]:focus-visible{outline:2p
 /* two columns; one above the other when the middle is too narrow */
 #tool:not([hidden]){display:grid;grid-template-columns:minmax(220px,2fr) minmax(0,3fr);gap:14px;align-items:start}
 @media (max-width:639px){#tool:not([hidden]){grid-template-columns:minmax(0,1fr)}}
-#agent-side,#code-side,#no-tools{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+#agent-side,#code-side,#no-tools{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:calc(10px * var(--corners));padding:14px 16px}
 #no-tools{margin-top:14px}
 
 dt{font-size:12px;color:var(--ink2)}
-dl>div{margin-bottom:6px;padding:3px 8px;border-radius:6px}
+dl>div{margin-bottom:6px;padding:3px 8px;border-radius:calc(6px * var(--corners))}
 dd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .values{list-style:none;padding:0;white-space:normal}
 .values li{padding:6px 8px;margin:0 -8px;border-top:1px solid var(--line)}
@@ -27,22 +27,22 @@ dd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .broken{background:var(--bad-soft);margin:0 0 14px;overflow-wrap:anywhere}
 .broken strong{color:var(--bad)}
 .broken button,.first-tool{margin-top:6px}
-.first-tool{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-bottom:8px}
+.first-tool{background:var(--bg);border:1px solid var(--line);border-radius:calc(8px * var(--corners));padding:9px 12px;margin-bottom:8px}
 
 .values input,.values select{display:block;width:100%;margin-top:4px;background:var(--bg);color:var(--ink);
-  border:1px solid var(--line2);border-radius:7px;padding:6px 9px;font:inherit}
+  border:1px solid var(--line2);border-radius:calc(7px * var(--corners));padding:6px 9px;font:inherit}
 .values input:focus-visible,.values select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .values [aria-invalid=true]{border-color:var(--bad)}
 .try{white-space:normal}
 .try .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .try .kind{font-size:12px;color:var(--ink2)}
-.try .say{margin-top:8px;padding:7px 10px;border-radius:7px;white-space:pre-wrap;overflow-wrap:anywhere}
+.try .say{margin-top:8px;padding:7px 10px;border-radius:calc(7px * var(--corners));white-space:pre-wrap;overflow-wrap:anywhere}
 .say.good{background:var(--good-soft);color:var(--good)}
 .say.wrong{background:var(--bad-soft)}
 #try-result{max-height:16em;overflow:auto}
 
 .file{font-family:var(--mono);font-size:12.5px;color:var(--ink2);margin-bottom:8px;overflow-wrap:anywhere}
-.program{overflow-x:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 0;
+.program{overflow-x:auto;background:var(--bg);border:1px solid var(--line);border-radius:calc(8px * var(--corners));padding:8px 0;
   font:12.5px/1.65 var(--mono);tab-size:4}
 .line{display:flex;width:max-content;min-width:100%;min-height:1.65em;padding-right:12px}
 .line::before{content:attr(data-line);flex:0 0 3.6em;padding-right:1em;text-align:right;color:var(--ink2);
@@ -57,5 +57,5 @@ dd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
    A copy of the program does not have it */
 .marks{position:sticky;left:0;width:100%;display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 5px 4.6em;
   user-select:none;-webkit-user-select:none}
-.mark{min-width:0;overflow-wrap:anywhere;padding:0 8px;border-radius:5px;background:var(--good-soft);color:var(--good)}
+.mark{min-width:0;overflow-wrap:anywhere;padding:0 8px;border-radius:calc(5px * var(--corners));background:var(--good-soft);color:var(--good)}
 .mark.error{background:var(--bad-soft);color:var(--bad);font-weight:600}

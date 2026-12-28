@@ -10,7 +10,7 @@ from __future__ import annotations
 OK, FAILED, NOT_READY = "ok", "failed", "not_ready"
 LIGHTS = {
     **dict.fromkeys(("latest", "changed", "platform_changed", "half_updated", "tools_waiting", "not_listed", "ready"), OK),
-    **dict.fromkeys(("record_broken", "file_gone", "broken", "no_access", "gone", "other_agent", "app_gone"), FAILED),
+    **dict.fromkeys(("record_broken", "file_gone", "broken", "no_access", "gone", "other_agent", "app_gone", "no_parent"), FAILED),
     **dict.fromkeys(("not_sent", "other_space", "half", "half_deleted", "not_connected", "not_chosen", "not_ready"), NOT_READY),
     "unknown": None,
 }

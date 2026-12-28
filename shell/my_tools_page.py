@@ -15,11 +15,11 @@ from pathlib import Path
 import anyio.to_thread
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
 
 from . import my_tools
 from .local_port import LocalPort
+from .look import LookStatic
 from .page_question import PageLeft
 from .this_computer import from_this_computer, host_names_this_computer
 from .tool_connection import ToolConnection
@@ -47,7 +47,7 @@ class PagePort(LocalPort):
 
 def make_app(root: Path, connection: ToolConnection | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.mount("/static", StaticFiles(directory=STATIC))
+    app.mount("/static", LookStatic(lambda: root / "stage", directory=STATIC))
 
     @app.get("/")
     def outside():
@@ -121,14 +121,14 @@ class Guard:
     def __init__(self, app, stage_port: int, rule=None, refuse=None):
         self._app, self._rule, self._refuse = app, rule or is_allowed, refuse or refusal
         stage = " ".join(f"http://{host}:{stage_port}" for host in ("127.0.0.1", "localhost"))
-        self._policy = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+        self._policy = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; "
                         f"base-uri 'none'; form-action 'none'; frame-ancestors {stage}")
 
     async def __call__(self, scope, receive, send) -> None:
         async def send_with_policy(message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers["Content-Security-Policy"] = self._policy
+                headers.append("Content-Security-Policy", self._policy)   # an image can have a policy of its own: both count
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Cache-Control"] = "no-store"
             await send(message)

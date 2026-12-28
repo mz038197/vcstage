@@ -13,10 +13,11 @@ OTHER = "---\n名字：海盜\n用途：聊天\n---\n你是海盜。\n"
 MADE = {
     "latest": GREEN, "changed": GREEN, "platform_changed": GREEN, "half_updated": GREEN, "tools_waiting": GREEN, "not_listed": GREEN,
     "record_broken": RED, "file_gone": RED, "broken": RED, "no_access": RED, "gone": RED, "other_agent": RED, "app_gone": RED,
+    "no_parent": RED,
     "not_sent": GRAY, "other_space": GRAY, "half": GRAY, "half_deleted": GRAY,
 }
 CONNECTED = {
-    "ready": GREEN, "no_access": RED, "gone": RED, "other_agent": RED,
+    "ready": GREEN, "no_parent": RED, "no_access": RED, "gone": RED, "other_agent": RED,
     "not_connected": GRAY, "not_chosen": GRAY, "not_ready": GRAY, "unknown": None,
 }
 

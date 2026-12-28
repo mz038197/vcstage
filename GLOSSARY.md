@@ -177,13 +177,21 @@ _Avoid_: 修改單, 表格改動檔, schema file, seed.sql
 A file of the project that the teacher keeps up to date and that 更新 VCStage and 恢復原本的 can replace. The student can change it, and it is still a 範本檔案. All other files belong to the student, also the example pages and the example tool that came with the project.
 _Avoid_: 程式部分, 系統檔, 我們的檔案
 
+**外觀** (look):
+The look that the student gives one project, for VCStage and for the pages on the stage: the name, logo, colours, font, round corners, and light or dark. It is not in the 範本檔案, so a colour that the student changes there is not part of it.
+_Avoid_: 主題, theme, 佈景, 風格 (that is the kind of look that the student chooses, such as 復古像素), 版面
+
+**外觀換回原本的** (restore the original look):
+Give one project the look of VCStage again, because the student wants it. The program, the content of the pages and the data stay.
+_Avoid_: 恢復原本的 (that repairs the program, and the 外觀 stays), 重設, reset
+
 **更新 VCStage** (update):
-Bring the 範本檔案 of one project to the newest VCStage 版本. The files and the data of the student stay as they are.
+Bring the 範本檔案 of one project to the newest VCStage 版本. The files and the data of the student stay as they are. A project without a description of its style (`DESIGN.md`) gets one.
 _Avoid_: 升級, 同步, sync, 重新安裝, 送到 Agent Builder (that updates an agent on the platform)
 
 **恢復原本的** (restore the original):
 Put the published 範本檔案 back into one project, because a change broke them. The changes of the student in these files go away, except added Python packages. The other files and the data of the student stay.
-_Avoid_: 更新 VCStage (that does not remove the changes of the student without a question, except in the vcstage skill), 重設, reset, 重建資料庫 (that deletes the data), 上一版 (that is one 我的工具)
+_Avoid_: 更新 VCStage (that does not remove the changes of the student without a question, except in the vcstage skill), 重設, reset, 重建資料庫 (that deletes the data), 外觀換回原本的 (that changes only the 外觀), 上一版 (that is one 我的工具)
 
 **VCStage 版本** (VCStage version):
 The publication that the 範本檔案 of one project come from. Two projects of the same class can have different ones.

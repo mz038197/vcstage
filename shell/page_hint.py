@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from . import agent_files, agent_list
 from .agent_files import Place
 from .page_question import PageQuestionError
-from .project_agents_list import CHOOSE, MAKE, NO_ANSWER, REPLACE, Row, read_rows, row_of
+from .project_agents_list import CHOOSE, MAKE, NO_ANSWER, REPLACE, Row, no_parent_text, read_rows, row_of
 
 BAD_NAME = "現在問不到這個 agent，因為網頁寫的名字不能用。請 Coding Agent 改網頁裡的名字。"
 SPACE_CLOSED = "space_closed"   # the platform refuses the whole Space, not only this agent
@@ -30,6 +30,7 @@ MADE = {
 CONNECTED = {
     "not_chosen": ("這個 Space 裡還沒有選它是誰。", [CHOOSE, MAKE]),
     "gone": ("平台上找不到它，可能被刪掉了。", [REPLACE]),
+    "no_parent": ("", [REPLACE]),
     "not_ready": ("它現在不能聊天，要先準備好。", [("準備好", "connect", "ready")]),
     "no_access": ("你的帳號看不到它。請問組員，或換一個 agent。", [REPLACE]),
 }
@@ -46,7 +47,7 @@ class Need:
     name: str | None
     unnamed: bool = False      # the page wrote no name
     app_id: int | None = None
-    state: str | None = None   # gone | no_access | app_gone | not_ready | space_closed
+    state: str | None = None   # gone | no_access | app_gone | no_parent | not_ready | space_closed
     checked: bool = False
     details: dict | None = None
 
@@ -134,7 +135,9 @@ def of_name(need: Need, name: str, row: Row | None, place: Place, agents: dict |
 
 def of_row(title: str, row: Row, state: str, details: dict | None = None) -> dict:
     table, as_listed = (CONNECTED if row.file is None else MADE), row.shown()
-    if state in table:
+    if state == "no_parent":
+        text, buttons = no_parent_text(row.name), table[row.missing_parent_action()][1]
+    elif state in table:
         text, buttons = table[state]
     else:
         text = f"它的 Agent 設定寫錯了：{row.text}" if state == "broken" else as_listed["text"]

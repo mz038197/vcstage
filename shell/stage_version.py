@@ -30,9 +30,17 @@ class StageVersion:
 
     def published(self) -> int:
         with self._lock:
-            if not self._questions and self._clock() >= self._wait_until:
+            if not self._holds():
                 self._published = self._newest
             return self._published
+
+    def holds(self) -> bool:
+        """現在要先等，不能重新載入。換外觀時，有些網頁也要重新載入（static/js/look-live.js），所以它先問這裡。"""
+        with self._lock:
+            return self._holds()
+
+    def _holds(self) -> bool:
+        return bool(self._questions) or self._clock() < self._wait_until
 
     def page_saved(self) -> None:
         """網頁做完一次資料庫修改。只延長還沒結束的等待。"""
