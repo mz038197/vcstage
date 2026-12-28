@@ -1,4 +1,26 @@
-// What is wrong in the file of the 外觀 (docs/adr/0023), above the stage. shell/look.py writes the text.
+// The 外觀 of the student (docs/adr/0023): the name and the logo at the top of the menu, and what is wrong in its file.
+// shell/look.py reads the file. The colours come with /static/look.css.
+
+let PROJECT_NAME = "VCStage";   // for the tab title. The messages of the program always say VCStage
+
+async function loadLookName(){
+  const r = await getJSON("/static/look-name.json");
+  if (!r.ok) return;   // the local program stopped
+  const {name, logo} = r.data, own = document.getElementById("own-brand"), parts = [];
+  PROJECT_NAME = name || "VCStage";
+  if (logo){
+    const image = document.createElement("img");   // only an image, so nothing in an SVG runs
+    image.src = "/static/look-icon";
+    image.alt = name ? "" : "VCStage";
+    parts.push(image);
+  }
+  if (name) parts.push(name);   // as text
+  own.replaceChildren(...parts);
+  own.hidden = !parts.length;
+  document.getElementById("wordmark").hidden = !!parts.length;
+}
+
+// What is wrong, above the stage.
 
 async function loadLookProblem(){
   const r = await getJSON("/api/look");

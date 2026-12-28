@@ -128,7 +128,7 @@ class Guard:
         async def send_with_policy(message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers["Content-Security-Policy"] = self._policy
+                headers.append("Content-Security-Policy", self._policy)   # an image can have a policy of its own: both count
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Cache-Control"] = "no-store"
             await send(message)

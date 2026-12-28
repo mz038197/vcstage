@@ -616,11 +616,15 @@ class NoCacheStatic(StaticFiles):
 
 
 class LookNoCache(NoCacheStatic, look.LookStatic):
-    """shell/static with look.css, the stylesheet of the 外觀."""
+    """shell/static with the stylesheet, the name and the tab icon of the 外觀."""
+
+
+class StageNoCache(NoCacheStatic, look.StageStatic):
+    pass
 
 
 app.mount("/static", LookNoCache(lambda: STAGE, directory=STATIC), name="static")
-app.mount("/stage", NoCacheStatic(directory=STAGE, html=True), name="stage")
+app.mount("/stage", StageNoCache(directory=STAGE, html=True), name="stage")
 
 
 @app.get("/")
@@ -628,7 +632,7 @@ def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
-# --- the 外觀 (docs/adr/0023): what is wrong in its file. The colours are in /static/look.css
+# --- the 外觀 (docs/adr/0023): what is wrong in its file. The rest is in /static/look.css, look-icon and look-name.json
 @app.get("/api/look")
 def look_problem():
     return look.read(STAGE).for_screen()
