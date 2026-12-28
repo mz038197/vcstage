@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+from urllib.parse import unquote
 from xml.etree import ElementTree
 
 import pytest
@@ -127,6 +128,21 @@ def test_the_file_says_the_style_in_words_without_the_values(name):
     assert "#" not in told
 
 
+def test_the_student_can_see_these_styles_as_samples_before_the_choice(tmp_path):
+    """「幫我選風格」 makes samples from the style files. It refuses CSS that it cannot put into a sample."""
+    (tmp_path / "stage").mkdir()
+    (tmp_path / "stage" / "index.html").write_text("<html><head></head><body><h1>菜單</h1></body></html>", encoding="utf-8")
+
+    def samples(*words):
+        return subprocess.run([sys.executable, "-X", "utf8", str(SKILL / "scripts" / "style_samples.py"), *words], cwd=tmp_path,
+                              capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONPATH": str(REPO)})
+
+    assert samples("start").returncode == 0
+    (tmp_path / "style-samples" / "page.html").write_bytes((tmp_path / "stage" / "index.html").read_bytes())
+    done = samples("build", "stage/index.html", *(str(SKILL / "references" / file) for file in STYLES.values()))
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 # --- 復古像素
 
 
@@ -134,10 +150,9 @@ def test_the_title_and_the_pictures_get_pixels_and_the_title_stays_text():
     """A filter only changes how the browser draws the title. So a screen reader reads it, and no program can fail or stay behind."""
     [(selector, body)] = [(selector, body) for selector, body in rules("復古像素") if "filter" in body]
     assert selector == "h1,.pic"
-    svg, name = re.fullmatch(r'url\("data:image/svg\+xml,(<svg.*</svg>)#([\w-]+)"\)', body["filter"]).groups()
-    [pixels] = ElementTree.fromstring(svg)
+    svg, name = re.fullmatch(r'url\("data:image/svg\+xml,([^#]*)#([\w-]+)"\)', body["filter"]).groups()
+    [pixels] = ElementTree.fromstring(unquote(svg))
     assert pixels.tag.endswith("}filter") and pixels.get("id") == name
-    assert "#" not in svg and "%" not in svg   # in a data: address these two would end it or change it
     assert "<script" not in style("復古像素")
 
 

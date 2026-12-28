@@ -38,7 +38,7 @@ body{font:16px/1.6 var(--font);letter-spacing:0;color:var(--ink);background:var(
          linear-gradient(90deg,color-mix(in srgb,var(--page-line) 30%,var(--page-bg)) 2px,transparent 2px);background-size:24px 24px}
 h1,h2,h3{font-family:var(--font-head,inherit);font-weight:700;line-height:1.3;letter-spacing:0}
 h1{font-size:54px}
-h1,.pic{filter:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><filter id='pixel' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'><feGaussianBlur in='SourceGraphic' stdDeviation='.8' result='soft'/><feFlood x='1' y='1' width='1' height='1'/><feComposite width='3' height='3'/><feTile result='dots'/><feComposite in='soft' in2='dots' operator='in'/><feComponentTransfer><feFuncA type='linear' slope='255' intercept='-110'/></feComponentTransfer><feMorphology operator='dilate' radius='1.3'/></filter></svg>#pixel")}
+h1,.pic{filter:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='pixel' x='0' y='0' width='1' height='1' color-interpolation-filters='sRGB'%3E%3CfeGaussianBlur in='SourceGraphic' stdDeviation='.8' result='soft'/%3E%3CfeFlood x='1' y='1' width='1' height='1'/%3E%3CfeComposite width='3' height='3'/%3E%3CfeTile result='dots'/%3E%3CfeComposite in='soft' in2='dots' operator='in'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='255' intercept='-110'/%3E%3C/feComponentTransfer%3E%3CfeMorphology operator='dilate' radius='1.3'/%3E%3C/filter%3E%3C/svg%3E#pixel")}
 .note{color:var(--page-ink2)}
 .status,header .note{width:fit-content;padding:2px 10px;background:var(--page-panel);color:var(--ink)}
 .card,.panel{background:var(--page-panel);border:3px solid var(--line2);border-radius:0;box-shadow:6px 6px 0 var(--line2)}
