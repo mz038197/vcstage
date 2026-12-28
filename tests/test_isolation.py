@@ -25,6 +25,12 @@ def test_env_file_is_a_fake_file_in_the_temporary_folder(tmp_path):
     assert server.ENV_FILE.read_text(encoding="utf-8") == FAKE_ENV
 
 
+def test_agents_file_is_in_the_temporary_folder_of_this_test(tmp_path):
+    assert server.AGENTS_FILE.resolve() == (tmp_path / "agents.json").resolve()
+    assert server.AGENTS_FILE.resolve() != (REPO / "agents.json").resolve()
+    assert server.AGENTS_FILE.parent.resolve() != REPO.resolve()
+
+
 def test_this_test_leaves_a_hint():
     server.PAGE_HINT.show(Need("海盜店長"))
     assert server.PAGE_HINT.now()[1].name == "海盜店長"
