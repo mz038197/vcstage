@@ -32,7 +32,7 @@ from pydantic import BaseModel, field_validator
 
 from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, agents_that_stay, chat_images,
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
-               chat_partner, db, env_key, my_tools,
+               chat_partner, db, env_key, look, my_tools,
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_chat_images, peas_client,
                peas_commands, peas_docs,
@@ -435,6 +435,13 @@ def stage_snapshot() -> dict:
     return snap
 
 
+def reload_snapshot() -> dict:
+    """The stage files that make the stage load again. A change in stage/look/ does not: each window sees it by itself, and puts
+    the new 外觀 on without a reload (look.version, static/js/look-live.js)."""
+    look_folder = os.path.normcase(STAGE / look.FOLDER) + os.sep
+    return {path: stamp for path, stamp in stage_snapshot().items() if not os.path.normcase(path).startswith(look_folder)}
+
+
 def has_only_new_images(before: dict, now: dict) -> bool:
     """Is each difference a new image of an agent? One that was here before and comes back is a change."""
     return before.items() <= now.items() and all(
@@ -446,7 +453,7 @@ def check_stage() -> int:
     saved: no page needs it yet, and a page that loads again loses what the student typed. Return the published version."""
     global STAGE_LAST
     with STAGE_LOCK:
-        now = stage_snapshot()
+        now = reload_snapshot()
         if now != STAGE_LAST:
             if not has_only_new_images(STAGE_LAST, now):
                 STAGE_VERSION.files_changed()
@@ -541,7 +548,7 @@ async def watch_stage() -> None:
                 said.add(text)
                 print(f"\n  現在看不到檔案的改變，等一下再試（{text}）。")
             return before
-    STAGE_LAST = await look(stage_snapshot, STAGE_LAST)   # the start is version 0, no change
+    STAGE_LAST = await look(reload_snapshot, STAGE_LAST)   # the start is version 0, no change
     DB_LAST = await look(db_snapshot)
     AGENTS_LAST = await look(agents_snapshot)
     while True:
@@ -615,13 +622,27 @@ class NoCacheStatic(StaticFiles):
         return resp
 
 
-app.mount("/static", NoCacheStatic(directory=STATIC), name="static")
-app.mount("/stage", NoCacheStatic(directory=STAGE, html=True), name="stage")
+class LookNoCache(NoCacheStatic, look.LookStatic):
+    """shell/static with the stylesheet, the name and the tab icon of the 外觀."""
+
+
+class StageNoCache(NoCacheStatic, look.StageStatic):
+    pass
+
+
+app.mount("/static", LookNoCache(lambda: STAGE, directory=STATIC), name="static")
+app.mount("/stage", StageNoCache(directory=STAGE, html=True), name="stage")
 
 
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+
+# --- the 外觀 (docs/adr/0023): what is wrong in its file. The rest is in /static/look.css, look-icon and look-name.json
+@app.get("/api/look")
+def look_problem():
+    return look.read(STAGE).for_screen()
 
 
 # --- status / settings
@@ -1749,7 +1770,8 @@ def tools_page():
 # --- stage change events
 @app.post("/api/stage/check")
 def stage_check():
-    return {"version": check_stage()}
+    """hold: a page asks an agent or saves the answer now, so a reload must wait (stage_version.py)."""
+    return {"version": check_stage(), "hold": STAGE_VERSION.holds()}
 
 
 @app.get("/api/stage/events")

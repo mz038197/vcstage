@@ -37,7 +37,6 @@ from typing import IO, Callable
 import anyio.to_thread
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
 
 from . import peas_docs, peas_docs_change
@@ -46,6 +45,7 @@ from .agent_files import file_name_problem
 from .agent_work import Stop
 from .file_lock import AlreadyOpen, take_lock  # noqa: F401 (start() can raise AlreadyOpen)
 from .local_port import LocalPort
+from .look import LookStatic
 from .my_tools_page import Guard, read_object
 from .router_link import RETURN_PATH
 from .this_computer import from_this_computer
@@ -69,9 +69,10 @@ class WindowPort(LocalPort):
     """The running window. It holds the lock of the project folder until stop()."""
 
     def __init__(self, stage_port: int, agents: AgentWork, lock: IO, key: Path, commands: Commands | None,
-                 returned: Returned | None, docs_root: DocsRoot | None):
+                 returned: Returned | None, docs_root: DocsRoot | None, stage: Path):
         self._lock, self._key, self._code = lock, key, secrets.token_urlsafe(32)
-        super().__init__(Guard(make_app(agents, commands, returned, docs_root), stage_port, partial(is_allowed, code=self._code), refusal))
+        super().__init__(Guard(make_app(agents, commands, returned, docs_root, stage), stage_port,
+                               partial(is_allowed, code=self._code), refusal))
         self.url = f"http://127.0.0.1:{self.number}/"
 
     def run(self) -> None:
@@ -94,7 +95,7 @@ def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | N
     lock = take_lock(folder / "agent.lock", ELSEWHERE)
     port = None
     try:
-        port = WindowPort(stage_port, agents, lock, folder / "agent.key", commands, returned, docs_root)
+        port = WindowPort(stage_port, agents, lock, folder / "agent.key", commands, returned, docs_root, root / "stage")
         port.run()
         return port
     except BaseException:
@@ -105,10 +106,11 @@ def start(root: Path, stage_port: int, agents: AgentWork, commands: Commands | N
 
 
 def make_app(agents: AgentWork, commands: Commands | None = None, returned: Returned | None = None,
-             docs_root: DocsRoot | None = None) -> FastAPI:
+             docs_root: DocsRoot | None = None, stage: Path | None = None) -> FastAPI:
+    """stage: the folder with the 外觀. Without it, the window has the original colours."""
     answers: dict[str, dict | None] = {}   # the request of the window: its answer, or None while the work runs
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.mount("/static", StaticFiles(directory=STATIC))
+    app.mount("/static", LookStatic(stage and (lambda: stage), directory=STATIC))
 
     @app.get("/")
     def outside():
@@ -247,8 +249,9 @@ def return_page(title: str, message: str, status: int) -> HTMLResponse:
     # no-referrer: the code of the router is in the address
     return HTMLResponse(f"""<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)}</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/css/style.css"><link rel="stylesheet" href="/static/agent-window/window.css"></head>
+<title>{escape(title)}</title><link rel="icon" href="/static/look-icon">
+<link rel="stylesheet" href="/static/css/style.css"><link rel="stylesheet" href="/static/look.css">
+<link rel="stylesheet" href="/static/agent-window/window.css"></head>
 <body><div class="win" role="main"><h1>{escape(title)}</h1><p>{escape(message)}</p></div></body></html>
 """, status_code=status, headers={"Referrer-Policy": "no-referrer"})
 

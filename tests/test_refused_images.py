@@ -692,11 +692,13 @@ def test_two_tabs_do_not_take_it_out_twice(picky):
     picky.reply = SILENT
     thread, _ = chat_in_thread("第一個分頁")
     assert picky.asked.wait(5)
+    first_reply = server.STATE.reply[1]
     picky.reply = COMPLETE
     assert this_computer().post("/api/chat", json={"message": "第二個分頁", "reply_id": "r2"}).status_code == 200
     assert picky.rewinds == [None, refused, None]
-    stop()
+    first_reply.close()   # stop() knows only the newest reply. Without this, later tests see a reply that goes on
     thread.join(5)
+    assert not thread.is_alive()
     assert texts(picky) == ["第一個分頁", "第二個分頁"]
 
 

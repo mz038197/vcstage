@@ -7,9 +7,11 @@
 | 「幫我更新 VCStage」 | 範本檔案換成最新版。學生改過的地方留著，或和新版合起來 | 準備 → 更新 VCStage → 收尾 |
 | 「VCStage 壞了，幫我恢復原本的」 | 範本檔案換回專案這一版的原版。學生在這些檔案裡的修改會不見，加過的 Python 套件除外 | 準備 → 恢復原本的 → 收尾 |
 
+學生說「外觀換回原本的」時，不要照這一份做。它只換外觀，做法在 `choose-style` skill。
+
 學生只說「壞了」，沒有說要恢復時，先找原因。找不到或修不好時，再問學生要不要恢復原本的。
 
-範本檔案是老師會更新的檔案，例如 `shell/`、`.agents/skills/` 裡我們發布的檔案、`stage/db.js`、`stage/agent.js` 和 `stage/ai.js`。學生的網頁、工具、agent、`.peas/skills/`、`.peas/docs/`、`.env`、`agents.json`、`agent-source.json`、`README.md` 和資料庫，更新和恢復都不會改。
+範本檔案是老師會更新的檔案，例如 `shell/`、`.agents/skills/` 裡我們發布的檔案、`stage/db.js`、`stage/agent.js` 和 `stage/ai.js`。學生的網頁、工具、agent、`.peas/skills/`、`.peas/docs/`、`.env`、`agents.json`、`agent-source.json`、`README.md`、外觀（`stage/look/`）和資料庫，更新和恢復都不會改。`DESIGN.md` 也是學生的：專案沒有這個檔案時，更新會補上一份；已經有時，更新和恢復都不會改。
 
 小程式負責比較、換檔案、commit 和退回。你負責合併、問學生，和用白話說明。只用小程式換範本檔案，不要自己複製檔案，也不要讀 `.env`。
 
@@ -115,11 +117,12 @@ PowerShell 印出亂碼時，在同一個指令的最前面加上 `[Console]::Ou
    git -C "<clone>" diff "HEAD^{/VCStage <舊版>}" HEAD -- "<檔案>"
    ```
 
-   括號裡是「第一版」時，先執行 `git -C "<clone>" rev-list --max-parents=0 HEAD`，用印出的 commit 代替 `"HEAD^{/VCStage <舊版>}"`。只說 `finish` 列在換成新版、新增、刪除和合併的檔案。差別裡的範例頁、`tools/add_note.py` 和其他學生的檔案，沒有進到專案。
+   括號裡是「第一版」時，先執行 `git -C "<clone>" rev-list --max-parents=0 HEAD`，用印出的 commit 代替 `"HEAD^{/VCStage <舊版>}"`。只說 `finish` 列在換成新版、新增、刪除和合併的檔案。差別裡的範例頁、`tools/add_note.py` 和其他學生的檔案，沒有進到專案。例外是 `DESIGN.md`：專案原來沒有時，更新會補上。
 6. **告訴學生**：用三到五點白話，不列檔名清單。沒有發生的不用說：
    - 新版多了什麼、修好了什麼。
    - 合了什麼，請他試用那些地方。
    - 留著什麼：只有他改過的檔案、他選「留著我的」的檔案，和他加的 Python 套件。
+   - 專案多了一份 `DESIGN.md`，寫這個專案的風格。它是學生的檔案。
    - 他改過的 vcstage skill 換成新版了，舊的內容在更新前的 commit 裡。
    - 用 PEAS 而且第 1 步出現「安裝 PEAS」時，請他按一次。
    - 他加過但是更新後沒有的套件。問他還要不要，要的話用 `uv add` 加回去。
@@ -135,7 +138,7 @@ PowerShell 印出亂碼時，在同一個指令的最前面加上 `[Console]::Ou
 3. **問學生**：用白話說清楚這些事，再問能不能恢復。等學生同意：
    - 哪些修改會不見，例如「你加在左邊選單的時鐘會不見」。每一個檔案都要說到。
    - 全部的範本檔案一起換回，不能只挑幾個。
-   - 哪些會留著：他加的 Python 套件、他在 `shell/` 新增的檔案，還有網頁、工具、agent 和資料。
+   - 哪些會留著：他加的 Python 套件、他在 `shell/` 新增的檔案，還有網頁、`stage/look/` 的外觀、工具、agent 和資料。直接改在 `shell/` 原有檔案裡的顏色和 logo 會換回原版，要說出來。他加的 logo 圖檔會留著，但是畫面不再用它。
    - 列出「git 不再擋住這些檔案」時，要清楚說出是哪些檔案。恢復後 `.gitignore` 換回原版，它們會進到以後的 commit。也告訴他，恢復後可以把那些行加回去。
    - 恢復以前會先 commit 現在的樣子，所以不見的內容以後還查得到。
    - 列出「可能是你自己的檔案」時，問他要不要先把那個檔案改成別的名字留著。改名後從第 1 步重做。
