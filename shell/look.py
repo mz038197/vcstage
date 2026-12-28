@@ -42,12 +42,16 @@ Each port gives these addresses (LookStatic), also without settings and also to 
 - /static/look-font-1.woff2: a font file that look.css names. The number and the end come from VCStage.
 - /static/look-icon: the tab icon. It is the logo, else the first character of the name, else the icon of VCStage.
 - /static/look-name.json: {"name": "" or the name, "logo": true when look-icon is the logo}, for static/js/look.js.
+- /static/look-version.json: {"version": a text}. It is another one after each change in stage/look/, and "" when nothing is there.
+  Each window asks for it again and again, and then puts the new 外觀 on (static/js/look-live.js).
 To add a kind of setting: read it in read(), keep it in Look, and write it in stylesheet().
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import unicodedata
 from contextlib import suppress
@@ -401,6 +405,27 @@ def channels(colour: str) -> tuple[int, ...]:
     return tuple(int(colour[at:at + 2], 16) for at in (1, 3, 5))
 
 
+# --- the version
+
+
+def version(stage: Path) -> str:
+    """Another text when the 外觀 or a file in stage/look/ changed, and "" when nothing is there. What read() found counts too:
+    a file that was locked for a moment changes nothing in the folder."""
+    look, folder, files = read(stage), stage / FOLDER, []
+    for place, _folders, names in os.walk(folder):
+        for name in names:
+            path = Path(place, name)
+            with suppress(OSError):   # it went away in this moment
+                about = path.stat()
+                files.append((path.relative_to(folder).as_posix(), about.st_mtime_ns, about.st_size))
+    said = look.for_screen()["items"]
+    if not files and not said:
+        return ""
+    found = hashlib.sha256(repr((sorted(files), said, look.name, stylesheet(look))).encode("utf-8", "replace"))
+    found.update(look.logo.content if look.logo else b"")
+    return found.hexdigest()[:16]
+
+
 # --- the tab icon
 
 
@@ -415,7 +440,8 @@ def letter_icon(look: Look) -> str:
 
 
 class LookStatic(StaticFiles):
-    """The files of shell/static, and what is not there: look.css, its font files, look-name.json and look-icon.
+    """The files of shell/static, and what is not there: look.css, its font files, look-name.json, look-icon and
+    look-version.json.
     stage: the folder of now, or None for the original look. They are in /static, so each port gives them with the rules that
     style.css has there."""
 
@@ -424,6 +450,9 @@ class LookStatic(StaticFiles):
         self._stage = stage
 
     async def get_response(self, path, scope):
+        if path == "look-version.json" and scope["method"] in ("GET", "HEAD"):
+            now = await anyio.to_thread.run_sync(version, self._stage()) if self._stage else ""
+            return JSONResponse({"version": now}, headers={"Cache-Control": "no-store"})
         make = {"look.css": self._stylesheet, "look-name.json": self._name, "look-icon": self._icon}.get(path)
         if path.startswith("look-font-"):
             make = partial(self._font, path)

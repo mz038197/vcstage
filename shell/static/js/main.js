@@ -103,11 +103,15 @@ function showPage(){
     history.replaceState(null, "", location.pathname + location.search + "#/" + encodeURI(page.file));
   renderNav();
   showTools();
-  document.title = (tools ? "我的工具" : page.title) + " · " + PROJECT_NAME;
+  showTitle();
   const f = document.getElementById("stage"), src = stageUrl(page.file);
   if (f.getAttribute("src") === src) return false;
   f.setAttribute("src", src);
   return true;
+}
+
+function showTitle(){
+  document.title = (toolsOpen() ? "我的工具" : currentPage().title) + " · " + PROJECT_NAME;
 }
 
 // Called after login, logout or a new Space/App choice.
@@ -136,7 +140,7 @@ function styleStageScrollbars(){
   } catch(e){}   // a page from another origin: leave it as it is
 }
 
-// --- stage: reload the iframe when any file in stage/ changes
+// --- stage: reload the iframe when a file in stage/ changes. A change in stage/look/ is for look-live.js
 let STAGE_SEEN = null;   // the last stage version this page has shown; null before the first hello
 
 function reloadStage(){
@@ -148,7 +152,6 @@ async function applyStageVersion(v){
   if (v <= STAGE_SEEN) return;
   STAGE_SEEN = v;
   await loadPages();                  // pages.json may have changed too
-  loadLookProblem();
   if (!showPage()) reloadStage();     // a new page loads by itself; reload only the same page
 }
 
