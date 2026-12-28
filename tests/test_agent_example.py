@@ -24,7 +24,7 @@ def test_each_example_of_agent_js_names_its_agent():
     calls = re.findall(r"agent\.ask\(.*", this_computer().get("/stage/agent.js").text)
     assert len(calls) >= 2
     for call in calls:
-        assert re.search(r'\{ agent: "[^"]+" \}', call), call
+        assert re.search(r'\{ agent: "[^"]+"(, images: [^}]+)? \}', call), call
 
 
 def test_the_example_page_says_that_a_page_of_the_student_needs_a_name():

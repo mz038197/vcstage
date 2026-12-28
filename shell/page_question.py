@@ -9,8 +9,9 @@ import asyncio
 import threading
 import time
 import uuid
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Sequence
 
+from .chat_images import Image
 from .mitac import AuthError, ForbiddenError, MitacError, NetworkError, NotFoundError, TooManyError
 
 PAGE_PREFIX = "page-"   # 臨時 Session 的 ID 開頭。對話清單濾掉這些 Session
@@ -20,6 +21,7 @@ CONFIRMATION_TOOL = "adk_request_confirmation"   # 平台的「需人工確認�
 # code: (HTTP 狀態, 給學生看的說明)。說明是 None 時，丟出錯誤的地方自己給說明。
 ERRORS = {
     "empty_question": (400, "問題是空白的。"),
+    "bad_images": (400, None),   # chat_images.BadImages 說原因和下一步
     "busy": (409, "上一個問題還在想，請等一下。"),
     "not_logged_in": (401, "尚未登入，請打開右邊的「連線設定」登入。"),
     "not_linked": (401, None),   # 只有 PEAS：沒有可以用的課堂金鑰
@@ -87,15 +89,17 @@ class WaitingPage:
 
 
 async def ask(client, space: int | str, app_id: int | str, question: str, page: WaitingPage,
-              on_start: Callable[[], None], on_item: Callable[[dict], None] = lambda item: None) -> str:
+              on_start: Callable[[], None], on_item: Callable[[dict], None] = lambda item: None,
+              images: Sequence[Image] = ()) -> str:
     """問一次，回傳回答的文字。已經有一個提問時，馬上丟 busy。不會自動重試，因為工具可能會重做。
     佔到「進行中」的位置時呼叫 on_start，所以 busy 時不會呼叫。
-    on_item 看每一個回覆項目（mitac.reply_items），在別的 thread 呼叫。"""
+    on_item 看每一個回覆項目（mitac.reply_items），在別的 thread 呼叫。
+    images：和問題一起送的圖片，已經用 chat_images.check() 看過。"""
     if not IN_PROGRESS.acquire(blocking=False):
         raise PageQuestionError("busy")
     try:
         on_start()
-        running = PageQuestion(client, space, app_id, question, on_item)
+        running = PageQuestion(client, space, app_id, question, on_item, images)
         try:
             while not await asyncio.to_thread(running.finished.wait, CHECK_SECONDS):
                 await page.check()
@@ -107,19 +111,20 @@ async def ask(client, space: int | str, app_id: int | str, question: str, page: 
 
 
 class PageQuestion:
-    """一次網頁提問，用自己的 Session。它在自己的 thread 裡跑，最後刪掉 Session。
+    """一次網頁提問，用自己的 Session。它在自己的 thread 裡跑，最後刪掉圖片和 Session。
 
     stop() 以後不用等它結束。正在建立 Session 時沒辦法中斷，所以建好後才刪掉，而且不送出問題。"""
 
-    def __init__(self, client, space: int | str, app_id: int | str, question: str, on_item: Callable[[dict], None]):
-        self._on_item = on_item
+    def __init__(self, client, space: int | str, app_id: int | str, question: str, on_item: Callable[[dict], None],
+                 images: Sequence[Image]):
+        self._on_item, self._images = on_item, images
         self._client, self._space, self._app_id, self._question = client, space, app_id, question
         self._session_id: str | None = None
         self._stream = None
         self._sent = False   # 問題可能已經送到平台
         self._stopped = False
         self._answer, self._error = "", None
-        self.finished = threading.Event()   # 有結果了。刪除 Session 在這以後，學生不用等
+        self.finished = threading.Event()   # 有結果了。刪除圖片和 Session 在這以後，學生不用等
         threading.Thread(target=self._run, daemon=True).start()
 
     def result(self) -> str:
@@ -164,7 +169,8 @@ class PageQuestion:
             raise PageQuestionError("agent_error", self._explain(e)) from e
 
     def _read_answer(self) -> str:
-        self._stream = stream = self._client.run_sse(self._space, self._app_id, self._session_id, self._question)
+        self._stream = stream = self._client.run_sse(self._space, self._app_id, self._session_id, self._question,
+                                                     **({"images": self._images} if self._images else {}))
         if self._stopped:   # stop() 剛剛來了，可能還沒看到 stream。還沒有讀，所以連線還沒有開
             stream.close()
         self._sent = True
@@ -187,6 +193,8 @@ class PageQuestion:
 
     def _delete_session(self) -> None:
         try:
+            if self._images and self._sent:   # 先刪圖片：平台刪 Session 時不會刪它們，而且只有 Session 的事件有它們的名字
+                self._client.delete_images(self._space, self._app_id, self._session_id)
             self._client.delete_session(self._space, self._app_id, self._session_id)
         except MitacError:
             pass   # 學生已經拿到回答。只是平台上多了一個臨時 Session，對話清單看不到它

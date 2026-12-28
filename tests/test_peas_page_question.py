@@ -13,6 +13,7 @@ from fake_vans_mcp import FakeVansMcp
 from peas_project import peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_list import project  # noqa: F401 (a fixture)
 from test_agent_source import COOK, classroom, real, words  # noqa: F401 (fixtures)
+from test_chat_images import image
 from test_peas_my_tools import tools, window  # noqa: F401 (fixtures)
 
 from shell import agent_files, page_question, peas_agreement, peas_install, peas_tools, server
@@ -63,6 +64,13 @@ def is_free(peas):  # noqa: F811
 
 
 # --- the agent with the name answers
+
+
+def test_a_question_with_an_image_does_not_go_without_it(peas):  # noqa: F811
+    body = {"question": "看", "agent": "船長", "images": [image()]}
+    status, code, text = error(this_computer().post("/api/agent/ask", json=body))
+    assert (status, code) == (400, "bad_images") and "請拿掉圖片" in text
+    assert peas.starts() == [] and is_free(peas)
 
 
 @pytest.mark.parametrize("name", ["船長", "廚師", " 廚師 "])

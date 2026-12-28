@@ -1539,6 +1539,7 @@ def chat_stop(body: StopBody):
 class AskBody(BaseModel):
     question: str = ""
     agent: str | None = None
+    images: Any = None   # the 圖片, as in ChatBody
 
     @field_validator("agent", mode="before")
     @classmethod
@@ -1604,10 +1605,17 @@ def show_hint(need: page_hint.Need | None) -> None:
 @app.post("/api/agent/ask")
 async def agent_ask(body: AskBody, request: Request):
     page = WaitingPage(request.is_disconnected)
-    if not body.question.strip():
+    try:
+        images = await page.run(chat_images.check, body.images)
+    except chat_images.BadImages as e:
+        raise PageQuestionError("bad_images", str(e)) from e
+    question = chat_images.text_of(body.question, images)
+    if not question.strip():
         raise PageQuestionError("empty_question")
     source = await page.run(chat_source)   # one time: never an agent of the other source in silence
     if source is not AGENT_BUILDER:
+        if images:   # until VC-717: PEAS would leave them out in silence, because this Session has no chat file
+            raise PageQuestionError("bad_images", "用 PEAS 時，網頁還不能傳圖片給 agent。請拿掉圖片，再問一次。")
         return await ask_peas(source, body, page, request)
     c = STATE.client
     if not c or not c.token:
@@ -1618,7 +1626,8 @@ async def agent_ask(body: AskBody, request: Request):
         name, space, app_id = await page.run(agent_for_question, agents, written)
         try:
             with ANSWERING.hold(space, app_id):
-                answer = await page_question.ask(c, space, app_id, body.question, page, request.state.hold.start)
+                answer = await page_question.ask(c, space, app_id, question, page, request.state.hold.start,
+                                                 images=images)
         except PageQuestionError as e:
             if e.code == "not_logged_in" and STATE.client is c:   # 等回答時，學生可能已經重新登入
                 STATE.client, STATE.chat_session = None, None
