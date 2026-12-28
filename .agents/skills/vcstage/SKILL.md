@@ -15,7 +15,7 @@ description: >-
   reads text aloud, takes spoken input, shows live captions, lets a person talk with an AI by voice, interprets speech
   into another language, or sorts, judges
   or scores a text, or to make, change, connect or delete an agent, or to write or install a Skill for a PEAS agent, or to give a PEAS agent files to answer from, or to update VCStage, or to repair or restore a broken VCStage.
-version: "1.22.0"
+version: "1.23.0"
 updated: "2026-12-28"
 ---
 
@@ -117,6 +117,8 @@ Agent → 我的工具（tools/）的 db.run → 後端（shell/）→ stage/db/
 整個專案只有一種風格。做新網頁或改網頁的樣子以前，先讀專案的 `DESIGN.md`，照裡面的風格和 4 條規則做。沒有這個檔案時，照現有的網頁做。
 
 新網頁在自己的 `<style>` 前面放 `<link rel="stylesheet" href="/static/look.css">`。顏色、字型和圓角都用它給的名字，例如 `var(--accent)`，不要寫死。這樣換外觀時，網頁會一起變。寫法和能用的名字在 `.agents/skills/choose-style/references/` 的 `pages.md`。
+
+先做內容，再選風格。學生第一頁自己的網頁做好以後，Coding Agent 問他一次想不想選風格，照同一個資料夾的 `choose.md`「第一頁做好以後，問一次」做。`README.md` 有「已經問過要不要選風格，不用再問。」，或專案有 `stage/look/look.json` 時，不要問。
 
 ### Agent：uv run --no-sync db
 
