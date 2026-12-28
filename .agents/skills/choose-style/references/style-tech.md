@@ -29,7 +29,7 @@
 
 特色是資料清單和亮藍色的數字。
 
-`.card` 會自己排成一欄，每張卡片裡的東西排成一列：圖、說明、數字、按鈕。這些規則有 `!important`，因為要蓋過網頁原本的格線。網頁的 `<main>` 裡剛好是 `<header>`、放卡片的一塊和一個 `panel` 時，螢幕夠寬就分成左右兩欄。卡片裡是表單或很長的文字時，不適合排成一列，把註解「一張卡片排成一列」下面的四行拿掉。
+`.card` 會自己排成一欄，每張卡片裡的東西排成一列：圖、說明、數字、按鈕。選擇器裡的 `#_#_#_` 不是打錯，它讓這些規則蓋過網頁原本的格線，又不會讓藏起來的東西跑出來，所以照原樣放。網頁的 `<main>` 裡剛好是 `<header>`、放卡片的一塊和一個 `panel` 時，螢幕夠寬就分成左右兩欄。卡片裡是表單或很長的文字時，不適合排成一列，把註解「一張卡片排成一列」下面的四行拿掉。
 
 ```css
 /* 風格：深色科技 */
@@ -38,29 +38,29 @@ h1,h2,h3{font-family:var(--font-head,inherit);font-weight:600;line-height:1.3;le
 h1{font-size:clamp(30px,6vw,36px)}
 .note,.status{color:var(--page-ink2)}
 b,output{font-family:'Cascadia Mono',Consolas,var(--font)}
-.card b,.panel b:not(button + b){color:var(--accent)}
+.card b:not(:is(button,a):not(.card) b),.panel b:not(:is(button,a):not(.card) b,button + b){color:var(--accent)}
 .card,.panel{background:var(--page-panel);border:1px solid var(--page-line)}
 .card{padding:13px 16px}
 .card + .card{border-top:0}
-.card:first-child{border-radius:calc(12px * var(--corners)) calc(12px * var(--corners)) 0 0}
-.card:last-child{border-radius:0 0 calc(12px * var(--corners)) calc(12px * var(--corners))}
-.card:only-child,.panel{border-radius:calc(12px * var(--corners))}
+:nth-child(1 of .card:not(tr,td,th,[hidden],[style*="display:none"],[style*="display: none"])){border-top:1px solid var(--page-line);border-top-left-radius:calc(12px * var(--corners));border-top-right-radius:calc(12px * var(--corners))}
+:nth-last-child(1 of .card:not(tr,td,th,[hidden],[style*="display:none"],[style*="display: none"])){border-bottom-left-radius:calc(12px * var(--corners));border-bottom-right-radius:calc(12px * var(--corners))}
+.panel{border-radius:calc(12px * var(--corners))}
 .panel{padding:18px 22px;border-top:2px solid var(--accent)}
 .pic{background:var(--page-bg);border-radius:calc(8px * var(--corners))}
-:has(> .card){display:block!important}
+:has(> .card):not(table,thead,tbody,tfoot,tr,[hidden],#_#_#_){display:block}
 /* 一張卡片排成一列 */
-.card{display:flex!important;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.card:not(tr,td,th,[hidden],#_#_#_){display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .card > :where(p,span,div):not(.pic){min-width:5.2em}
 .card > .pic + *,.card > :first-child:not(.pic,input){flex:1 1 8em}
 .card > button:last-child{margin-left:auto}
 /* 左邊清單，右邊一塊 */
 @media (min-width:900px){
-main:has(> header:first-child + :nth-last-child(2) .card):has(> .panel:last-child){max-width:none;display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:22px;align-items:start}
+main:has(> header:first-child + :nth-last-child(2) .card):has(> .panel:last-child):not([hidden]){max-width:none;display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:22px;align-items:start}
 main:has(> header:first-child + :nth-last-child(2) .card):has(> .panel:last-child) > header{grid-column:1/-1}
 main:has(> header:first-child + :nth-last-child(2) .card) > :nth-child(2),main:has(> header:first-child + :nth-last-child(2) .card) :has(> .card){margin:0!important}
-main:has(> header:first-child + :nth-last-child(2) .card) > .panel:last-child{display:block!important}
+main:has(> header:first-child + :nth-last-child(2) .card) > .panel:last-child:not(table,[hidden],#_#_#_){display:block}
 main:has(> header:first-child + :nth-last-child(2) .card) > .panel:last-child > * + *{margin-top:12px}
-main:has(> header:first-child + :nth-last-child(2) .card) > .panel:last-child li{display:flex!important;flex-wrap:wrap}
+main:has(> header:first-child + :nth-last-child(2) .card) > .panel:last-child li:not([hidden],#_#_#_){display:flex;flex-wrap:wrap}
 main:has(> header:first-child + :nth-last-child(2) .card) > .panel:last-child li > :first-child{flex:1}
 main:has(> header:first-child + :nth-last-child(2) .card) > .panel:last-child li > :nth-child(n+3){flex:1 0 100%;text-align:right}
 }

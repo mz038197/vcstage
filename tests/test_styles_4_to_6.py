@@ -165,3 +165,69 @@ def test_design_md_does_not_keep_always_dark_after_the_next_style():
     steps = part_of(text_of(SKILL / "references" / "styles.md"), "## 3. 改 `DESIGN.md`")
     [original] = re.findall(r"^- \*\*淺色和深色\*\*：(.*)$", text_of(REPO / "DESIGN.md"), re.MULTILINE)
     assert "`mode`" in steps and original in steps
+
+
+# --- 深色科技 and 雜誌文青: the CSS lays out the cards again
+
+
+LAID_OUT = ("深色科技", "雜誌文青")
+
+
+def layouts(name):
+    """(selector, value) of each rule that sets how a thing of the student is laid out."""
+    return [(selector, body["display"]) for selector, body in rules(name) if "display" in body]
+
+
+@pytest.mark.parametrize("name", LAID_OUT)
+def test_what_the_page_hides_stays_hidden(name):
+    """A search, a filter or tabs hide with `hidden`, with style="display:none", or with a class of the page."""
+    assert {".card", ":has(> .card)"} <= {selector.split(":not(")[0] for selector, _value in layouts(name)}
+    for selector, value in layouts(name):
+        assert "!important" not in value, selector    # it would win over style="display:none"
+        assert re.search(r":not\([^()]*\[hidden\][^()]*\)$", selector), selector   # the last part is the thing itself
+    # Without !important, these still win over a grid of the page such as `#items li{display:grid}`
+    assert all("#_#_#_" in selector for selector, _value in layouts(name) if selector.startswith((".card", ":has(> .card")))
+    # The CSS cannot know the class of a page, so the steps say how to write it
+    assert "`.hide{display:none!important}`" in part_of(text_of(SKILL / "references" / "styles.md"), "## 2. 改網頁")
+
+
+@pytest.mark.parametrize("name", LAID_OUT)
+def test_the_first_card_that_you_can_see_is_the_first_one(name):
+    """Else a filter that hides the first card leaves an empty place: no large card, or a list without its top line."""
+    firsts = [selector for selector, _body in rules(name)
+              if re.search(r"\.card:first-child|:nth-child\(1 of", re.sub(r":has\([^()]*\)", "", selector))]
+    assert firsts
+    for selector in firsts:
+        assert ":nth-child(1 of .card:not(" in selector, selector
+        assert all(way in selector for way in ("[hidden]", '[style*="display:none"]', '[style*="display: none"]')), selector
+
+
+def left_out(selector):
+    """What the last part of the selector leaves out with :not(…)."""
+    return set(re.search(r":not\(([^()]*)\)$", selector)[1].split(","))
+
+
+@pytest.mark.parametrize("name", LAID_OUT)
+def test_a_table_keeps_its_columns(name):
+    """`card` can be on the rows of a table. A row with another display than its own leaves the columns of the headings."""
+    for selector, _value in layouts(name):
+        if selector.startswith(".card"):
+            assert {"tr", "td", "th"} <= left_out(selector), selector
+        elif selector.startswith(":has(> .card"):
+            assert {"table", "thead", "tbody", "tfoot", "tr"} <= left_out(selector), selector
+        elif re.search(r"> \.panel:last-child:not", selector):
+            assert "table" in left_out(selector), selector
+    # No style has a look for one row, so the steps give the whole table one
+    steps = part_of(text_of(SKILL / "references" / "styles.md"), "## 2. 改網頁")
+    [card] = re.findall(r"^\s*\| `card` \|(.*)\|$", steps, re.MULTILINE)
+    [panel] = re.findall(r"^\s*\| `panel` \|(.*)\|$", steps, re.MULTILINE)
+    assert "`<tr>`" in card and "不加" in card and "表格" in panel
+
+
+@pytest.mark.parametrize("name", STYLES)
+def test_bold_text_in_a_button_looks_like_the_other_text_of_the_button(name):
+    """The colour of the numbers is also the colour of the main button, so there a bold word would not be visible."""
+    for selector, body in rules(name):
+        for one in re.split(r",(?![^()]*\))", selector) if {"color", "font", "font-size"} & set(body) else []:
+            if re.search(r"(^| )b\b", one):
+                assert ":is(button,a):not(.card) b" in one, one
