@@ -1,6 +1,6 @@
 # Update and restore only the 範本檔案 of a student project
 
-Status: accepted (VC-450). Vans agreed to the decisions on 2026-12-22, and added 恢復原本的 on the same day. The code is in `shell/update_vcstage/`. ADR 0023 amends it (VC-733, 2026-12-28): an update adds `DESIGN.md` to a project that has none. The code for this is not written yet.
+Status: accepted (VC-450). Vans agreed to the decisions on 2026-12-22, and added 恢復原本的 on the same day. The code is in `shell/update_vcstage/`. ADR 0023 amends it (VC-733, 2026-12-28): an update adds `DESIGN.md` to a project that has none.
 
 A student makes a project from `vcstage-template` with "Use this template". Such a project has no common git history with `vcstage-template`, so a later correction does not reach it. With this decision the student says 「幫我更新 VCStage」 to the Coding Agent. The project then gets the new 範本檔案, and the work of the student stays.
 
@@ -22,7 +22,7 @@ Students change the project with AI, and such a change can break the program. Th
 
 - **`stage/db.js`, `stage/agent.js` and `stage/ai.js` are 範本檔案, although they are in `stage/`.** They call the web addresses of `shell/`. A new `shell/` with an old `db.js` could stop the pages of the student.
 - **`AGENTS.md` in the student copy belongs to the student (VC-461).** It only tells the Coding Agent to read the vcstage skill, and other skills can add their settings to it. So only a new project gets it. An update does not add it to a project that exists already.
-- **`DESIGN.md` belongs to the student, but an update adds it when the project has none (VC-733, ADR 0023).** So an old project gets it too. It comes back when the student deleted it. When the project has one, or uses the name for a folder, the update does not touch it. 恢復原本的 never adds or changes it. When an update goes back, the `DESIGN.md` that it added goes away too.
+- **`DESIGN.md` belongs to the student, but an update adds it when the project has none (VC-733, ADR 0023).** So an old project gets it too. When the student deleted it, the next update to a newer version adds it again. When the project has one, or uses the name for a folder, the update does not touch it. 恢復原本的 never adds or changes it. When an update goes back, the `DESIGN.md` that it added goes away too.
 
 ### Which version
 
