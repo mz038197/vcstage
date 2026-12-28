@@ -18,6 +18,12 @@
 
 ## 2. 準備 3 種風格
 
+「幫我選風格」和「做成像這個網站」都先在專案資料夾執行下面的指令，再準備風格。它建立 `style-samples/`，也會刪掉裡面以前的樣子和風格檔，所以只在這裡執行一次，寫檔案進去以前就要做。它說資料夾是別人的時候，先問學生，不要自己刪。
+
+```
+uv run --no-sync python -X utf8 .agents/skills/choose-style/scripts/style_samples.py start
+```
+
 學生說「幫我選風格」時：
 
 1. 問他兩件事：網頁是給誰看的？想要什麼感覺？他說過的不用再問。
@@ -28,28 +34,22 @@
 
 ## 3. 做出樣子
 
-1. 在專案資料夾執行下面的指令。它建立 `style-samples/`，也會刪掉以前留下來的樣子。它說資料夾是別人的時候，先問學生，不要自己刪。
-
-   ```
-   uv run --no-sync python -X utf8 .agents/skills/choose-style/scripts/style_samples.py start
-   ```
-
-2. 寫 `style-samples/page.html`。它是那一頁現在的樣子，要有 `<head>` 和 `</head>`：
+1. 寫 `style-samples/page.html`。它是那一頁現在的樣子，要有 `<head>` 和 `</head>`：
    - 複製那一頁的 HTML 和樣式。圖片和 CSS 檔的網址照原樣寫，小程式會放進去。
    - 程式產生的內容，例如點心清單，直接寫成 HTML。用 `uv run --no-sync db "SELECT …"` 讀真的資料，只讀不改。每一種資料最多放 12 筆就夠。
    - 資料、按鈕和欄位都要在。程式畫的圖表，用差不多的 SVG 代替。
    - 照 `references/styles.md`「2. 改網頁」的第 3 和第 4 步加 class，拿掉會打架的舊樣式。風格的 CSS 不用放，小程式會放。
    - 這個檔案有真的資料，所以不要放到別的地方。
-3. 做出 3 種。先寫那一頁，再寫 3 個風格檔：
+2. 做出 3 種。先寫那一頁，再寫 3 個風格檔：
 
    ```
    uv run --no-sync python -X utf8 .agents/skills/choose-style/scripts/style_samples.py build stage/index.html <風格檔> <風格檔> <風格檔>
    ```
 
    附的風格檔寫完整的路徑，例如 `.agents/skills/choose-style/references/style-clean.md`。它說哪裡不對時，改好再執行。
-4. 用瀏覽器打開它印出的網址。你不能開瀏覽器時，把網址給學生。告訴他：上面可以切換，按鈕按了不會有反應，也不會改到資料。左右兩欄的字是例子。
+3. 用瀏覽器打開它印出的網址。你不能開瀏覽器時，把網址給學生。告訴他：上面可以切換，按鈕按了不會有反應，也不會改到資料。左右兩欄的字是例子。
 
-學生想看別的時，換掉風格檔，再做第 3 小步。
+學生想看別的時，換掉風格檔，再做第 2 小步。不要再執行 `start`，它會刪掉你寫好的檔案。
 
 ## 4. 學生選好以後
 
@@ -76,7 +76,7 @@
 
 ## 自己寫風格檔
 
-放在 `style-samples/`，檔名用 `style-` 開頭，例如 `style-samples/style-a.md`。先執行 `start` 才有這個資料夾。
+放在 `style-samples/`，檔名用 `style-` 開頭，例如 `style-samples/style-a.md`。第 2 步的 `start` 已經建立這個資料夾，不要再執行一次。
 
 格式和附的風格檔一樣，照 `references/style-handmade.md` 寫，三段都要有：
 
