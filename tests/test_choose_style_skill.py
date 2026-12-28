@@ -278,6 +278,7 @@ def test_a_designed_page_is_committed_before_it_changes_and_the_restore_names_it
     assert searched in saved
 
 
-def test_a_moved_colour_stays_when_the_student_did_not_ask_for_a_colour():
+def test_a_colour_stays_when_the_student_did_not_ask_for_a_colour():
     line = next(line for line in text_of(MAIN).splitlines() if line.startswith("5. "))
-    assert all(words in line for words in ("例外", "`shell/`", "不要改顏色"))
+    assert all(words in line for words in ("例外", "這次都沒有要換", "只換 logo", "不要改顏色"))
+    assert "`shell/`" not in line   # look.json does not say where a colour came from, so a later session cannot know it
