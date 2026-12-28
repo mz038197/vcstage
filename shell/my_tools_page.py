@@ -15,11 +15,11 @@ from pathlib import Path
 import anyio.to_thread
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers, MutableHeaders
 
 from . import my_tools
 from .local_port import LocalPort
+from .look import LookStatic
 from .page_question import PageLeft
 from .this_computer import from_this_computer, host_names_this_computer
 from .tool_connection import ToolConnection
@@ -47,7 +47,7 @@ class PagePort(LocalPort):
 
 def make_app(root: Path, connection: ToolConnection | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    app.mount("/static", StaticFiles(directory=STATIC))
+    app.mount("/static", LookStatic(lambda: root / "stage", directory=STATIC))
 
     @app.get("/")
     def outside():
