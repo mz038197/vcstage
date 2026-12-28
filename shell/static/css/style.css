@@ -1,10 +1,17 @@
-/* VCStage shell styles: three columns (menu, stage, dock), colors from the logo green. */
+/* VCStage shell styles: three columns (menu, stage, dock), colors from the logo green.
+   These are the original colors. The 外觀 of the student is in stage/look/, and look.css brings it over them (shell/look.py has a
+   copy of the values, and tests/test_look_colours.py compares the two). Ask for light or dark only here at the top: a 外觀 can be
+   always light or always dark, and look.css then sets these names, but it cannot change an @media further down. */
 :root{
   --bg:#fafaf9;--panel:#ffffff;--line:#e7e6e4;--line2:#d9d8d5;
   --ink:#21201d;--ink2:#6f6e69;--ink3:#a3a29d;
   --accent:#047857;--accent-soft:#e3f5ec;--accent-fill:#047857;   /* green of the logo (--brand-green), dark enough for white text */
+  --on-accent:#fff;   /* the text on --accent-fill. For a 外觀, shell/look.py chooses white or black */
   --good:#1f7a4d;--good-soft:#e8f4ee;--bad:#c0392b;--bad-soft:#faeceb;
   --warn:#b0870f;--warn-soft:#fbf3dc;
+  --bad-fill:#c0392b;   /* a red button with white text */
+  --light-gray:#8d8c87;--light-good:#12935c;--light-good-glow:#10b981;--light-lit:#0fa06a;--light-red:#d2402f;--light-red-glow:#ef5a48;
+  --light-low:.12;--light-high:.72;--light-still:.44;
   --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
   --brand-green:#10b981;   /* wordmark screen, both themes; favicon.svg has a copy */
   --wordmark:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,sans-serif;   /* as VCRouter: not system-ui, its zh-TW bold Latin is thin */
@@ -15,6 +22,9 @@
   --accent:#34d399;--accent-soft:#0f2a22;--accent-fill:#047857;
   --good:#4cc38a;--good-soft:#12291d;--bad:#e5655a;--bad-soft:#331714;
   --warn:#e0b84a;--warn-soft:#2c2412;
+  --bad-fill:#b3372c;
+  --light-gray:#76757e;--light-good:#3fcf90;--light-good-glow:#34d399;--light-lit:#4fdc9f;--light-red:#ee6a5e;--light-red-glow:#f0665a;
+  --light-low:.1;--light-high:.66;--light-still:.4;
 }}
 *,*::before,*::after{box-sizing:border-box}
 :where(*){margin:0}
@@ -63,6 +73,9 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 /* one view shows: the stage or 我的工具. The other one keeps its size and its page, so nothing loads again */
 .view{flex:1;min-height:0;padding:14px}
 .view.off{position:absolute;inset:0;visibility:hidden}
+#look-problem{margin:14px 14px 0;overflow-wrap:anywhere}
+#look-problem ul{padding-left:20px;margin-top:4px}
+body.nav-hidden #look-problem{margin-left:58px}   /* room for #nav-reopen */
 /* background: the stage scrollbar track is transparent, so this color shows under it */
 .view iframe{width:100%;height:100%;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 
@@ -97,7 +110,7 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .people .who{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--ink)}
 .people :is(.no,small){font-size:12px;color:var(--ink2)}
 .people small{display:block}
-.save{background:var(--accent-fill);color:#fff;border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
+.save{background:var(--accent-fill);color:var(--on-accent);border:none;border-radius:7px;padding:8px 16px;font-weight:600;font-size:13px;cursor:pointer}
 .save:disabled{opacity:.4;cursor:default}
 .save.ghost{background:transparent;color:var(--ink2);border:1px solid var(--line2)}
 .save.ghost.del{color:var(--bad)}
@@ -185,40 +198,33 @@ main{flex:1;min-width:0;height:100vh;display:flex;flex-direction:column;position
 .cannot{font-size:12px;color:var(--ink2)}
 /* The lights (lights.js): a small solid dot (i). Green and red breathe: ::before is the glow, and only its opacity and size move.
    Gray has no glow. */
-.light{--c:#8d8c87;--low:.12;--high:.72;--still:.44;
+.light{--c:var(--light-gray);
   position:relative;flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:99px;cursor:help}
 .light::after{content:"";position:absolute;inset:-9px -4px -9px -8px}   /* a larger area for the mouse */
 .light i{position:relative;width:8px;height:8px;border-radius:99px;background:var(--c)}
 .light:focus-visible{outline:2px solid var(--accent);outline-offset:0}
-.light.good{--c:#12935c;--glow:#10b981}
-.light.red{--c:#d2402f;--glow:#ef5a48}
+.light.good{--c:var(--light-good);--glow:var(--light-good-glow)}
+.light.red{--c:var(--light-red);--glow:var(--light-red-glow)}
 .light:is(.good,.red)::before{content:"";position:absolute;left:50%;top:50%;width:24px;height:24px;margin:-12px;border-radius:99px;
-  pointer-events:none;will-change:opacity,transform;opacity:var(--still);animation:glow 4s cubic-bezier(.37,0,.63,1) infinite;
+  pointer-events:none;will-change:opacity,transform;opacity:var(--light-still);animation:glow 4s cubic-bezier(.37,0,.63,1) infinite;
   background:radial-gradient(closest-side,var(--glow),color-mix(in srgb,var(--glow) 62%,transparent) 30%,
     color-mix(in srgb,var(--glow) 28%,transparent) 55%,color-mix(in srgb,var(--glow) 8%,transparent) 78%,transparent)}
-@keyframes glow{0%,100%{opacity:var(--low);transform:scale(.72)}50%{opacity:var(--high);transform:scale(1)}}
-@media (prefers-color-scheme:dark){
-  .light{--c:#76757e;--low:.1;--high:.66;--still:.4}
-  .light.good{--c:#3fcf90;--glow:#34d399}
-  .light.red{--c:#ee6a5e;--glow:#f0665a}
-}
+@keyframes glow{0%,100%{opacity:var(--light-low);transform:scale(.72)}50%{opacity:var(--light-high);transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.light:is(.good,.red)::before{animation:none}}
 /* An agent (step 2 and its window): green is lit and still, so only red breathes. Step 3 has no .lit */
-.light.good.lit{--c:#0fa06a}
+.light.good.lit{--c:var(--light-lit)}
 .light.good.lit::before{animation:none;opacity:.36}
-@media (prefers-color-scheme:dark){.light.good.lit{--c:#4fdc9f}}
 #tip{position:fixed;z-index:30;pointer-events:none;background:var(--ink);color:var(--panel);font-size:12px;line-height:1.45;border-radius:6px;
   padding:4px 9px;max-width:260px;white-space:pre-line;overflow-wrap:anywhere}
 #tip[hidden]{display:none}
 /* a small tag, for example 不能用 in 我的工具 */
 .authbadge{font-size:12px;font-weight:600;border-radius:99px;padding:1px 9px;white-space:nowrap}
 .msgline.meta{color:var(--ink2)}
-.authgo{font-family:inherit;font-size:12px;font-weight:600;color:#fff;background:var(--accent-fill);border:0;border-radius:6px;padding:3px 11px;text-decoration:none;cursor:pointer}
+.authgo{font-family:inherit;font-size:12px;font-weight:600;color:var(--on-accent);background:var(--accent-fill);border:0;border-radius:6px;padding:3px 11px;text-decoration:none;cursor:pointer}
 .authgo:disabled{opacity:.5;cursor:default}
 /* 撤銷 is small text: the first click asks, the second click revokes */
 .authrevoke{font-size:12px;color:var(--ink2);background:transparent;border:0;border-radius:6px;padding:2px 4px;text-decoration:underline;cursor:pointer}
-.authrevoke.sure{color:#fff;background:var(--bad);padding:2px 9px;text-decoration:none;font-weight:600}
-@media (prefers-color-scheme:dark){.authrevoke.sure{background:#b3372c}}   /* dark enough for white text */
+.authrevoke.sure{color:#fff;background:var(--bad-fill);padding:2px 9px;text-decoration:none;font-weight:600}
 .authrevoke:disabled{opacity:.5;cursor:default}
 .testout{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;
          padding:10px 12px;margin-top:10px;font-size:13.5px;min-height:40px}
@@ -327,7 +333,7 @@ body:is(.needs-login,.elsewhere) #page-hint{display:none}
 .messages{display:flex;flex-direction:column;gap:10px;flex:1;overflow-y:auto;overflow-x:hidden;padding:12px 2px}
 /* long words, URLs and JSON in an error have no spaces: break them anywhere, never scroll sideways */
 .messages .card,.messages .bubble{min-width:0;overflow-wrap:anywhere}
-.bubble{align-self:flex-end;background:var(--accent-fill);color:#fff;padding:8px 13px;
+.bubble{align-self:flex-end;background:var(--accent-fill);color:var(--on-accent);padding:8px 13px;
         border-radius:14px 14px 3px 14px;max-width:75%;font-size:13.5px;white-space:pre-wrap}
 /* 圖片: a fixed height, so the chat log can scroll to its end before the browser has read them */
 .bubble .images{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
@@ -353,7 +359,7 @@ body:is(.needs-login,.elsewhere) #page-hint{display:none}
 .composer input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line2);border-radius:8px;
                padding:10px 14px;color:var(--ink);font-size:14px;outline:none;font-family:inherit}
 .composer input:focus{border-color:var(--accent)}
-.composer button{background:var(--accent-fill);color:#fff;border:none;border-radius:8px;
+.composer button{background:var(--accent-fill);color:var(--on-accent);border:none;border-radius:8px;
                 padding:0 18px;font-weight:600;font-size:13.5px;cursor:pointer;
                 min-width:86px;white-space:nowrap}   /* "送出" and "■ 停止" have the same size */
 .composer #image-add{min-width:0;padding:0 11px;background:var(--panel);border:1px solid var(--line2);color:var(--ink2)}
@@ -373,12 +379,12 @@ body:is(.needs-login,.elsewhere) #page-hint{display:none}
 .thumb button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;padding:0;border:1px solid var(--line2);border-radius:50%;
               background:var(--panel);color:var(--ink);font-size:14px;line-height:1;cursor:pointer}
 .thumb button:hover{border-color:var(--bad);color:var(--bad)}
-.composer button.stop{background:#57564f}   /* 停止: grey, dark enough for white text in both themes */
+.composer button.stop{background:#57564f;color:#fff}   /* 停止: grey, dark enough for white text in both themes */
 .composer button:disabled{opacity:.5;cursor:default}
 /* the dock can close; then a round button at the lower right opens it again */
 #dock-reopen{position:fixed;right:18px;bottom:18px;z-index:30;display:none;
              padding:9px 16px;border:0;border-radius:999px;cursor:pointer;
-             font-size:13px;font-weight:600;color:#fff;background:var(--accent-fill);
+             font-size:13px;font-weight:600;color:var(--on-accent);background:var(--accent-fill);
              box-shadow:0 4px 14px rgba(0,0,0,.22)}
 body.dock-closed :is(#dock,#dock-resizer){display:none}
 body.dock-closed > #dock-reopen{display:inline-block}
