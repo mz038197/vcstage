@@ -107,9 +107,18 @@ This repo holds its source code. The skill is not in `vanscoding-skills` any mor
 - The Agent Builder platform uses the skill for the Remote Agent. To update it there, package
   the whole folder `.agents/skills/vcstage/` from `origin/master`, with `references/`, and upload it again.
 
+## The choose-style skill
+
+The choose-style skill tells the Coding Agent how to change the 外觀 of a project (ADR 0023). We wrote it, and its source is here.
+
+- The skill has one copy: `.agents/skills/choose-style/`. Do not add a copy in `.claude/skills/`.
+- `SKILL.md` has the table of what a student can say. The table leads to the files in `references/`.
+- When a change in `shell/look*.py` or `shell/static/js/look*.js` changes what the skill says, change the skill in the same PR.
+- `SETUP.md` has the short table for students, in the section 「換外觀」. Change the two tables together.
+
 ## The Matt Pocock skills
 
-The other folders in `.agents/skills/` are skills from `mattpocock/skills` (MIT). The Coding Agent of
+Apart from `vcstage` and `choose-style`, the folders in `.agents/skills/` are skills from `mattpocock/skills` (MIT). The Coding Agent of
 the student uses them to develop the stage. Students get them in `vcstage-template`,
 without the four skills for JavaScript projects that `publish/student-files.txt` takes out. These are the rules:
 
