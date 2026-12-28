@@ -204,7 +204,9 @@ def test_an_app_list_without_the_agents_asks_the_app(project):
     for parent in ({"parent_agent_id": 105}, {}):   # another agent, or none
         project.platform.apps[90] = {"id": 90, "name": "snack_k3f9a2c7", **parent}
         agent = only(check=True)
-        assert (agent["state"], agent["can_chat"]) == ("app_gone", False)
+        assert (agent["state"], agent["can_chat"]) == ("app_gone" if parent else "no_parent", False)
+        assert ("還沒有接上 agent" in agent["text"]) is (not parent)
+        assert agent["buttons"][0]["text"] == "修好它"
 
 
 def test_an_old_list_keeps_an_app_without_an_agent_but_disables_chat(project):
@@ -229,7 +231,10 @@ def test_a_connected_app_with_no_agent_cannot_chat(project):
     (project.root / "agents" / "snack.record.json").unlink()
     (project.root / "agents" / "snack.md").unlink()
     del project.platform.apps[90]["parent_agent_id"]
-    assert (only(check=True)["state"], only(check=True)["can_chat"]) == ("not_ready", False)
+    agent = only(check=True)
+    assert (agent["state"], agent["can_chat"]) == ("no_parent", False)
+    assert "還沒有接上 agent" in agent["text"]
+    assert agent["buttons"][0]["text"] == "準備好"
 
 
 @pytest.mark.parametrize("status", [429, 500])

@@ -30,6 +30,7 @@ MADE = {
 CONNECTED = {
     "not_chosen": ("這個 Space 裡還沒有選它是誰。", [CHOOSE, MAKE]),
     "gone": ("平台上找不到它，可能被刪掉了。", [REPLACE]),
+    "no_parent": ("", [REPLACE]),
     "not_ready": ("它現在不能聊天，要先準備好。", [("準備好", "connect", "ready")]),
     "no_access": ("你的帳號看不到它。請問組員，或換一個 agent。", [REPLACE]),
 }
@@ -135,7 +136,7 @@ def of_name(need: Need, name: str, row: Row | None, place: Place, agents: dict |
 def of_row(title: str, row: Row, state: str, details: dict | None = None) -> dict:
     table, as_listed = (CONNECTED if row.file is None else MADE), row.shown()
     if state == "no_parent":
-        text, buttons = no_parent_text(row.name), [REPLACE]
+        text, buttons = no_parent_text(row.name), table[row.missing_parent_action()][1]
     elif state in table:
         text, buttons = table[state]
     else:
