@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -146,6 +147,38 @@ def test_the_images_and_the_css_files_of_the_page_are_in_the_sample(project):
         assert Seen(page_in(sample)).all("img")[0]["src"] == image
         assert "h1{color:var(--accent)}" in page_in(sample) and f'url("{image}")' in page_in(sample)
         assert Seen(sample).all("img")[0]["src"] == image   # the logo
+
+
+@pytest.mark.parametrize("written, seen", [
+    ("R&D 部 AT&T", "R&D 部 AT&T"),
+    ("R&D; Q&A.", "R&D; Q&A."),
+    ("茶 &amp; 餅&nbsp;&lt;b&gt; &copy; 2026", "茶 & 餅\xa0<b> © 2026"),
+    ("&copy 2026 &lt b", "© 2026 < b"),
+    ("&#169; &#xA9; &#169 2026 &#169abc", "© © © 2026 ©abc"),
+    ("&lt;script&gt;x&lt;/script&gt; &amp;lt;i&amp;gt; &ltimg src=x>", "<script>x</script> &lt;i&gt; <img src=x>"),
+])
+def test_the_text_looks_the_same_as_in_the_page(project, written, seen):
+    page = PAGE.replace("<title>點心<", f"<title>{written}<").replace(
+        "</form>", f"<textarea>{written}</textarea></form><p>{written}</p><b>最後</b>")
+    done = build(project, page)
+    assert done.returncode == 0, done.stdout + done.stderr
+    for sample in samples(project):
+        shown = page_in(sample)
+        for tag in ("title", "textarea", "p"):
+            [inside] = re.findall(f"<{tag}>(.*?)</{tag}>", shown, re.DOTALL)
+            assert "<" not in inside and unescape(inside) == seen   # only text, no tag
+        assert not Seen(shown).all("script") and shown.rstrip().endswith("</html>")
+
+
+def test_the_links_between_the_samples_are_easy_to_click_and_the_bar_covers_nothing(project):
+    """DESIGN.md, rule 3: 44 x 44. A narrow window also shows a scrollbar in the bar, about 17 high."""
+    build(project)
+    for sample in samples(project):
+        link = re.search(r"#samples a\{([^}]*)\}", sample)[1]
+        assert "min-width:44px" in link and "min-height:44px" in link
+        bar = int(re.search(r"#samples\{[^}]*?;height:(\d+)px", sample)[1])
+        assert bar >= 44 + 17
+        assert f"body{{padding-top:{bar}px}}" in sample and f"nav,main,#dock{{height:calc(100vh - {bar}px)}}" in sample
 
 
 # --- a click changes nothing

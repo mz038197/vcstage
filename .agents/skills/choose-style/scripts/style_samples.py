@@ -37,12 +37,14 @@ STAGE = Path("stage")
 
 # No program and no form. An image can also come from another site, because a page of the student can show one
 POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; form-action 'none'; base-uri 'none'"
+# The links are 44 high (DESIGN.md, rule 3). In a narrow window the bar also has a scrollbar, about 17 high
 BAR = """
-body{padding-top:48px}
-nav,main,#dock{height:calc(100vh - 48px)}
-#samples{position:fixed;inset:0 0 auto;height:48px;z-index:50;display:flex;align-items:center;gap:8px;padding:0 14px;overflow-x:auto;
+body{padding-top:64px}
+nav,main,#dock{height:calc(100vh - 64px)}
+#samples{position:fixed;inset:0 0 auto;height:64px;z-index:50;display:flex;align-items:center;gap:8px;padding:0 14px;overflow-x:auto;
   white-space:nowrap;background:#1f2328;color:#fff;font:14px/1.6 'Segoe UI','Microsoft JhengHei',sans-serif}
-#samples a{color:#fff;text-decoration:none;padding:4px 14px;border:1px solid #6e7681;border-radius:99px}
+#samples a{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-width:44px;min-height:44px;
+  color:#fff;text-decoration:none;padding:4px 14px;border:1px solid #6e7681;border-radius:99px}
 #samples a[aria-current]{background:#fff;color:#1f2328;font-weight:700}
 """
 # A link has no address any more. It still looks like one
@@ -136,7 +138,7 @@ class StillPage(HTMLParser):
     ADDRESSES = {"href", "xlink:href", "action", "formaction", "srcset", "srcdoc", "ping", "http-equiv"}
 
     def __init__(self, page: Path, colours: str, css: str):
-        super().__init__(convert_charrefs=False)
+        super().__init__()
         self.page, self.first, self.last = page, f"<style>{colours}</style>{LINKS}", f"<style>\n{css}\n</style>"
         self.parts: list[str] = []
         self.inside: list[str] = []    # the open tags of GONE
@@ -195,17 +197,15 @@ class StillPage(HTMLParser):
         self.parts.append(f"</{tag}>")
 
     def handle_data(self, data):
-        if not self.inside:
-            (self.parts if self.style is None else self.style).append(data)
-
-    def handle_entityref(self, name):
-        self.handle_data(f"&{name};")
-
-    def handle_charref(self, name):
-        self.handle_data(f"&#{name};")
+        """The parser gives the characters that a browser shows, also for &amp; and R&D. So the text is escaped again."""
+        if self.style is not None:
+            self.style.append(data)
+        elif not self.inside:
+            self.parts.append(escape(data, quote=False))
 
     def handle_decl(self, decl):
-        self.handle_data(f"<!{decl}>")
+        if not self.inside:
+            self.parts.append(f"<!{decl}>")
 
     def css(self, text: str, folder: Path) -> str:
         """Without the style that the page has now, and with the images inside."""
