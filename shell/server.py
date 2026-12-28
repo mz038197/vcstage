@@ -1627,7 +1627,7 @@ async def agent_ask(body: AskBody, request: Request):
         try:
             with ANSWERING.hold(space, app_id):
                 answer = await page_question.ask(c, space, app_id, question, page, request.state.hold.start,
-                                                 images=images)
+                                                 images=images, images_refused=source.IMAGES_REFUSED)
         except PageQuestionError as e:
             if e.code == "not_logged_in" and STATE.client is c:   # 等回答時，學生可能已經重新登入
                 STATE.client, STATE.chat_session = None, None
@@ -1655,7 +1655,8 @@ async def ask_peas(source: ChatSource, body: AskBody, question: str, images: lis
         try:
             with ANSWERING.hold(peas_chat.PLACE, agent.file):
                 answer = await page_question.ask(client, peas_chat.PLACE, agent.file, question, page,
-                                                 request.state.hold.start, images=images)
+                                                 request.state.hold.start, images=images,
+                                                 images_refused=source.IMAGES_REFUSED)
         except PageQuestionError as e:
             if e.code == "not_logged_in":   # PEAS has no login. The cause says how to get a key
                 raise PageQuestionError("not_linked", str(e.__cause__)) from e

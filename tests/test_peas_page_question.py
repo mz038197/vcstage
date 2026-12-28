@@ -19,7 +19,7 @@ from test_agent_source import COOK, classroom, real, words  # noqa: F401 (fixtur
 from test_chat_images import JPEG, PNG, WEBP, image
 from test_peas_my_tools import tools, window  # noqa: F401 (fixtures)
 
-from shell import agent_files, page_question, peas_agreement, peas_install, peas_tools, server
+from shell import agent_files, page_question, peas_agreement, peas_client, peas_install, peas_tools, server
 from shell.page_hint import PageHint
 
 PART_DONE = "它可能已經做了一部分"
@@ -161,6 +161,40 @@ def test_after_an_error_the_images_are_gone(peas, monkeypatch, step):  # noqa: F
     assert len(peas.starts()[0]["images"]) == 3
     until(lambda: not image_files(peas))
     assert is_free(peas)
+
+
+@pytest.mark.parametrize("before", [[], [["thinking"]]], ids=["at_once", "after_a_thought"])
+@pytest.mark.parametrize("status", [400, 404, 422])
+def test_a_model_that_refuses_the_images_gives_a_text_for_the_student(peas, status, before):  # noqa: F811
+    peas.script(看=[*before, ["error", "refused", status, None]])
+    assert error(ask(question="看", images=ALL)) == (
+        502, "images_refused", "agent 沒有回答。這個模型可能看不懂圖片。請換一個模型，或問老師。它可能已經做了一部分。")
+    assert len(peas.starts()) == 1   # it does not ask again
+    until(lambda: not image_files(peas))
+    assert is_free(peas)
+
+
+@pytest.mark.parametrize("status, router_code, code, text", [
+    (403, "api_key_not_started", "agent_error", peas_client.CLASS_NOT_STARTED), (429, None, "agent_error", peas_client.TOO_MANY),
+    (413, None, "agent_error", peas_client.TOO_LONG), (500, None, "agent_error", peas_client.MODEL_FAILED),
+    (401, None, "not_linked", "")], ids=str)
+def test_an_error_with_a_known_cause_keeps_its_text_with_images(peas, status, router_code, code, text):  # noqa: F811
+    peas.script(看=[["error", "refused", status, router_code]])
+    _, got, says = error(ask(question="看", images=ALL))
+    assert got == code and says.startswith(text) and "圖片" not in says
+
+
+def test_a_question_with_no_image_never_blames_the_images(peas):  # noqa: F811
+    peas.script(看=[["error", "refused", 400, None]])
+    _, code, text = error(ask(question="看"))
+    assert code == "agent_error" and text.startswith(peas_client.MODEL_FAILED) and PART_DONE in text
+
+
+@pytest.mark.parametrize("step", [["text", "我看到"], ["tool", "1", "start", "x"]], ids=["text", "tool"])
+def test_after_text_or_a_tool_it_is_not_the_images(peas, step):  # noqa: F811
+    peas.script(看=[step, ["error", "refused", 400, None]])
+    _, code, text = error(ask(question="看", images=ALL))
+    assert code == "agent_error" and "圖片" not in text and PART_DONE in text
 
 
 def test_an_image_that_nobody_can_write_stops_the_question(peas, monkeypatch):  # noqa: F811

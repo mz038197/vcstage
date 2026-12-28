@@ -21,5 +21,5 @@ def test_agent_ask(name):
 
 def test_the_comment_tells_about_the_images():
     comment = AGENT_JS.read_text(encoding="utf-8").split("const agent =")[0]
-    for text in ("images: [", '"bad_images"', "最多 3 張", "JPG、PNG 或 WebP", "20 MB"):
+    for text in ("images: [", '"bad_images"', "最多 3 張", "JPG、PNG 或 WebP", "20 MB", '"images_refused"'):
         assert text in comment

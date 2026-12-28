@@ -2,6 +2,7 @@
 the 圖片 go away with the 臨時 Session, or after a later login. The platform is a real local socket, and the images are made in test_chat_images.py."""
 
 import base64
+import json
 import threading
 import time
 
@@ -12,7 +13,7 @@ from test_chat_images import PNG, WEBP, image
 from test_delete_chat_images import refuse
 from test_page_question_stop import ask, error, page, platform  # noqa: F401 (fixtures)
 
-from shell import chat_images, mock, page_question, page_question_cleanup, server
+from shell import chat_images, mitac, mock, page_question, page_question_cleanup, server
 
 
 def names(platform):  # noqa: F811
@@ -85,6 +86,70 @@ def test_another_computer_cannot_ask_with_an_image(platform):  # noqa: F811
     assert (response.status_code, response.json()["code"]) == (403, "not_this_computer")
     assert platform.calls == []
     assert this_computer().post("/api/agent/ask", json=body).status_code == 200
+
+
+# --- the model possibly refused the images (VC-718). The rules are the ones of the chat, in test_refused_images.py
+
+
+REFUSED = (502, "images_refused", "agent 沒有回答。這個模型可能看不懂圖片。請問老師。它可能已經做了一部分。")
+USUAL = (502, "agent_error", "agent 沒有回答完。請等一下再試一次。它可能已經做了一部分。")
+TOOL_CALL = {"author": "a", "content": {"parts": [{"functionCall": {"name": "search", "args": {}}}]}}
+
+
+def fails(platform, error_type, *before):  # noqa: F811
+    """The answer ends with this error of the agent."""
+    platform.events = [*before, {"error": "words of the platform", "error_type": error_type}]
+
+
+@pytest.mark.parametrize("status", [200, 503], ids=["in_the_stream", "as_the_documents_say"])
+def test_a_model_that_refuses_the_image_gives_a_text_for_the_student(platform, status):  # noqa: F811
+    platform.refuses_image, platform.refusal_status = lambda one: True, status
+    response = ask(images=[image()])
+    assert error(response) == REFUSED and set(response.json()) == {"error", "code"}
+    assert all_is_gone(platform)
+    [name] = names(platform)
+    assert platform.calls == ["create", "run", f"delete {name}", "delete"]   # it does not ask again
+
+
+@pytest.mark.parametrize("error_type, expected", [
+    ("NotFoundError", REFUSED), ("SomethingNew", REFUSED), ("RateLimitError", USUAL), ("ContextWindowExceededError", USUAL),
+    ("InternalServerError", USUAL),
+    ("MCPConnectionError", (502, "agent_error", "它的工具現在不能用。請看「連線設定」第 3 步的授權。它可能已經做了一部分。"))])
+def test_only_an_error_with_no_known_cause_can_be_the_images(platform, error_type, expected):  # noqa: F811
+    fails(platform, error_type)
+    assert error(ask(images=[image()])) == expected
+
+
+@pytest.mark.parametrize("status, code", [(401, "not_logged_in"), (403, "agent_no_access"), (404, "agent_not_found"),
+                                          (429, "too_many"), (500, "agent_error")])
+def test_an_error_of_the_platform_keeps_its_code_with_images(platform, status, code):  # noqa: F811
+    platform.failures = {"run": (status, {"detail": "no"})}
+    response = ask(images=[image()])
+    assert response.json()["code"] == code and "圖片" not in response.json()["error"]
+
+
+def test_a_question_with_no_image_never_blames_the_images(platform):  # noqa: F811
+    fails(platform, "BadRequestError")
+    assert error(ask()) == USUAL
+
+
+@pytest.mark.parametrize("before", [{"author": "a", "content": {"parts": [{"text": "我看到"}]}}, TOOL_CALL], ids=["text", "tool"])
+def test_after_text_or_a_tool_it_is_not_the_images(platform, before):  # noqa: F811
+    fails(platform, "BadRequestError", before)
+    assert error(ask(images=[image()])) == USUAL
+
+
+def test_a_tool_that_nobody_sees_counts_too(platform, monkeypatch):  # noqa: F811
+    lines = ["event: hide", "data: " + json.dumps(TOOL_CALL), "",
+             "data: " + json.dumps({"error": "x", "error_type": "BadRequestError"}), ""]
+    real = mitac.reply_items
+    monkeypatch.setattr(mitac, "reply_items", lambda _lines, *more: real(iter(lines), *more))
+    assert error(ask(images=[image()])) == USUAL
+
+
+def test_thoughts_are_no_answer(platform):  # noqa: F811
+    fails(platform, "BadRequestError", {"author": "a", "content": {"parts": [{"text": "嗯", "thought": True}]}})
+    assert error(ask(images=[image()])) == REFUSED
 
 
 # --- the images go away, and then the Session
