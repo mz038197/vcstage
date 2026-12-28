@@ -149,6 +149,18 @@ def test_the_model_still_gets_the_image_of_an_earlier_message(real, router):  # 
     assert parts(second)[1:] == [shown, ("assistant", ["一隻貓"]), ("user", ["牠是什麼顏色？"])]
 
 
+def test_the_model_gets_the_images_of_a_page_without_a_chat_file(real, router):  # noqa: F811
+    router.chat = lambda _body: ["第二張比較好"]
+    pictures = [image(), image(PNG, "image/png")]
+    page = this_computer().post("/api/agent/ask", json={"question": "哪張好？", "agent": "船長", "images": pictures})
+    assert (page.status_code, page.json()) == (200, {"answer": "第二張比較好", "agent": "船長"})
+    [asked] = router.received
+    shown = [f"data:{one['mime_type']};base64,{one['data']}" for one in pictures]
+    assert parts(asked.json["input"])[1:] == [("user", ["哪張好？", *shown])]
+    assert real.chat_files() == []
+    until(lambda: not [path for path in (real.root / ".vcstage").rglob("*") if path.suffix in (".jpg", ".png")])
+
+
 def test_the_agent_uses_my_tool(tools, router):  # noqa: F811
     def model(body):
         if results(body):

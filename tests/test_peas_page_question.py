@@ -3,19 +3,23 @@ computer. The tests go through the HTTP entries of VCStage and the 確認視窗.
 
 import http.client
 import json
+import os
 import threading
+import time
+from pathlib import Path
 
 import pytest
 from clients import another_computer, this_computer
 from fake_router import router  # noqa: F401 (a fixture)
 from fake_router_oauth import LINKED_KEY
 from fake_vans_mcp import FakeVansMcp
-from peas_project import peas, stage, until  # noqa: F401 (fixtures)
+from peas_project import Stage, peas, stage, until  # noqa: F401 (fixtures)
 from test_agent_list import project  # noqa: F401 (a fixture)
 from test_agent_source import COOK, classroom, real, words  # noqa: F401 (fixtures)
+from test_chat_images import JPEG, PNG, WEBP, image
 from test_peas_my_tools import tools, window  # noqa: F401 (fixtures)
 
-from shell import agent_files, page_question, peas_agreement, peas_install, peas_tools, server
+from shell import agent_files, page_question, peas_agreement, peas_client, peas_install, peas_tools, server
 from shell.page_hint import PageHint
 
 PART_DONE = "它可能已經做了一部分"
@@ -29,8 +33,8 @@ def place(tmp_path, monkeypatch):
     (tmp_path / "stage").mkdir()
 
 
-def ask(name="船長", question="推薦", browser=None):
-    body = {"question": question, **({} if name is None else {"agent": name})}
+def ask(name="船長", question="推薦", browser=None, **more):
+    body = {"question": question, **({} if name is None else {"agent": name}), **more}
     return (browser or this_computer()).post("/api/agent/ask", json=body)
 
 
@@ -113,6 +117,142 @@ def test_it_is_not_in_the_list_leaves_no_file_and_sees_no_other_chat(peas):  # n
     assert "慢" not in str(peas.starts()[-1])
     assert {path: path.read_bytes() for path in (peas.root / ".vcstage").rglob("*") if path.is_file()} == before
     assert peas.history("我的秘密") == [("user", "我的秘密"), ("agent", "你說：我的秘密")]
+
+
+# --- the 圖片
+
+
+ALL = [image(), image(PNG, "image/png"), image(WEBP, "image/webp")]
+
+
+def image_files(peas):  # noqa: F811
+    return [path for path in peas.root.rglob("*") if path.suffix in (".jpg", ".png", ".webp")]
+
+
+def test_the_agent_gets_the_images_and_then_they_are_gone(peas):  # noqa: F811
+    peas.script(比較=[["wait", "go"], ["text", "第二張"]])
+    answers = []
+    asking = threading.Thread(target=lambda: answers.append(ask(question="比較", images=ALL).json()))
+    asking.start()
+    start = peas.got("比較")
+    paths = [peas.root / path for path in start["images"]]
+    during = [path.read_bytes() for path in paths]
+    peas.put("go")
+    asking.join(30)
+
+    assert answers == [{"answer": "第二張", "agent": "船長"}]
+    assert during == [JPEG, PNG, WEBP] and [path.suffix for path in paths] == [".jpg", ".png", ".webp"]
+    assert start["chat_file"] is None and peas.sessions() == [] and peas.chat_files() == []
+    assert all(path.startswith(".vcstage/") for path in start["images"])   # .gitignore has this folder
+    until(lambda: not image_files(peas))
+    ask(question="還記得嗎")
+    assert peas.starts()[-1]["images"] == []
+
+
+def test_only_images_ask_the_agent_to_look_at_them(peas):  # noqa: F811
+    assert ask(question=" ", images=[image()]).json()["answer"] == "你說：請看這張圖片。"
+
+
+@pytest.mark.parametrize("step", [["error", "failed"], ["error", "refused", 400, None], ["bug"], ["exit", 3]], ids=str)
+def test_after_an_error_the_images_are_gone(peas, monkeypatch, step):  # noqa: F811
+    monkeypatch.setattr(page_question, "TIME_LIMIT", 30)
+    peas.script(壞=[["text", "開頭"], step])
+    assert error(ask(question="壞", images=ALL))[:2] == (502, "agent_error")
+    assert len(peas.starts()[0]["images"]) == 3
+    until(lambda: not image_files(peas))
+    assert is_free(peas)
+
+
+@pytest.mark.parametrize("before", [[], [["thinking"]]], ids=["at_once", "after_a_thought"])
+@pytest.mark.parametrize("status", [400, 404, 422])
+def test_a_model_that_refuses_the_images_gives_a_text_for_the_student(peas, status, before):  # noqa: F811
+    peas.script(看=[*before, ["error", "refused", status, None]])
+    assert error(ask(question="看", images=ALL)) == (
+        502, "images_refused", "agent 沒有回答。這個模型可能看不懂圖片。請換一個模型，或問老師。它可能已經做了一部分。")
+    assert len(peas.starts()) == 1   # it does not ask again
+    until(lambda: not image_files(peas))
+    assert is_free(peas)
+
+
+@pytest.mark.parametrize("status, router_code, code, text", [
+    (403, "api_key_not_started", "agent_error", peas_client.CLASS_NOT_STARTED), (429, None, "agent_error", peas_client.TOO_MANY),
+    (413, None, "agent_error", peas_client.TOO_LONG), (500, None, "agent_error", peas_client.MODEL_FAILED),
+    (401, None, "not_linked", "")], ids=str)
+def test_an_error_with_a_known_cause_keeps_its_text_with_images(peas, status, router_code, code, text):  # noqa: F811
+    peas.script(看=[["error", "refused", status, router_code]])
+    _, got, says = error(ask(question="看", images=ALL))
+    assert got == code and says.startswith(text) and "圖片" not in says
+
+
+def test_a_question_with_no_image_never_blames_the_images(peas):  # noqa: F811
+    peas.script(看=[["error", "refused", 400, None]])
+    _, code, text = error(ask(question="看"))
+    assert code == "agent_error" and text.startswith(peas_client.MODEL_FAILED) and PART_DONE in text
+
+
+@pytest.mark.parametrize("step", [["text", "我看到"], ["tool", "1", "start", "x"]], ids=["text", "tool"])
+def test_after_text_or_a_tool_it_is_not_the_images(peas, step):  # noqa: F811
+    peas.script(看=[step, ["error", "refused", 400, None]])
+    _, code, text = error(ask(question="看", images=ALL))
+    assert code == "agent_error" and "圖片" not in text and PART_DONE in text
+
+
+def test_an_image_that_nobody_can_write_stops_the_question(peas, monkeypatch):  # noqa: F811
+    write = Path.write_bytes
+
+    def full(path, data):
+        if path.suffix == ".png":
+            raise OSError(28, "No space left on device")
+        return write(path, data)
+    with monkeypatch.context() as during:
+        during.setattr(Path, "write_bytes", full)
+        status, code, text = error(ask(images=ALL))
+    assert (status, code) == (502, "agent_error") and PART_DONE not in text
+    assert peas.starts() == [] and image_files(peas) == []
+
+
+def test_over_the_time_limit_the_images_go_when_the_program_ended_with_them(peas, monkeypatch):  # noqa: F811
+    ask()   # the program runs
+    peas.script(慢=[["tool", "1", "start", "x"], ["work", "tool-done"]])
+    monkeypatch.setattr(page_question, "TIME_LIMIT", 1.5)
+    assert error(ask(question="慢", images=ALL))[:2] == (504, "time_limit")
+    monkeypatch.setattr(page_question, "TIME_LIMIT", 60)
+    assert is_free(peas)   # also after the next question
+    assert len(image_files(peas)) == 3   # a tool of the first one still runs
+    peas.put("tool-done")
+    until(lambda: not image_files(peas))
+
+
+def test_when_the_page_leaves_the_images_go(peas, stage):  # noqa: F811
+    peas.script(慢=[["wait", "never"]])
+    browser = http.client.HTTPConnection("127.0.0.1", stage.port, timeout=30)
+    body = json.dumps({"question": "慢", "agent": "船長", "images": ALL})
+    browser.request("POST", "/api/agent/ask", body, {"Content-Type": "application/json"})
+    peas.got("慢")
+    assert len(image_files(peas)) == 3
+    browser.close()
+    until(lambda: not image_files(peas))
+
+
+def test_the_next_start_removes_only_the_old_images_that_a_crash_left(peas):  # noqa: F811
+    """The new ones can belong to another VCStage that has the same project open."""
+    peas.say("看", images=[image()])
+    [in_chat] = image_files(peas)
+    for question in ("一", "二"):
+        ask(question=question, images=[image()])
+    until(lambda: image_files(peas) == [in_chat])
+    old, new = (peas.root / start["images"][0] for start in peas.starts()[1:])
+    for path, minutes in ((old, 11), (new, 9), (in_chat, 11)):   # as if VCStage ended before it removed them
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(JPEG)
+        for one in (path, path.parent):
+            os.utime(one, (time.time() - minutes * 60,) * 2)
+    opened = Stage()
+    try:
+        until(lambda: not old.parent.exists())
+    finally:
+        opened.close()
+    assert new.exists() and in_chat.exists()
 
 
 # --- the tools

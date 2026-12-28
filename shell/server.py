@@ -34,7 +34,8 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
                chat_partner, db, env_key, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_client, peas_commands, peas_docs,
+               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_chat_images, peas_client,
+               peas_commands, peas_docs,
                peas_install, peas_model, peas_page, project_agents_list, router_link, router_models,
                space_agents, ai_decide, refused_images)
 from .agent_work import Stop
@@ -552,6 +553,7 @@ async def watch_stage() -> None:
 @asynccontextmanager
 async def lifespan(_app):
     task = asyncio.create_task(watch_stage())
+    threading.Thread(target=peas_chat_images.remove_left_of_pages, args=(AGENTS_FILE.parent,), daemon=True).start()
     yield
     task.cancel()
     await asyncio.to_thread(close_peas)
@@ -1539,6 +1541,7 @@ def chat_stop(body: StopBody):
 class AskBody(BaseModel):
     question: str = ""
     agent: str | None = None
+    images: Any = None   # the 圖片, as in ChatBody
 
     @field_validator("agent", mode="before")
     @classmethod
@@ -1604,11 +1607,16 @@ def show_hint(need: page_hint.Need | None) -> None:
 @app.post("/api/agent/ask")
 async def agent_ask(body: AskBody, request: Request):
     page = WaitingPage(request.is_disconnected)
-    if not body.question.strip():
+    try:
+        images = await page.run(chat_images.check, body.images)
+    except chat_images.BadImages as e:
+        raise PageQuestionError("bad_images", str(e)) from e
+    question = chat_images.text_of(body.question, images)
+    if not question.strip():
         raise PageQuestionError("empty_question")
     source = await page.run(chat_source)   # one time: never an agent of the other source in silence
     if source is not AGENT_BUILDER:
-        return await ask_peas(source, body, page, request)
+        return await ask_peas(source, body, question, images, page, request)
     c = STATE.client
     if not c or not c.token:
         raise PageQuestionError("not_logged_in")
@@ -1618,7 +1626,8 @@ async def agent_ask(body: AskBody, request: Request):
         name, space, app_id = await page.run(agent_for_question, agents, written)
         try:
             with ANSWERING.hold(space, app_id):
-                answer = await page_question.ask(c, space, app_id, body.question, page, request.state.hold.start)
+                answer = await page_question.ask(c, space, app_id, question, page, request.state.hold.start,
+                                                 images=images, images_refused=source.IMAGES_REFUSED)
         except PageQuestionError as e:
             if e.code == "not_logged_in" and STATE.client is c:   # 等回答時，學生可能已經重新登入
                 STATE.client, STATE.chat_session = None, None
@@ -1633,7 +1642,8 @@ async def agent_ask(body: AskBody, request: Request):
     return {"answer": answer, "agent": name}
 
 
-async def ask_peas(source: ChatSource, body: AskBody, page: WaitingPage, request: Request) -> dict:
+async def ask_peas(source: ChatSource, body: AskBody, question: str, images: list[chat_images.Image], page: WaitingPage,
+                   request: Request) -> dict:
     """agent_ask() for the agent 來源 PEAS. The agent has no tools of 這台電腦 here (peas_client.Run._start)."""
     try:
         client = source.client()
@@ -1644,8 +1654,9 @@ async def ask_peas(source: ChatSource, body: AskBody, page: WaitingPage, request
         agent = await page.run(peas_page.agent_for, AGENTS_FILE.parent, written)
         try:
             with ANSWERING.hold(peas_chat.PLACE, agent.file):
-                answer = await page_question.ask(client, peas_chat.PLACE, agent.file, body.question, page,
-                                                 request.state.hold.start)
+                answer = await page_question.ask(client, peas_chat.PLACE, agent.file, question, page,
+                                                 request.state.hold.start, images=images,
+                                                 images_refused=source.IMAGES_REFUSED)
         except PageQuestionError as e:
             if e.code == "not_logged_in":   # PEAS has no login. The cause says how to get a key
                 raise PageQuestionError("not_linked", str(e.__cause__)) from e

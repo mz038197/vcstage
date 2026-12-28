@@ -7,6 +7,7 @@ that comes after it too. So VCStage uses the id only while that message is the n
 never guesses an id. The ids are only in the memory. PEAS keeps no refused message, so there only the texts count.
 
 A message with no 圖片, in a Session with no refused message, makes no more calls to the platform than before.
+A 網頁提問 uses only does_work() and can_be_the_images(): its Session goes away, so nothing must be taken out (docs/adr/0022).
 This module knows nothing about HTTP.
 """
 
@@ -137,7 +138,7 @@ class Sending:
 
     def saw(self, item: dict) -> None:
         self._answered = True
-        self._acted |= "delta" in item or item.get("activity") == "tool"
+        self._acted |= does_work(item)
 
     def done(self) -> None:
         """The reply ended without an error."""
@@ -160,6 +161,7 @@ class Sending:
         if self._refused and (self._answered or used_tool):   # the agent works, so the platform did the rewind before
             self._worked()
         acted = self._acted or used_tool
+        is_refusal = can_be_the_images(error, self._images, acted)
         goes_back = not acted and not error.kept if self._images else None
         if acted:
             return Failure(goes_back=goes_back)
@@ -169,13 +171,13 @@ class Sending:
                 self._messages.unseen_images.add(self._key)
         if self._source.KEEPS_REFUSED and may_be_there(error) and self._settle(error):
             if error.maybe_images or error.error_type == REWIND_NOT_FOUND:
-                return Failure(self._source.IMAGES_REFUSED + NEW_CHAT if self._images and error.maybe_images else NEW_CHAT, goes_back=True)
+                return Failure(self._source.IMAGES_REFUSED + NEW_CHAT if is_refusal else NEW_CHAT, goes_back=True)
             return Failure(more=IF_IT_FAILS_AGAIN, goes_back=True)
         if error.error_type == REWIND_NOT_FOUND:   # the refused message is gone already, and the platform did not take this one
             return Failure(REPLY_FAILED, goes_back=True)
         with self._messages.lock:
             old_images = self._old_images or self._key in self._messages.unseen_images
-        if error.maybe_images and self._images:
+        if is_refusal:
             return Failure(self._source.IMAGES_REFUSED + (OLD_IMAGES_TOO if old_images else ""), goes_back=goes_back)
         if error.maybe_images and old_images:
             return Failure(OLD_IMAGES_REFUSED)
@@ -274,6 +276,16 @@ class Sending:
             if is_mine and self._messages.known.get(self._key, NOTHING) is self._found:
                 self._messages.known.pop(self._key, None)
                 self._found = NOTHING
+
+
+def does_work(item: dict) -> bool:
+    """Is this item of the reply more than a thought? After text or a tool, the model has taken the images."""
+    return "delta" in item or item.get("activity") == "tool"
+
+
+def can_be_the_images(error: MitacError, images: Sequence[chat_images.Image], acted: bool) -> bool:
+    """Did the model possibly refuse the 圖片 of this message? acted: does_work() was true for an item, or the agent used a tool."""
+    return bool(images) and error.maybe_images and not acted
 
 
 def may_be_there(error: MitacError) -> bool:

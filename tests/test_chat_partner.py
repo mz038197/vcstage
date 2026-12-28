@@ -57,7 +57,7 @@ def test_a_choice_is_only_in_chat_json_and_the_pages_keep_their_agents(two, monk
 
     questions = []
 
-    async def ask(_client, _space, app_id, *_more):
+    async def ask(_client, _space, app_id, *_more, **_images):
         questions.append(app_id)
         return "啊哈"
     monkeypatch.setattr(server.page_question, "ask", ask)

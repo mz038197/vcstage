@@ -72,12 +72,6 @@ def test_the_settings_test_sends_no_image(platform):
     assert platform.messages[0]["parts"] == [{"text": "這是什麼？"}]
 
 
-def test_a_question_of_a_page_sends_no_image(platform):
-    answer = this_computer().post("/api/agent/ask", json={"question": "推薦點心", "images": [image()]})
-    assert answer.status_code == 200
-    assert platform.messages[0]["parts"] == [{"text": "推薦點心"}]
-
-
 @pytest.mark.parametrize("message, text", [("", "請看這張圖片。"), (" \n", "請看這張圖片。"), (" 看 ", " 看 ")])
 def test_images_with_no_text_get_the_usual_text(platform, message, text):
     send(message, images=[image(), image()])

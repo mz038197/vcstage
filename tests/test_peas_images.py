@@ -79,10 +79,16 @@ def test_the_images_do_not_go_into_git(peas):
     assert ".gitignore" in listed   # so it is the same for the students
 
 
-def test_the_test_of_step_4_and_a_page_send_no_image(peas):
+def test_the_test_of_step_4_sends_no_image(peas):
     peas.say("測試", test=True, images=[image()])
-    this_computer().post("/api/agent/ask", json={"question": "推薦點心", "agent": "船長", "images": [image()]})
-    assert [start["images"] for start in peas.starts()] == [[], []] and files(peas) == []
+    assert [start["images"] for start in peas.starts()] == [[]] and files(peas) == []
+
+
+def test_the_images_of_a_page_are_not_in_a_chat(peas):
+    peas.say("看", images=[image()])
+    before = files(peas)
+    this_computer().post("/api/agent/ask", json={"question": "推薦點心", "agent": "船長", "images": [image(PNG, "image/png")]})
+    assert files(peas) == before and images(peas, "看") == [[image()]] and peas.sessions() == ["看"]
 
 
 # --- only the images of this Session

@@ -1,12 +1,12 @@
 # The student sends images to the agent in the chat
 
-Status: accepted (VC-674). It amends ADR 0002 and ADR 0014. On 2026-12-27, Vans agreed to the rules for the student. The rules after the test on Agent Builder come from the team window: the 圖片 in the message, the delete, the rewind and 停止. On 2026-12-28, Vans agreed to these rules and to the text of that day. A comment on VC-674 records this. On the same day, Vans decided that the router stores no 圖片 for now (VC-712).
+Status: accepted (VC-674). It amends ADR 0002 and ADR 0014. ADR 0022 adds the 圖片 of a 網頁提問. On 2026-12-27, Vans agreed to the rules for the student. The rules after the test on Agent Builder come from the team window: the 圖片 in the message, the delete, the rewind and 停止. On 2026-12-28, Vans agreed to these rules and to the text of that day. A comment on VC-674 records this. On the same day, Vans decided that the router stores no 圖片 for now (VC-712).
 
 A student wants to show an image to the agent, for example a screenshot of an error. Before this decision, VCStage sent only text, with both sources.
 
 ## The decision
 
-- **The student adds an image to a message in the chat on the right.** The student drags it, pastes it or chooses a file. On the screen, its name is 圖片. Before the student sends the message, the chat shows a small picture of each 圖片, and the student can remove it. A 網頁提問 sends no 圖片 (VC-681).
+- **The student adds an image to a message in the chat on the right.** The student drags it, pastes it or chooses a file. On the screen, its name is 圖片. Before the student sends the message, the chat shows a small picture of each 圖片, and the student can remove it. This ADR is only for the chat. For a 網頁提問, see ADR 0022.
 - **One message has at most 3 圖片, as JPG, PNG or WebP.** The browser makes an image smaller when its long side is more than 1600 pixels. It writes each image again as a JPEG. This also removes the place where a photo was taken. VCStage refuses each other format, such as HEIC, and tells the student to save the image as a JPG. It also refuses a file larger than 20 MB and a file that the browser cannot open. For these two, it asks for another image.
 - **A message always has text.** When the student writes none, VCStage puts 「請看這張圖片。」 into the message, and the student sees it.
 - **With PEAS, the agent sees all 圖片 of the Session, but at most the newest 10.** So the student can ask about an earlier 圖片 again, also when a summary takes the place of that part of a long Session. This rule and the 3 圖片 need a change of `peas-agent-core`. With Agent Builder, the platform decides what the agent sees later.
@@ -21,7 +21,7 @@ A student wants to show an image to the agent, for example a screenshot of an er
 
 ## Considered options
 
-- **One 圖片 in a message, and only for that message.** `peas-agent-core` can do this now, so no student installs PEAS again. Rejected: the agent cannot answer a second question about the same 圖片, and the student cannot compare two of them.
+- **One 圖片 in a message, and only for that message.** `peas-agent-core` could do this before VC-674, so no student had to install PEAS again. Rejected: the agent cannot answer a second question about the same 圖片, and the student cannot compare two of them.
 - **Only the 圖片 of the newest message that has any.** It costs less. Rejected: on 2026-12-27, Vans agreed that the agent sees the 圖片 of the whole Session, at most the newest 10.
 - **All 圖片 of the Session without a limit.** Rejected: a long chat costs more and more of the money of the teacher.
 - **The tool `read_image` of PEAS for an older 圖片.** Rejected: the model must decide to use it. Each use needs one call of the model for the image, and the agent needs another round to read the result.

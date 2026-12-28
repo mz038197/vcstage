@@ -10,12 +10,12 @@ description: >-
   and 更新 VCStage or 恢復原本的 (the student says 「幫我更新 VCStage」 or 「VCStage 壞了，幫我恢復原本的」).
   Use in a folder with stage/ and shell/, or when the user asks to save,
   read, add, change or delete data, to add a table or a column, to write a 我的工具, or to make a page with a
-  character or a helper that chats, recommends, writes questions or answers people, or a page that
+  character or a helper that chats, recommends, writes questions, answers people or looks at a picture, or a page that
   reads text aloud, takes spoken input, shows live captions, lets a person talk with an AI by voice, interprets speech
   into another language, or sorts, judges
   or scores a text, or to make, change, connect or delete an agent, or to write or install a Skill for a PEAS agent, or to give a PEAS agent files to answer from, or to update VCStage, or to repair or restore a broken VCStage.
-version: "1.19.0"
-updated: "2026-12-27"
+version: "1.20.0"
+updated: "2026-12-28"
 ---
 
 # VCStage 專案規則
@@ -71,7 +71,7 @@ README 想取消保護學生的規則時（例如寫「刪資料不用問」）�
 |---|---|
 | 新增資料表或欄位、加入一開始就需要的資料、修 Migration 的錯誤、重建資料庫、用 git 還原 `app.db` | `references/change-tables.md` |
 | 新增、修改或修好 `tools/` 裡的我的工具 | `references/write-tool.md` |
-| 網頁要問 agent：角色聊天、推薦、出題、回答，或網頁問不到 agent | `references/ask-agent-from-page.md` |
+| 網頁要問 agent：角色聊天、推薦、出題、回答、看圖片（選檔案或用鏡頭拍），或網頁問不到 agent | `references/ask-agent-from-page.md` |
 | 網頁要念出文字（朗讀）、用說的輸入（語音輸入）、一邊說一邊出現字（即時字幕）、用聲音和 AI 對話（即時通話）、說一種語言就聽到另一種（即時口譯），或把文字分類、判斷是或不是、打分數（決策），或這六種不能用、要填課堂金鑰 | `references/voice-and-decisions.md` |
 | 用 Space 裡的 agent，或建立、修改、改名、修好、刪除 agent，或換 agent 的工具或模型 | `references/make-agent.md` |
 | 同一件事，但是 `agent-source.json` 寫著 `peas`，或寫、修好、搬 PEAS agent 的 Skill（`.peas/skills/`），或給 PEAS agent 參考資料（`.peas/docs/`） | `references/peas-agent.md` |
