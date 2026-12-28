@@ -109,6 +109,21 @@ def test_a_name_that_the_project_does_not_have(project, has_list, status, code, 
     assert buttons(shown) == [("複製這句話", "copy", None, None), ("自己建立", "create", NAME, None)]
 
 
+@pytest.mark.parametrize("old", [True, False])
+def test_an_app_without_an_agent_shows_how_to_get_help(project, platform, old):  # noqa: F811
+    entry = connected(platform)
+    if old:
+        del entry["agent_id"], entry["agent_name"]
+    write_list(project, entry)
+    platform.apps[1088] = {"id": 1088, "name": "pirate_app"}
+    platform.failures["create"] = NOT_FOUND
+    assert refused() == (400, "agent_no_app", SAY_SO)
+    assert hint()["text"] == "現在不能聊天：『海盜店長』還沒有接上 agent。請換一個 agent，或請老師檢查 Agent Builder 的設定。"
+    assert hint(check=True)["buttons"][0]["text"] == ("換一個 agent" if old else "準備好")
+    connected(platform)
+    assert hint(check=True) is None
+
+
 def test_a_connected_agent_that_is_gone(project, platform):  # noqa: F811
     write_list(project, connected(platform))
     platform.agents.clear()
