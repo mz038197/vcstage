@@ -43,6 +43,9 @@ description: >-
 | 「我要乾淨簡單」 | 白色卡片、細線和綠色，是原本的樣子 | `references/style-clean.md` |
 | 「我要溫暖手作」 | 牛皮紙、磚紅色、標楷體標題和紙膠帶 | `references/style-handmade.md` |
 | 「我要活潑可愛」 | 粉紅、黃和水藍的卡片，圓圓的大按鈕 | `references/style-cute.md` |
+| 「我要復古像素」 | 方格底、粗框，點陣的大標題和圖 | `references/style-pixel.md` |
+| 「我要深色科技」 | 深藍底、亮藍色，資料排成清單。一直深色 | `references/style-tech.md` |
+| 「我要雜誌文青」 | 明體大標題、細線和留白，第一筆放大 | `references/style-magazine.md` |
 
 學生說的感覺很接近其中一種時，例如「像手工卡片」，先說出那一種的樣子，問他是不是這個。都不像時，告訴他現在有哪幾種。
 

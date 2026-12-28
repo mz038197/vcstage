@@ -48,7 +48,7 @@
 3. **`shell/`**：第 1 步有找到時，照 `references/old-shell-colours.md` 的「把原本的放回 `shell/`」做。這次不用搬到 `stage/look/`。
 4. 刪掉 `<clone>`，再確認它不在了。
 
-讀外觀的網頁會自己變回原本的顏色。只有第 1 步找到的風格 CSS 要改：整段換成 `references/style-clean.md` 的那一段，紙膠帶這類的裝飾才會不見。class、文字和程式都不動。
+讀外觀的網頁會自己變回原本的顏色。只有第 1 步找到的風格 CSS 要改：整段換成 `references/style-clean.md` 的那一段，紙膠帶、點陣的標題和重排的卡片這類的樣子才會不見。class、文字和程式都不動。
 
 ## 5. 檢查，再告訴學生
 
