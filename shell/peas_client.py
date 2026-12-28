@@ -70,6 +70,7 @@ class Chat:
     id: str
     ids: tuple
     file: Path | None   # None: it is not kept and not listed
+    images_of: Path   # its images are next to this file (shell/peas_chat_images.py). Without a chat file, they go away with the reply
     writer: Run | None = None   # the program has this reply. After 停止 it can still run. Only one: it writes the file
     deleted: bool = False
 
@@ -102,7 +103,7 @@ class RealPeas:
         linked(root)
         if session_id:
             with self._lock:
-                self._chats[session_id] = Chat(session_id, (place, file), None)
+                self._chats[session_id] = Chat(session_id, (place, file), None, peas_chat_images.of_page(root, file, session_id))
             return session_id
         id = uuid.uuid4().hex
         try:
@@ -181,7 +182,7 @@ class RealPeas:
         path = peas_sessions.chat_file(chats_folder(self._root(), file), session_id)
         if path is None:   # also after another program deleted it
             raise NotFoundError(NO_CHAT)
-        return self._chats.setdefault(session_id, Chat(session_id, (place, file), path))
+        return self._chats.setdefault(session_id, Chat(session_id, (place, file), path, path))
 
     def program(self, root: Path, reply: str) -> PeasProcess:
         """The program that runs, or a new one. After an update of the packages it is another one, and also after a stopped
@@ -243,6 +244,8 @@ class RealPeas:
         with self._lock:
             chat.writer = None
             if chat.file is None:
+                with suppress(OSError):   # another program holds one. The next start of VCStage tries again
+                    peas_chat_images.remove(chat.images_of)
                 return
             if chat.deleted:
                 with suppress(OSError):   # it is hidden, and list_sessions tries again
@@ -336,7 +339,7 @@ class Run:
         if given.asks:
             self._items.put({**notice_item(peas_tools.NOT_AGREED), "agent_window": file})
         try:   # the last step before the program gets the message. release() removes them when it does not get into the chat
-            images = peas_chat_images.save(self._chat.file, self._images) if self._chat.file else []
+            images = peas_chat_images.save(self._chat.images_of, self._images)
         except OSError as error:
             raise MitacError(peas_sessions.IN_USE) from error
         self._paths = images
@@ -397,7 +400,7 @@ class Run:
 
     def _finish(self, last: MitacError | None) -> None:
         self._client.release(self._chat)
-        if last and self._paths:   # the program can also fail after it wrote the chat
+        if last and self._chat.file and self._paths:   # the program can also fail after it wrote the chat
             last.kept = peas_sessions.has_images(self._chat.file, self._paths)
         self._items.put(last)
 
