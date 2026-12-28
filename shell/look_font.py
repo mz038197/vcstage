@@ -9,6 +9,7 @@ from pathlib import Path
 from .look_logo import FOLDER
 
 FONT_NAME = r"\w(?:[\w .+-]{0,58}[\w+])?"   # \w: also Chinese. No quote, comma, bracket or backslash, so it stays in its quotes
+FILE_NAME = r"[\w(\[][\w .,+()\[\]-]{0,119}"   # more signs than FONT_NAME, as in Inter[opsz,wght].ttf: it does not get into the stylesheet
 FILE_LIKE = r"[/\\:%]|\.(?:woff2?|[to]tf|[to]tc|eot)$"   # who writes this means a file, so the message is about files
 FONT_KINDS = {"woff2": (b"wOF2",), "woff": (b"wOFF",), "ttf": (b"\x00\x01\x00\x00", b"true", b"OTTO"), "otf": (b"OTTO", b"\x00\x01\x00\x00")}
 MOST_FONT_BYTES = 5_000_000
@@ -24,9 +25,10 @@ class FontFile:
 def font_file(stage: Path, name: str) -> FontFile:
     """The font file in stage/look/. Raises ValueError with a text for the screen."""
     kind = name.rpartition(".")[2].lower()
-    if kind not in FONT_KINDS or not re.fullmatch(FONT_NAME, name):
+    if kind not in FONT_KINDS or not re.fullmatch(FILE_NAME, name):
         raise ValueError(f"字型檔要放在 stage/{FOLDER}/，這裡只寫檔名，例如 \"my-font.woff2\"。"
-                         "可以用 .woff2、.woff、.ttf 和 .otf，不能寫網址或別的資料夾。")
+                         "可以用 .woff2、.woff、.ttf 和 .otf，不能寫網址或別的資料夾。"
+                         "檔名只能有文字、數字、空格和 . , _ + - ( ) [ ]，最多 120 個字。")
     try:
         place = stage.resolve() / FOLDER
         path = (place / name).resolve()

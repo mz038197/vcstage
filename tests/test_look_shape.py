@@ -139,7 +139,8 @@ def test_the_body_font_and_the_heading_font_of_the_student(save):
     css = look_css()
     seen = names(shell_css() + css)
     assert seen["--font"] == f"'Segoe UI','標楷體',{DEFAULT}"
-    assert seen["--font-head"] == seen["--wordmark"] == f"'DFKai-SB',{DEFAULT}"
+    assert seen["--font-head"] == f"'DFKai-SB',{DEFAULT}"
+    assert seen["--wordmark"] == WORDMARK   # the VCStage logo keeps its font (docs/adr/0001)
     # the browser gives a button its own font, so it needs a rule: weak, so font:inherit and a rule of the student win
     assert values(":where(button,input,select,textarea)", css) == {"font-family": "var(--font)"}
     assert problem() == {"title": "", "items": []}
@@ -162,7 +163,7 @@ def test_only_one_of_the_two_fonts(save):
     save({"mode": "dark", "font-head": ["Georgia"]})
     css = look_css()
     seen = names(shell_css() + css)
-    assert (seen["--font"], seen["--font-head"], seen["--wordmark"]) == (DEFAULT, *2 * [f"'Georgia',{DEFAULT}"])
+    assert (seen["--font"], seen["--font-head"], seen["--wordmark"]) == (DEFAULT, f"'Georgia',{DEFAULT}", WORDMARK)
     assert "button" not in css
 
 
@@ -225,7 +226,8 @@ def font_urls(css) -> list:
 
 
 @pytest.mark.parametrize("name, content, kind", [
-    ("my-font.woff2", WOFF2, "font/woff2"), ("My Font.WOFF", WOFF, "font/woff"), ("我的字型.ttf", TTF, "font/ttf"), ("a.otf", OTF, "font/otf")])
+    ("my-font.woff2", WOFF2, "font/woff2"), ("My Font.WOFF", WOFF, "font/woff"), ("我的字型.ttf", TTF, "font/ttf"), ("a.otf", OTF, "font/otf"),
+    ("OpenSans-VariableFont_wdth,wght.ttf", TTF, "font/ttf"), ("Inter[opsz,wght].ttf", TTF, "font/ttf"), ("my font (1).woff2", WOFF2, "font/woff2")])
 def test_each_port_gives_the_font_file_that_the_file_names(stage, save, ports, name, content, kind):
     save({"font": [name, "標楷體"]})
     (stage / "look" / name).write_bytes(content)
@@ -290,7 +292,7 @@ def test_a_font_file_has_only_a_name(stage, save, name):
     save({"font": [name]})
     assert look_css() == original
     said, = problem()["items"]
-    assert said.startswith("內文字型（font）") and "stage/look/" in said and "網址" in said
+    assert said.startswith("內文字型（font）") and "stage/look/" in said and "網址" in said and "檔名只能有" in said
 
 
 @pytest.mark.parametrize("content, word", [(None, "沒有"), (b"", "不是字型檔"), (b"<html>not found</html>", "不是字型檔"), (WOFF, "不是字型檔"),

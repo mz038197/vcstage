@@ -359,8 +359,6 @@ def shape_from_student(look: Look) -> dict[str, str]:
     for key, fonts in look.fonts.items():
         names = [f"look-font-{files.index(font) + 1}" if isinstance(font, FontFile) else font for font in fonts]
         values[key] = ",".join([*(f"'{name}'" for name in names), DEFAULT_FONTS])
-    if "font-head" in values:
-        values["wordmark"] = values["font-head"]
     return values
 
 
