@@ -1,6 +1,6 @@
 # Update and restore only the 範本檔案 of a student project
 
-Status: accepted (VC-450). Vans agreed to the decisions on 2026-12-22, and added 恢復原本的 on the same day. The code is in `shell/update_vcstage/`.
+Status: accepted (VC-450). Vans agreed to the decisions on 2026-12-22, and added 恢復原本的 on the same day. The code is in `shell/update_vcstage/`. ADR 0023 amends it (VC-733, 2026-12-28): an update adds `DESIGN.md` to a project that has none. The code for this is not written yet.
 
 A student makes a project from `vcstage-template` with "Use this template". Such a project has no common git history with `vcstage-template`, so a later correction does not reach it. With this decision the student says 「幫我更新 VCStage」 to the Coding Agent. The project then gets the new 範本檔案, and the work of the student stays.
 
@@ -10,18 +10,19 @@ Students change the project with AI, and such a change can break the program. Th
 
 ### Which files
 
-- **Each file has one owner.** 更新 VCStage and 恢復原本的 change only the 範本檔案:
+- **Each file has one owner.** 更新 VCStage and 恢復原本的 change only the 範本檔案, with one exception: 更新 VCStage can add `DESIGN.md` (below):
 
   | 範本檔案 | Files of the student |
   |---|---|
-  | The files in `shell/` that we publish | `README.md`, `AGENTS.md`, `.env`, `agents.json`, and files that the student added in `shell/` |
+  | The files in `shell/` that we publish | `README.md`, `AGENTS.md`, `DESIGN.md`, `.env`, `agents.json`, and files that the student added in `shell/` |
   | The skills in `.agents/skills/` that we publish, and their license file | Skills that the student added |
-  | `stage/db.js`, `stage/agent.js` and `stage/ai.js` (VC-476, ADR 0012) | All other files in `stage/`, with the example pages and the database |
+  | `stage/db.js`, `stage/agent.js` and `stage/ai.js` (VC-476, ADR 0012) | All other files in `stage/`, with the example pages, the database and the 外觀 in `stage/look/` |
   | `SETUP.md`, `tools/README.md`, `agents/README.md` | All other files in `tools/` and `agents/` |
   | `pyproject.toml`, `uv.lock`, `.mcp.json`, `.gitignore`, `.gitattributes`, `.env.example`, and the version file `vcstage-version.json` | Each file that this table does not name |
 
 - **`stage/db.js`, `stage/agent.js` and `stage/ai.js` are 範本檔案, although they are in `stage/`.** They call the web addresses of `shell/`. A new `shell/` with an old `db.js` could stop the pages of the student.
 - **`AGENTS.md` in the student copy belongs to the student (VC-461).** It only tells the Coding Agent to read the vcstage skill, and other skills can add their settings to it. So only a new project gets it. An update does not add it to a project that exists already.
+- **`DESIGN.md` belongs to the student, but an update adds it when the project has none (VC-733, ADR 0023).** So an old project gets it too. It comes back when the student deleted it. When the project has one, or uses the name for a folder, the update does not touch it. 恢復原本的 never adds or changes it. When an update goes back, the `DESIGN.md` that it added goes away too.
 
 ### Which version
 
@@ -47,7 +48,7 @@ Students change the project with AI, and such a change can break the program. Th
 - **The project keeps its VCStage 版本.** The files come from the version that the project has, not from the newest one. So the student gets no new things in the middle of a problem. If the error is ours, the student updates after that.
 - **All 範本檔案 go back together.** The student does not choose files, because it is hard to see which one is broken. The Python packages that the student added in `dependencies`, `optional-dependencies` or `dependency-groups` of `pyproject.toml` stay. If the program finds no safe way to add them again, they do not stay, and it names them. The files that the student added in `shell/` and `.agents/skills/` stay too. The student hears about the packages and the files in `shell/`. If a version limit of the student and ours cannot both be true, the package stays with our limit. If nobody can read `pyproject.toml`, the program cannot keep the packages. It lists the ones from the last readable version in the git history. If uv cannot make `uv.lock` again, 恢復原本的 continues. It keeps the `uv.lock` of the student if that file still fits. If not, the published one goes back, and the program says what to do.
 - **The student agrees first.** The program lists the files that go back, and changes nothing in the project. It also names the files that only the `.gitignore` of the student kept out of git, because a later commit can take them. For a generated folder, such as `node_modules` or `venv`, it gives only the folder, the number of files and the line of `.gitignore`. An update gives the same warning. The Coding Agent says in plain words which changes of the student go away. After the student agrees, the program commits the work of the student and then replaces the files. It needs a code from the list, and it stops if one of these files changed after the list, except `uv.lock` when uv makes it again.
-- **The work of the student stays:** the pages, the tools, the agents, `.env` and the database.
+- **The work of the student stays:** the pages, the 外觀 in `stage/look/`, the tools, the agents, `.env` and the database. 「外觀換回原本的」 is another request (ADR 0023).
 - **`README.md` can say something that is no longer true,** in the section 「和範本不一樣的地方」. The Coding Agent shows these sentences, and changes them only when the student agrees.
 - **If the app still does not open, the published files stay, and are committed if they differ from the last commit.** The broken program would not help. The Coding Agent then looks for the cause in the things of the student that stayed, for example a Python package. It changes them only when the student agrees.
 

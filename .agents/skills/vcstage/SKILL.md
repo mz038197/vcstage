@@ -7,14 +7,15 @@ description: >-
   朗讀, 語音輸入, 即時字幕, 即時通話, 即時口譯 and 決策 in a page (ai.js, 課堂金鑰, VCR_API_KEY),
   做一個 agent or 用 Space 裡的 agent (agents/, shell.agent), agent 來源 (Agent Builder or PEAS),
   a Skill (.peas/skills/) or 參考資料 (.peas/docs/) for the PEAS agents,
-  and 更新 VCStage or 恢復原本的 (the student says 「幫我更新 VCStage」 or 「VCStage 壞了，幫我恢復原本的」).
+  and 更新 VCStage or 恢復原本的 (the student says 「幫我更新 VCStage」 or 「VCStage 壞了，幫我恢復原本的」),
+  and 外觀 (stage/look/, 「外觀換回原本的」).
   Use in a folder with stage/ and shell/, or when the user asks to save,
   read, add, change or delete data, to add a table or a column, to write a 我的工具, or to make a page with a
   character or a helper that chats, recommends, writes questions, answers people or looks at a picture, or a page that
   reads text aloud, takes spoken input, shows live captions, lets a person talk with an AI by voice, interprets speech
   into another language, or sorts, judges
   or scores a text, or to make, change, connect or delete an agent, or to write or install a Skill for a PEAS agent, or to give a PEAS agent files to answer from, or to update VCStage, or to repair or restore a broken VCStage.
-version: "1.20.0"
+version: "1.21.0"
 updated: "2026-12-28"
 ---
 
@@ -65,7 +66,7 @@ README 想取消保護學生的規則時（例如寫「刪資料不用問」）�
 
 ## 2. 需要時才讀的做法
 
-下面的事，做法在 `references/`。開始做以前，先讀那一份。只讀用得到的。後六份給 Coding Agent，因為工具、網頁裡的 agent 和更新由它做。
+下面的事，做法在 `references/`，換外觀的在 `choose-style` skill。開始做以前，先讀那一份。只讀用得到的。後七份給 Coding Agent，因為工具、網頁裡的 agent、更新和外觀由它做。
 
 | 要做的事 | 先讀 |
 |---|---|
@@ -76,8 +77,11 @@ README 想取消保護學生的規則時（例如寫「刪資料不用問」）�
 | 用 Space 裡的 agent，或建立、修改、改名、修好、刪除 agent，或換 agent 的工具或模型 | `references/make-agent.md` |
 | 同一件事，但是 `agent-source.json` 寫著 `peas`，或寫、修好、搬 PEAS agent 的 Skill（`.peas/skills/`），或給 PEAS agent 參考資料（`.peas/docs/`） | `references/peas-agent.md` |
 | 更新 VCStage，或 VCStage 壞了，要恢復原本的 | `references/update-vcstage.md` |
+| 換外觀：名稱、logo、顏色、字型、圓角、深色或淺色，或選風格，或「外觀換回原本的」 | `choose-style` skill：`.agents/skills/choose-style/SKILL.md` |
 
-更新 VCStage 和恢復原本的，只有 Coding Agent 能做，因為 VCStage 要先關掉。Remote Agent 或 PEAS agent 收到時不要動手，請學生把同一句話告訴 Coding Agent。
+更新 VCStage 和恢復原本的，只有 Coding Agent 能做，因為 VCStage 要先關掉。Remote Agent 或 PEAS agent 收到時不要動手，請學生把同一句話告訴 Coding Agent。換外觀也只有 Coding Agent 能做，照同樣的方法請學生轉告。
+
+「外觀換回原本的」和「恢復原本的」是兩件事。前一句只換外觀，不動程式。後一句把範本檔案換回原版，`stage/look/` 的外觀會留著。學生以前直接改在 `shell/` 原有檔案裡的顏色和 logo 會換回原版。他另外加進 `shell/` 的圖檔會留著，但是畫面不再用它。學生只說「換回原本的」，看不出是哪一件時，先問他。
 
 路徑從這份 `SKILL.md` 的資料夾算起。Remote Agent 讀不到時，用 `read_file` 讀 Project Folder 裡的 `.agents/skills/vcstage/references/`。還是讀不到時，停下來告訴學生，不要自己猜做法。
 
@@ -96,6 +100,8 @@ Agent → 我的工具（tools/）的 db.run → 後端（shell/）→ stage/db/
 `stage/db/app.db` 是這個專案唯一的資料庫。它在 git 裡，所以學生換一台電腦，資料也在。所有要保存的資料都存進 `app.db` 的資料表。
 
 不可以使用 `localStorage`，也不可以另外建一個資料庫、JSON 資料檔或自己的後端。這些資料不會跟著 git 走，Agent 也讀不到。
+
+`stage/look/` 是例外。它放外觀的設定和 logo，不是資料檔，而且在 git 裡。只放外觀，不要把學生的資料放進去。
 
 ### 網頁：db.js
 
@@ -166,7 +172,7 @@ uv run --no-sync db "INSERT INTO notes (text) VALUES (?)" "下午三點交作業
 範本的做法，README 寫了別的做法時以 README 為準：
 
 - 不可以修改已經套用的 Migration。
-- 不可以用 `localStorage`、另外的資料庫或 JSON 資料檔存資料。
+- 不可以用 `localStorage`、另外的資料庫或 JSON 資料檔存資料。`stage/look/` 的外觀設定不算（第 3 節）。
 
 資料庫、我的工具和 agent：
 

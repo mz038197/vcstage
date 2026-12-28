@@ -1,6 +1,6 @@
 # The product is VCStage, with a screen wordmark in the VCRouter family
 
-Status: accepted.
+Status: accepted. ADR 0023 amends it: this wordmark is the default. When the student gives the project a name or a logo, these take its place in the menu, the tab icon and the tab title.
 
 The product shows the name VCStage. The repository, the folder and the Python project are `vcstage`. The wordmark follows the VCRouter one (vans_coding_router ADRs 0084 and 0085) and the VCQuiz one (vans_quizzes_system ADR 0012). A pixel glyph takes the place of the letter V, then the text "CStage" follows. The letters have one colour, and one hollow shape has the accent colour. So a Student who comes from the router or from the quizzes sees the same family, and can tell the three services apart.
 
@@ -16,6 +16,8 @@ The VCRouter node and the VCQuiz node are a small 4 x 4 square. The VCStage scre
 
 ## Where it shows
 
+This is the default, for a project without a name or a logo of the student (ADR 0023).
+
 - The top of the left menu shows the still wordmark at 20px. There is no line of text under it.
 - The favicon (`shell/static/favicon.svg`) has the same glyph on a white tile. The border of the tile is the green mixed with 45% black, `#096647`.
 - The tab title is the page name, then "· VCStage".
@@ -25,7 +27,7 @@ The VCRouter node and the VCQuiz node are a small 4 x 4 square. The VCStage scre
 ## Not in this decision
 
 - **No animation.** VCRouter and VCQuiz animate the glyph only on their sign-in page. VCStage has no sign-in page, so the glyph does not move.
-- **The page accent follows the logo.** At first, only the wordmark used the green, and the buttons and the links were purple. Now the accent `--accent` is the same green, and white text sits on the darker `--accent-fill` (`#047857`) so that it stays readable.
+- **The page accent follows the logo, when the student has not chosen another colour (ADR 0023).** At first, only the wordmark used the green, and the buttons and the links were purple. Now the accent `--accent` is the same green, and white text sits on the darker `--accent-fill` (`#047857`) so that it stays readable.
 
 ## Considered options
 
