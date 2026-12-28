@@ -45,6 +45,7 @@ button{min-width:44px;min-height:44px;padding:0 18px;border:0;border-radius:99px
 button:hover{background:var(--accent-fill-hover)}
 button.soft{background:var(--accent-soft);color:var(--ink);box-shadow:0 3px 0 color-mix(in srgb,var(--accent-soft) 85%,#000000)}
 button:disabled{background:var(--page-panel);color:var(--page-ink2);box-shadow:none;cursor:default}
+.panel button:disabled{box-shadow:inset 0 0 0 2px var(--line2)}
 input:where(:not([type=checkbox],[type=radio],[type=range])),select,textarea{min-height:44px;padding:8px 18px;font:inherit;
        color:var(--ink);background:var(--page-bg);border:2px solid var(--line2);border-radius:calc(11px * var(--corners))}
 /* 風格結束 */
