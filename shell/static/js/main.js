@@ -103,7 +103,7 @@ function showPage(){
     history.replaceState(null, "", location.pathname + location.search + "#/" + encodeURI(page.file));
   renderNav();
   showTools();
-  document.title = (tools ? "我的工具" : page.title) + " · VCStage";
+  document.title = (tools ? "我的工具" : page.title) + " · " + PROJECT_NAME;
   const f = document.getElementById("stage"), src = stageUrl(page.file);
   if (f.getAttribute("src") === src) return false;
   f.setAttribute("src", src);
@@ -231,7 +231,7 @@ async function boot(){
   noteKeysOfStage();
   noteDragOfStage();
   document.getElementById("tools-link").innerHTML = icon("tool") + "<span>我的工具</span>";
-  await Promise.all([loadPages(), loadToolsPage()]);
+  await Promise.all([loadPages(), loadToolsPage(), loadLookName()]);
   showPage();
   loadLookProblem();
   window.addEventListener("hashchange", showPage);
