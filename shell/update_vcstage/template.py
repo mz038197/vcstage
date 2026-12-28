@@ -14,6 +14,7 @@ FOLDERS = ("shell/", ".agents/skills/")
 SKILL = ".agents/skills/vcstage/"   # the project always gets the new one, because it protects the data of the student
 FILES = {"stage/db.js", "stage/agent.js", "stage/ai.js", "SETUP.md", "tools/README.md", "agents/README.md", "pyproject.toml",
          "uv.lock", ".mcp.json", ".gitignore", ".gitattributes", ".env.example"}
+DESIGN = "DESIGN.md"   # a file of the student, not a 範本檔案. An update only adds it (docs/adr/0023)
 ASK_TEACHER = "所以沒有改任何檔案，請找老師幫忙。"
 GET_AGAIN = "請把 vcstage-template 重新完整 clone 到新的暫存資料夾，再從那裡執行。"
 
@@ -103,6 +104,11 @@ class Template:
                 found[path] = (mode, blob)
         return found
 
+    def design(self, version: Version) -> bytes | None:
+        """The DESIGN.md of one version. None: this version has no such file."""
+        is_there = names(git(self.folder, "ls-tree", "-z", "--name-only", version.at, "--", DESIGN))
+        return git(self.folder, "show", f"{version.at}:{DESIGN}") if is_there else None
+
     def contents(self, blobs: set[str]) -> dict[str, bytes]:
         output, found, place = git(self.folder, "cat-file", "--batch", given="".join(f"{blob}\n" for blob in blobs).encode()), {}, 0
         while place < len(output):
@@ -162,6 +168,12 @@ def in_the_way(project: Path, path: str) -> str | None:
     return found[0].relative_to(project).as_posix() if found else None
 
 
+def is_name_free(project: Path, name: str) -> bool:
+    """Nothing in the folder of the project has this name: no file, folder or link, also not with other upper and lower
+    case. On Windows that is the same name, and a project can move from one computer to another."""
+    return name.casefold() not in (there.name.casefold() for there in project.iterdir())
+
+
 def why_not_combine(old: bytes | None, student: bytes | None, new: bytes | None) -> str:
     """"" when the Coding Agent can combine the two sides."""
     if new is None:
@@ -191,7 +203,8 @@ def what_with_packages(what: str, packages: Merge) -> tuple[str, str]:
 
 
 def compare(template: Template, old: Version, new: Version, project: Path) -> list[File]:
-    """Each 範本檔案 that the update changes, that the student changed, or both. No file changes here."""
+    """Each 範本檔案 that the update changes, that the student changed, or both. Also DESIGN.md when the project gets it.
+    No file changes here."""
     before, after = template.files(old), template.files(new)
     contents = template.contents({blob for _mode, blob in (*before.values(), *after.values())})
     found, student_changed_pyproject, we_changed_pyproject = [], False, False
@@ -237,4 +250,7 @@ def compare(template: Template, old: Version, new: Version, project: Path) -> li
             content = None if new_file is None else with_line_ends_of(new_file, student)
             found.append(File(path, what, old_file, student, content, path in after and after[path][0] == "100755", why,
                               packages))
+    design = template.design(new) if is_name_free(project, DESIGN) else None
+    if design is not None:
+        found.append(File(DESIGN, NEW, None, None, design))
     return found
