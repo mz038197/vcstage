@@ -187,8 +187,17 @@ def test_what_the_page_hides_stays_hidden(name):
         assert re.search(r":not\([^()]*\[hidden\][^()]*\)$", selector), selector   # the last part is the thing itself
     # Without !important, these still win over a grid of the page such as `#items li{display:grid}`
     assert all("#_#_#_" in selector for selector, _value in layouts(name) if selector.startswith((".card", ":has(> .card")))
-    # The CSS cannot know the class of a page, so the steps say how to write it
-    assert "`.hide{display:none!important}`" in part_of(text_of(SKILL / "references" / "styles.md"), "## 2. 改網頁")
+
+
+def test_the_steps_for_a_class_that_hides_do_not_stop_the_page_from_showing_it():
+    """The CSS cannot know the class of a page, so the steps add it to the CSS of the style.
+    With !important on the class, a script that shows a tab with style.display="block" would not work."""
+    steps = part_of(text_of(SKILL / "references" / "styles.md"), "## 2. 改網頁")
+    assert "!important" not in steps
+    assert all(f"| `{way},[hidden]` |" in steps for way in (".hide", ".tab:not(.on)", ".tab"))
+    # The steps name the two styles that need it. The others do not set display, so they show nothing that a page hides
+    assert all(name in steps for name in LAID_OUT)
+    assert [name for name in STYLES if layouts(name)] == list(LAID_OUT)
 
 
 @pytest.mark.parametrize("name", LAID_OUT)

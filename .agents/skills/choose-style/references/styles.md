@@ -34,7 +34,13 @@
    | `soft` | 不是主要的按鈕，例如「＋」、「－」和「取消」 |
 
 4. **拿掉會打架的舊樣式**：網頁自己的樣式留下排法，例如格線、寬度和間隔。「深色科技」和「雜誌文青」的 CSS 也會重排卡片，所以它們會蓋過卡片的格線。上面這些東西的顏色、線、圓角、影子、字型、行距和字距，都交給風格。長得像按鈕的連結，也要至少 44 × 44。
-   - **藏起來的東西**：用 `hidden` 或 `style="display:none"` 藏的不用改。網頁用自己的 class 藏東西時，加上 `!important`，不然搜尋、篩選和分頁藏起來的東西會跑出來：`.hide{display:none}` 改成 `.hide{display:none!important}`。`.tab{display:none}` 配 `.tab.on{display:block}` 這種，改成 `.tab:not(.on){display:none!important}`。用 class 藏的是卡片時，再到「深色科技」和「雜誌文青」的 CSS，在 `:nth-child(1 of …)` 和 `:nth-last-child(1 of …)` 裡的每一個 `[hidden]` 前面加上它，例如 `.hide,[hidden]`，看得到的第一筆才會對。
+   - **藏起來的東西**：用 `hidden` 或 `style="display:none"` 藏的不用改。網頁用自己的 class 藏東西時，網頁的樣式和程式都不改，只改剛放進去的「深色科技」或「雜誌文青」的 CSS：在裡面每一個 `[hidden]` 前面加上那個 class。不加的話，搜尋、篩選和分頁藏起來的東西會跑出來。其他風格不用加。
+
+     | 網頁怎麼藏 | 每一個 `[hidden]` 改成 |
+     |---|---|
+     | `.hide{display:none}` | `.hide,[hidden]` |
+     | `.tab{display:none}`，打開時加 class：`.tab.on{display:block}` | `.tab:not(.on),[hidden]` |
+     | `.tab{display:none}`，打開時用程式寫 `style.display="block"` | `.tab,[hidden]` |
 5. **逐項比對，再打開來看**：照 `pages.md`「改舊網頁」的第 3 和第 4 步。這次除了 `<link>` 和樣式，還會多出 class，別的都不能變。
 
 以後加新網頁時，也放同一段 CSS 和同樣的 class。
