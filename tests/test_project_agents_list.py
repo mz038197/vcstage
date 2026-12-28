@@ -207,6 +207,23 @@ def test_an_app_list_without_the_agents_asks_the_app(project):
         assert (agent["state"], agent["can_chat"]) == ("app_gone", False)
 
 
+def test_an_old_list_keeps_an_app_without_an_agent_but_disables_chat(project):
+    project.list({"name": "點心師傅", "purpose": "", "app_id": 90, "app_name": "snack"})
+    project.platform.apps[90] = {"id": 90, "name": "snack"}
+    agent = only(check=True)
+    assert (agent["can_chat"], agent["agent_state"]) == (False, "failed")
+    assert agent["text"] == "現在不能聊天：『點心師傅』還沒有接上 agent。請換一個 agent，或請老師檢查 Agent Builder 的設定。"
+
+
+
+@pytest.mark.parametrize("status", [403, 504])
+def test_an_old_app_can_chat_when_its_agent_cannot_be_read(project, status):
+    project.list({"name": "點心師傅", "purpose": "", "app_id": 90, "app_name": "snack"})
+    project.platform.apps[90] = {"id": 90, "name": "snack"}
+    project.platform.failures["GET", "/parent_agent"] = (status, {})
+    assert only(check=True)["can_chat"]
+
+
 def test_a_connected_app_with_no_agent_cannot_chat(project):
     project.make()
     (project.root / "agents" / "snack.record.json").unlink()

@@ -47,6 +47,7 @@ CONNECTED_STATES = {
     "not_chosen": ("還沒接上", "這個 Space 裡還沒有選它是誰。"),
     "no_access": ("你的帳號看不到它", "請問組員，或換一個。"),
     "gone": ("平台上找不到", "它可能被刪掉了。"),
+    "no_parent": ("", ""),
     "not_ready": ("現在不能聊天", "要先準備好才能聊天。"),
     "other_agent": ("名字不一樣", ""),   # the text has the name on the platform
     "unknown": ("無法確認", "現在連不到平台。"),
@@ -80,10 +81,11 @@ CONNECTED_BUTTONS = {
     "not_chosen": [CHOOSE, MAKE],
     "no_access": [REPLACE],
     "gone": [REPLACE],
+    "no_parent": [REPLACE],
     "not_ready": [("準備好", "connect", "ready")],
     "other_agent": [("是同一個", "connect", "same"), REPLACE],
 }
-CANNOT_CHAT = {"half_deleted", "no_access", "gone", "app_gone", "not_ready", "not_chosen"}
+CANNOT_CHAT = {"half_deleted", "no_access", "gone", "app_gone", "no_parent", "not_ready", "not_chosen"}
 NO_ANSWER = "現在連不到平台，所以先照專案裡的檔案顯示。"
 SPACE_CLOSED = "你的帳號不能用這個專案的 Space，或這個 Space 不在了。請在上面選自己的 Space。"
 CANNOT_CHANGE = "你的帳號不能改它。"
@@ -140,6 +142,8 @@ class Row:
         table = CONNECTED_STATES if self.file is None else MADE_STATES
         code = next(code for code in table if code in self.states)
         label, text = table[code]
+        if code == "no_parent":
+            text = no_parent_text(self.name)
         buttons = [{"text": text, "do": do} for text, do in BUTTONS.get(code, []) if self.allows(code, do)] if self.file is not None \
             else [{"text": text, "do": do, "want": want} for text, do, want in CONNECTED_BUTTONS.get(code, [])]
         return {"file": self.file, "name": self.name, "purpose": self.purpose, "agent_id": self.agent_id,
@@ -374,7 +378,7 @@ def ask_platform(client, space: int, rows: list[Row], why_missing: Callable[[obj
 
 
 def problem_on_platform(client, place: Place, agents: dict, name: str, known: str) -> str | None:
-    """Why the agent with this name cannot answer: no_access | gone | app_gone | not_ready | space_closed, or None when
+    """Why the agent with this name cannot answer: no_access | gone | app_gone | no_parent | not_ready | space_closed, or None when
     the platform does not say it. known: what it just said about the App, no_access or not_found."""
     space = agents["space_id"]
     try:
@@ -385,7 +389,7 @@ def problem_on_platform(client, place: Place, agents: dict, name: str, known: st
         return "space_closed"
     except (MitacError, OSError):   # OSError: another program has made-agents.json
         return None
-    return next((state for state in ("no_access", "gone", "app_gone", "not_ready") if state in row.states), None)
+    return next((state for state in ("no_access", "gone", "app_gone", "no_parent", "not_ready") if state in row.states), None)
 
 
 def look(client, space: int, row: Row, apps: dict[int, dict], why_missing, my_tools: list[str] | None) -> None:
@@ -459,6 +463,10 @@ def has_other_name(row: Row, item: dict) -> None:
         row.text = f"平台上這個編號叫「{str(item.get('name'))[:60]}」。它是同一個嗎？"
 
 
+def no_parent_text(name: str) -> str:
+    return f"現在不能聊天：『{name}』還沒有接上 agent。請換一個 agent，或請老師檢查 Agent Builder 的設定。"
+
+
 def look_at_unnamed(client, space: int, row: Row, app: dict, my_tools: list[str] | None) -> None:
     """An old 名單 does not say which agent it is, so the App tells. Without an answer the row stays as it is."""
     if row.app_name and app["name"] != row.app_name:
@@ -467,7 +475,10 @@ def look_at_unnamed(client, space: int, row: Row, app: dict, my_tools: list[str]
         agent = client.parent_agent(space, app["id"])
     except AuthError:
         raise
-    except (ForbiddenError, NotFoundError):
+    except NotFoundError:
+        row.states.add("no_parent")
+        return
+    except ForbiddenError:
         return
     except MitacError:
         row.answered = False

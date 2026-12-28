@@ -106,6 +106,7 @@ async function loadPartnerTools(){
 // Why this agent cannot chat, or "". agent.why is from the files. The last check of the list also knows what the platform says.
 function cannotChat(agent){
   const row = (SET.project || []).find(a => a.app_id === agent.app_id && a.name === agent.name);
+  if (row?.state === "no_parent") return row.text;
   return agent.why || (row && !row.can_chat ? row.label || "現在不能聊天" : "");
 }
 const isPartner = agent => !!PARTNER.partner && PARTNER.partner.app_id === agent.app_id && PARTNER.partner.name === agent.name;
