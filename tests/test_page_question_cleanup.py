@@ -40,6 +40,9 @@ class FakeClient:
             raise self.errors[app_id]
         return list(self.apps.get((space_id, app_id), []))
 
+    def delete_images(self, space_id, app_id, session_id):
+        return True   # test_page_question_images.py has the Sessions with 圖片
+
     def delete_session(self, space_id, app_id, session_id):
         if session_id in self.errors:
             raise self.errors[session_id]

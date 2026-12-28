@@ -193,8 +193,10 @@ class PageQuestion:
 
     def _delete_session(self) -> None:
         try:
-            if self._images and self._sent:   # 先刪圖片：平台刪 Session 時不會刪它們，而且只有 Session 的事件有它們的名字
-                self._client.delete_images(self._space, self._app_id, self._session_id)
+            # 先刪圖片：平台刪 Session 時不會刪它們，而且只有 Session 的事件有它們的名字。
+            # 圖片可能還在時，留著 Session。下次登入後的清理會再刪一次（page_question_cleanup.py）。
+            if self._images and self._sent and not self._client.delete_images(self._space, self._app_id, self._session_id):
+                return
             self._client.delete_session(self._space, self._app_id, self._session_id)
         except MitacError:
             pass   # 學生已經拿到回答。只是平台上多了一個臨時 Session，對話清單看不到它
