@@ -14,7 +14,7 @@ The messages of one Session as the student sees them: only the student's text wi
 _Avoid_: log, transcript, events
 
 **圖片** (image):
-A picture that the student adds to a message in the chat on the right, so that the agent can see it. It belongs to the Session. A picture that an agent makes is not a 圖片.
+A picture that goes to the agent with a message in the chat on the right, or with a 網頁提問, so that the agent can see it. In the chat it belongs to the Session. With a 網頁提問, VCStage does not keep it. A picture that an agent makes is not a 圖片.
 _Avoid_: 附件 (other files cannot go along), 照片 (it can also be a screenshot), 參考資料 (the PEAS agents search the text of those files)
 
 **agent 動態** (agent activity):
@@ -134,7 +134,7 @@ The Remote Agent that gets a 網頁提問 with no name. New pages always write a
 _Avoid_: 主要 agent, 目前的 agent, 聊天對象
 
 **網頁提問** (page question):
-One question from the student's page to one Remote Agent. The agent remembers nothing from an earlier 網頁提問, and the question is not in the 對話清單.
+One question from the student's page to one agent, with text and possibly 圖片. The agent remembers nothing from an earlier 網頁提問, and the question is not in the 對話清單.
 _Avoid_: 網頁聊天, 對話, chat
 
 **朗讀** (speech):
