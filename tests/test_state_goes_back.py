@@ -14,12 +14,12 @@ def test_a_window_and_a_login_do_not_stay():
     assert server.STATE.agent_window_problem == server.State.agent_window_problem
 
 
-def test_the_number_of_open_messages_stays(monkeypatch):
-    """A reply that ends later takes itself out, so the number must not go back."""
+def test_the_number_of_open_messages_goes_back(monkeypatch):
+    """The next test must not see the messages of this one."""
     monkeypatch.setattr(server.STATE, "messages", 0)
     with state_goes_back():
         server.STATE.messages = 1
-    assert server.STATE.messages == 1
+    assert server.STATE.messages == 0
 
 
 def test_each_test_uses_it(request):

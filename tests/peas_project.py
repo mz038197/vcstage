@@ -209,3 +209,7 @@ def peas(router, tmp_path, monkeypatch):  # noqa: F811
     yield project
     server.close_peas()
     until(lambda: not project.running(), "a program stays")
+    for thread in threading.enumerate():
+        if isinstance(thread, threading.Timer):
+            thread.cancel()   # PEAS leaves a start timer of 180 seconds
+            thread.join(1)

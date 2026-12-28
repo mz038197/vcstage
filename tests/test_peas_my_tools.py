@@ -207,12 +207,14 @@ def test_a_deleted_agent_gets_no_choices(tools, window):
 
 
 def test_the_window_says_when_the_tools_do_not_connect(tools, window, monkeypatch):
+    port = server.STATE.tool_port
     monkeypatch.setattr(server.STATE, "tool_port", None)
     monkeypatch.setattr(server.STATE, "tool_port_problem", "連接埠沒有回應。")
     group = window.plan("agent", "captain")["agent"]["tools"]["groups"][0]
     assert "連接埠沒有回應。" in group["note"] and "uv run app" in group["note"]
     assert turn(window, "captain", False)["ok"]
     assert "notice" not in str(tools.say("清單"))   # nothing is missing for an agent that does not use them
+    port.stop()
 
 
 def test_the_practice_agent_of_the_mock_mode_has_the_switch_too(classroom):  # noqa: F811

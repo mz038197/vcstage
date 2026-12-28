@@ -1,12 +1,43 @@
 import sys
 
 import pytest
+from nothing_left import clean, remember, snapshot, wait_and_find
 from state_goes_back import state_goes_back
 
 
 def pytest_configure(config):
     # pytest-xdist reads this mark. It is only in the workflow Tests (ci-packages.txt), and pytest must know the mark without it.
     config.addinivalue_line("markers", "xdist_group(name): one process runs all the tests with this name")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item):
+    """Before the fixtures of this test: keep the shared settings and the threads."""
+    item.nothing_left_saved = snapshot()
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_runtest_teardown(item, nextitem):
+    """Keep a reply that is still open, let the fixtures finish, then fail this test if it left something."""
+    remember()
+    yield
+    saved = getattr(item, "nothing_left_saved", None)
+    if saved is None:
+        return
+    found = wait_and_find(saved)
+    clean(saved)
+    item.nothing_left_found = found
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A leftover fails this test. The failure of the test itself stays."""
+    outcome = yield
+    report = outcome.get_result()
+    found = getattr(item, "nothing_left_found", None)
+    if call.when == "teardown" and found:
+        report.outcome = "failed"
+        report.longrepr = "這個測試留下了：" + "；".join(found)
 
 
 @pytest.fixture(autouse=True)

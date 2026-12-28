@@ -62,8 +62,9 @@ def student(folder, router, monkeypatch):  # noqa: F811
     monkeypatch.setattr(server.STATE, "router_link", router_link.RouterLink())
     monkeypatch.setattr(server.STATE, "router_link_problem", "")
     window = server.start_agent_window(8790)
-    yield Student(folder, window, router.oauth)
-    window.stop()
+    student = Student(folder, window, router.oauth)
+    yield student
+    student.window.stop()
 
 
 def changed(url, **new):
@@ -149,11 +150,13 @@ def test_a_return_with_no_link_is_refused(student):
 def test_an_old_return_is_refused(student, monkeypatch):
     now = router_link.time.monotonic()
     right = student.oauth.browser_agrees(student.link(), seconds=9999)
+    clock = type("Clock", (), {"monotonic": staticmethod(lambda: now + 16 * 60), "time": staticmethod(router_link.time.time)})
     with monkeypatch.context() as later:
-        later.setattr(router_link.time, "monotonic", lambda: now + 16 * 60)
+        later.setattr(router_link, "time", clock)
         refused(student, right)
+    clock = type("Clock", (), {"monotonic": staticmethod(lambda: now + 14 * 60), "time": staticmethod(router_link.time.time)})
     with monkeypatch.context() as later:
-        later.setattr(router_link.time, "monotonic", lambda: now + 14 * 60)
+        later.setattr(router_link, "time", clock)
         assert student.comes_back(right).status_code == 200
 
 
