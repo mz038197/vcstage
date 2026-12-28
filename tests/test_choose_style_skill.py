@@ -265,3 +265,19 @@ def test_the_vcstage_skill_leads_to_the_style_before_a_page():
     assert "`.agents/skills/choose-style/SKILL.md`" in told
     page = told.split("\n### 網頁的樣子\n")[1].split("\n### ")[0]
     assert all(words in page for words in ("`DESIGN.md`", "/static/look.css", "`.agents/skills/choose-style/references/`", f"`{PAGES.name}`"))
+
+
+# --- the work of the student stays
+
+
+def test_a_designed_page_is_committed_before_it_changes_and_the_restore_names_it():
+    line = next(line for line in text_of(PAGES).splitlines() if line.startswith("- **一起換**"))
+    assert line.index("先 commit") < line.index("照「改舊網頁」做")
+    saved = re.search(r"訊息寫「(.*?)」", line)[1]
+    searched = re.search(r"--grep=([^`\s]+)", text_of(RESTORE))[1]
+    assert searched in saved
+
+
+def test_a_moved_colour_stays_when_the_student_did_not_ask_for_a_colour():
+    line = next(line for line in text_of(MAIN).splitlines() if line.startswith("5. "))
+    assert all(words in line for words in ("例外", "`shell/`", "不要改顏色"))
