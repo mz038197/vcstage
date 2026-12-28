@@ -28,7 +28,7 @@
 
 特色是明體大標題、細線、留白，和放大的第一筆。最重要的那一筆本來就在第一個時最好看，但是不要為了好看改資料的順序。
 
-`.card` 會自己排好：第一筆在左邊放大，其他的在右邊一筆一列。這些規則有 `!important`，因為要蓋過網頁原本的格線。螢幕窄的時候，全部排成一欄。卡片裡是表單或很長的文字時，不適合排成一列，把註解「一張卡片排成一列」下面的四行，和「第一筆放大」那一段拿掉。
+`.card` 會自己排好：第一筆在左邊放大，其他的在右邊一筆一列。選擇器裡的 `#_#_#_` 不是打錯，它讓這些規則蓋過網頁原本的格線，又不會讓藏起來的東西跑出來，所以照原樣放。放大的是看得到的第一筆，用 `hidden` 或 `style` 藏起來的會跳過。螢幕窄的時候，全部排成一欄。卡片裡是表單或很長的文字時，不適合排成一列，把註解「一張卡片排成一列」下面的四行，和「第一筆放大」那一段拿掉。
 
 ```css
 /* 風格：雜誌文青 */
@@ -37,27 +37,27 @@ h1,h2,h3{font-family:var(--font-head,inherit);font-weight:600;line-height:1.3;le
 h1{font-size:clamp(38px,8vw,58px);font-weight:500}
 header{padding-bottom:22px;border-bottom:1px solid var(--ink)}
 .note,.status{color:var(--page-ink2)}
-.card b,.panel b:not(button + b),.panel output{font-family:var(--font-head,inherit);font-size:26px;font-weight:400}
+.card b:not(:is(button,a):not(.card) b),.panel b:not(:is(button,a):not(.card) b,button + b),.panel output{font-family:var(--font-head,inherit);font-size:26px;font-weight:400}
 .card,.panel{background:var(--page-bg);border:0;border-radius:0}
 .card{padding:11px 0;border-bottom:1px solid var(--page-line)}
 .panel{padding:0}
-:has(> .card){display:block!important}
+:has(> .card):not(table,thead,tbody,tfoot,tr,[hidden],#_#_#_){display:block}
 /* 一張卡片排成一列 */
-.card{display:flex!important;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.card:not(tr,td,th,[hidden],#_#_#_){display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .card > :where(p,span,div):not(.pic){min-width:5.2em}
 .card > .pic + *,.card > :first-child:not(.pic,input){flex:1 1 8em}
 .card > button:last-child{margin-left:auto}
 /* 第一筆放大 */
 @media (min-width:800px){
-:has(> .card:first-child + .card){display:grid!important;grid-template-columns:minmax(0,320px) minmax(0,1fr)!important;gap:0 40px!important}
-.card:first-child:not(:only-child){grid-column:1;grid-row:1/span 5;align-content:space-between;padding:20px 0}
-.card:first-child ~ .card{grid-column:2}
-.card:first-child:not(:only-child) > .pic{flex:1 0 100%;height:260px;background:var(--accent-soft)}
-.card:first-child:not(:only-child) > .pic > *{width:100%;height:210px;object-fit:contain}
-.card:first-child:not(:only-child) > .pic + *{flex:1 0 100%}
-.card:first-child:not(:only-child) > .pic + * + *{flex:1}
-.card:first-child:not(:only-child) :is(h2,h3){font-size:30px}
-header:has(> h1 + .note:last-child){display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:0 40px;align-items:end}
+:has(> .card:first-child + .card):not(table,thead,tbody,tfoot,tr,[hidden],#_#_#_){display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr)!important;gap:0 40px!important}
+:has(> .card:first-child + .card) > .card{grid-column:2}
+:has(> .card:first-child + .card) > :nth-child(1 of .card:not(tr,td,th,[hidden],[style*="display:none"],[style*="display: none"])){grid-column:1;grid-row:1/span 5;align-content:space-between;padding:20px 0}
+:has(> .card:first-child + .card) > :nth-child(1 of .card:not(tr,td,th,[hidden],[style*="display:none"],[style*="display: none"])) > .pic{flex:1 0 100%;height:260px;background:var(--accent-soft)}
+:has(> .card:first-child + .card) > :nth-child(1 of .card:not(tr,td,th,[hidden],[style*="display:none"],[style*="display: none"])) > .pic > *{width:100%;height:210px;object-fit:contain}
+:has(> .card:first-child + .card) > :nth-child(1 of .card:not(tr,td,th,[hidden],[style*="display:none"],[style*="display: none"])) > .pic + *{flex:1 0 100%}
+:has(> .card:first-child + .card) > :nth-child(1 of .card:not(tr,td,th,[hidden],[style*="display:none"],[style*="display: none"])) > .pic + * + *{flex:1}
+:has(> .card:first-child + .card) > :nth-child(1 of .card:not(tr,td,th,[hidden],[style*="display:none"],[style*="display: none"])) :is(h2,h3){font-size:30px}
+header:has(> h1 + .note:last-child):not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:0 40px;align-items:end}
 header:has(> h1 + .note:last-child) > :not(h1,.note:last-child){grid-column:1/-1}
 header > h1 + .note:last-child{font-size:15px;line-height:1.9}
 }
