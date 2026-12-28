@@ -124,7 +124,8 @@ function onLoginChanged(){
 // --- stage scrollbars: the same thin scrollbars as the shell (style.css), on every stage page.
 // The student's pages do not have to copy this rule. color-scheme gives a dark track in dark mode.
 // A page with look.css has the color of the 外觀, and look.css wins with its color-scheme when the 外觀 is always light or
-// always dark. A page without it follows the computer, as its own colors do.
+// always dark. A page without it follows that choice too, and so do its own colors for light and dark: the browser gives
+// the iframe the color-scheme of VCStage. When VCStage has no such choice, or the page is open in its own tab, it follows the computer.
 const STAGE_SCROLLBARS = `:root{color-scheme:light dark}
 *{scrollbar-width:thin;scrollbar-color:transparent transparent}
 *:hover{scrollbar-color:var(--page-scrollbar,#d9d8d5) transparent}
