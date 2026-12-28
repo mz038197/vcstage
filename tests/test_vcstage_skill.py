@@ -6,8 +6,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from test_page_agents import stage  # noqa: F401 (fixture)
 
-from shell import ai_call, ai_call_tools, ai_captions, ai_interpret, page_question, peas_agreement, peas_docs, peas_skills, peas_tools
+from shell import ai_call, ai_call_tools, ai_captions, ai_interpret, chat_images, page_question, peas_agreement, peas_docs, peas_skills, peas_tools
 
 REPO = Path(__file__).resolve().parent.parent
 SKILL = REPO / ".agents" / "skills" / "vcstage"
@@ -93,6 +94,59 @@ def test_the_student_reads_what_happens_with_peas_when_a_page_names_no_agent(cas
 
 def test_the_skill_has_one_copy():
     assert not (REPO / ".claude" / "skills" / "vcstage").exists()
+
+
+# --- the 圖片 of a 網頁提問 in the documents (docs/adr/0022)
+ASK = SKILL / "references" / "ask-agent-from-page.md"
+IMAGES = "## 傳圖片給 agent"
+
+
+def example_with_images():
+    return re.search(r"```html\n(<!doctype html>.*?)```", part_of(ASK, "### 完整的範例"), re.DOTALL)[1]
+
+
+def test_the_limits_of_the_images_in_the_documents_are_the_limits_of_vcstage():
+    comment = text_of(REPO / "stage" / "agent.js").split("const agent =")[0]
+    for text in (comment, part_of(ASK, IMAGES), part_of(SETUP, "### 用網頁傳圖片")):
+        assert f"最多 {chat_images.MOST} 張" in text and f"{chat_images.LARGEST // 1024 // 1024} MB" in text
+        assert "JPG、PNG" in text and "WebP" in text and "整次都不送" in text
+        assert chat_images.NO_TEXT in text
+
+
+def test_the_coding_agent_reads_about_the_images_of_a_page():
+    told = part_of(ASK, IMAGES)
+    assert re.search(r"agent\.ask\(.*\{ agent: \"[^\"]+\", images: \[", told)
+    assert "bad_images" in page_question.ERRORS and "整次都不送" in line_with(told, "- **`bad_images`**")
+    assert "images_refused" in page_question.ERRORS and "看不懂圖片" in line_with(told, "- **`images_refused`**")
+    assert "先傳到" in line_with(told, "手機")
+    assert "同學的電腦" in line_with(told, "不能問 agent")
+    assert "再送一次" in line_with(told, "不記得上一次的圖片")
+    assert all(words in line_with(told, "明白說要留") for words in ("先告訴", "`stage/`", "資料庫", "git", "`--host`", "同學"))
+    assert "學生要求時才加" in line_with(told, "個人資料")
+
+
+def test_the_main_file_leads_to_the_part_about_images():
+    rules = text_of(SKILL / "SKILL.md")
+    assert "picture" in rules.split("\n---\n")[0]   # the description: when an agent opens this skill
+    assert "圖片" in line_with(rules, "| `references/ask-agent-from-page.md` |")
+
+
+def test_vcstage_sees_which_agent_the_example_with_images_asks(stage):  # noqa: F811
+    stage.file("homework.html", example_with_images())
+    assert stage.found() == ({"作業老師": ["homework.html"]}, [], [])
+
+
+def test_the_example_with_images_shows_the_answer_only_as_text():
+    example = example_with_images()
+    assert "textContent = await agent.ask(" in example and "innerHTML" not in example and "localStorage" not in example
+
+
+def test_the_student_reads_the_rules_of_a_page_with_images():
+    told = part_of(SETUP, "### 用網頁傳圖片")
+    assert "網頁問 agent 時不能傳圖片" not in text_of(SETUP)
+    assert "先傳到這台電腦" in line_with(told, "手機") and "同學的電腦" in told
+    assert "刪掉" in line_with(told, "回答完") and "再送一次" in told
+    assert all(words in line_with(told, "想留下圖片") for words in ("Coding Agent", "git", "`--host`"))
 
 
 # --- 即時字幕 in the documents
