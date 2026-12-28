@@ -1589,7 +1589,7 @@ def why_not(client, agents: dict | None, name: str | None, app_id: int, error: P
         state = project_agents_list.problem_on_platform(client, this_place(), agents, asked,
                                                         "no_access" if refused == "no_access" else "not_found")
         code = {"gone": "agent_not_found", "no_access": "agent_no_access", "app_gone": "agent_no_app",
-                "not_ready": "agent_no_app"}.get(state, code)
+                "no_parent": "agent_no_app", "not_ready": "agent_no_app"}.get(state, code)
     details = getattr(error.__cause__, "details", None)
     return page_hint.CannotAsk(code, page_hint.Need(asked, name is None, app_id, state or refused, state is not None,
                                                     details))

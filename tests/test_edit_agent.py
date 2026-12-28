@@ -310,6 +310,8 @@ def test_a_half_updated_agent_can_be_changed_again(made, platform):
 
 
 def test_an_agent_without_a_record_is_not_ours(made, platform):
+    platform.agents[88] = {"id": 88, "name": "quiz_teacher", "type": "llm"}
+    platform.apps[81]["parent_agent_id"] = 88
     entry = {"name": "出題老師", "purpose": "", "app_id": 81, "app_name": "quiz_teacher"}
     agents = made.project.names()
     (made.project.root / "agents.json").write_text(
