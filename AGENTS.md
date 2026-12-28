@@ -113,6 +113,8 @@ The choose-style skill tells the Coding Agent how to change the 外觀 of a proj
 
 - The skill has one copy: `.agents/skills/choose-style/`. Do not add a copy in `.claude/skills/`.
 - `SKILL.md` has the table of what a student can say. The table leads to the files in `references/`.
+- Each style has one file, `references/style-<name>.md`, with the parts 「設定」, 「網頁」 and 「`DESIGN.md`」. `references/styles.md` says how to use it.
+  When you add a style, add it to the table 「風格」 in `SKILL.md` and to the line 「風格」 in `SETUP.md`.
 - When a change in `shell/look*.py` or `shell/static/js/look*.js` changes what the skill says, change the skill in the same PR.
 - `SETUP.md` has the short table for students, in the section 「換外觀」. Change the two tables together.
 

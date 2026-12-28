@@ -4,7 +4,7 @@ description: >-
   換外觀 in a VCStage student project (a folder with stage/ and shell/): the logo, the name, the colours, the font, the
   round corners, or always light or dark, for VCStage and all pages together (stage/look/look.json).
   Use when the student says 「換成我的 logo」, 「名稱改成…」, 「主色換成藍色」, 「字型可愛一點」, 「圓一點」, 「一直用深色」,
-  「做成像這個網站」 or 「幫我選風格」, or 「外觀換回原本的」, or when VCStage shows that 外觀的設定 is wrong.
+  「做成像這個網站」, 「幫我選風格」 or 「我要溫暖手作」 (the name of a style), or 「外觀換回原本的」, or when VCStage shows that 外觀的設定 is wrong.
   Not for 「VCStage 壞了，幫我恢復原本的」: that is in the vcstage skill.
 ---
 
@@ -16,7 +16,7 @@ description: >-
 
 ## 對照表
 
-先找到學生說的是哪一列。「要跟他要什麼」寫「不用」時，直接做。
+先找到學生說的是哪一列。他說出一種風格的名字或感覺時，例如「我要溫暖手作」，看下面的「風格」。「要跟他要什麼」寫「不用」時，直接做。
 
 | 學生說 | 要跟他要什麼 | 改哪裡 | 做法 |
 |---|---|---|---|
@@ -30,16 +30,28 @@ description: >-
 | 「幫我選風格」 | 網頁是給誰看的、想要什麼感覺 | 先看 3 種樣子，再改 `stage/look/` 和 `DESIGN.md` | 還沒有 |
 | 「外觀換回原本的」 | 先說會換掉什麼，等他同意 | `stage/look/` 換回原本的，`DESIGN.md` 的風格也換回來 | 只照 `references/restore-look.md` 做，不做下面的步驟 |
 
-- 做法寫「還沒有」時，告訴學生這一版還不能這樣選，現在可以一項一項換，例如顏色、字型和圓角。
+- 做法寫「還沒有」時，告訴學生這一版還不能這樣選，現在可以從下面的「風格」挑一種，或一項一項換，例如顏色、字型和圓角。
 - 學生只說「換回原本的」，看不出是外觀還是壞掉的程式時，先問他是哪一件。程式壞了，照 vcstage skill 的「恢復原本的」做，外觀會留著。
 - 狀態燈、錯誤和警告的顏色有意思，不能換。改字、版面和藏起區塊不是外觀，照一般改網頁或改 `shell/` 的方法做。
+
+## 風格
+
+一種風格會一起換顏色、字型、圓角和網頁的樣子，不用跟學生要東西。先讀 `references/styles.md`，再讀那一種的風格檔。
+
+| 學生說 | 樣子 | 風格檔 |
+|---|---|---|
+| 「我要乾淨簡單」 | 白色卡片、細線和綠色，是原本的樣子 | `references/style-clean.md` |
+| 「我要溫暖手作」 | 牛皮紙、磚紅色、標楷體標題和紙膠帶 | `references/style-handmade.md` |
+| 「我要活潑可愛」 | 粉紅、黃和水藍的卡片，圓圓的大按鈕 | `references/style-cute.md` |
+
+學生說的感覺很接近其中一種時，例如「像手工卡片」，先說出那一種的樣子，問他是不是這個。都不像時，告訴他現在有哪幾種。
 
 ## 步驟
 
 1. **先讀**：專案的 `README.md` 和 `DESIGN.md`。`DESIGN.md` 有現在的風格、4 條規則和例外。沒有這個檔案時，跳過和它有關的步驟，不要自己補。
 2. **搬舊顏色**：專案還沒有 `stage/look/look.json` 時，這是第一次換外觀。先照 `references/old-shell-colours.md` 做，只換名稱、logo 或深淺時也一樣。學生以前可能直接改過 `shell/` 的顏色。
 3. **讓網頁跟著變**：要換顏色、字型、圓角或深淺時，先照 `references/pages.md` 的「先看有哪些網頁」做。只換名稱或 logo 時跳過，因為網頁不用它們。
-4. **改設定**：照 `references/look-json.md` 改。只改學生說的那幾項，其他的照原樣留著。
+4. **改設定**：照 `references/look-json.md` 改。只改學生說的那幾項，其他的照原樣留著。換風格時，第 3、4 和 6 步都照 `references/styles.md` 做。
 5. **檢查**：在專案資料夾執行下面的指令。它看設定有沒有寫錯，也看淺色和深色的字清不清楚。它列出問題時，改好再執行，直到它說沒有問題。只有一種例外：它說看不清楚的兩個顏色，這次都沒有要換，例如學生只換 logo 或名稱。這時不要改顏色，告訴學生是哪裡看不清楚，問他要不要改。
 
    ```
