@@ -6,12 +6,15 @@ import signal
 import socket
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import requests
 from clients import is_closed
 
 from shell import server, tool_port
+
+REPO = Path(__file__).resolve().parent.parent
 
 CALL = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_my_tools", "arguments": {}}}
 
@@ -96,7 +99,9 @@ def test_each_start_writes_a_new_code(tmp_path):
     assert len(codes) == 2
 
 
-def test_git_ignores_the_note_but_not_the_tools():
+def test_git_ignores_the_note_but_not_the_tools(monkeypatch):
+    monkeypatch.setattr(server, "ROOT", REPO)   # git check-ignore needs the real repo
+
     def ignored(path):
         return subprocess.run(["git", "check-ignore", "-q", path], cwd=server.ROOT).returncode == 0
 
@@ -123,7 +128,8 @@ def test_another_folder_gets_its_own_tool_port(project, tmp_path_factory):
         port.stop()
 
 
-def test_a_new_start_gives_the_tools_after_the_first_one_was_killed(tmp_path):
+def test_a_new_start_gives_the_tools_after_the_first_one_was_killed(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "ROOT", REPO)   # the other process imports shell from the real repo
     first = subprocess.Popen(
         [sys.executable, "-c", "import os, sys, time; from pathlib import Path; from shell import tool_port;"
                                "port = tool_port.start(Path(sys.argv[1])); print(os.getpid(), flush=True); time.sleep(60)",
