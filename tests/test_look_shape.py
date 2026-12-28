@@ -145,6 +145,16 @@ def test_the_body_font_and_the_heading_font_of_the_student(save):
     assert problem() == {"title": "", "items": []}
 
 
+def test_the_name_of_the_student_in_the_menu_has_the_heading_font():
+    assert values("#own-brand", shell_css())["font-family"] == "var(--font-head,inherit)"
+
+
+def test_a_wrong_font_or_corner_leaves_the_name(save):
+    save({"name": "小明點心店", "font": ["serif"], "corners": 3})
+    assert this_computer().get("/static/look-name.json").json()["name"] == "小明點心店"
+    assert "名稱" not in problem()["title"] and len(problem()["items"]) == 2
+
+
 def test_only_one_of_the_two_fonts(save):
     save({"font": ["Georgia"]})
     seen = names(shell_css() + look_css())

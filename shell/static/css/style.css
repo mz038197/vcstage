@@ -58,6 +58,10 @@ body.nav-hidden .view{padding-left:58px}   /* room for #nav-reopen */
 .brand{padding:0 10px 4px}
 /* VCStage wordmark (docs/adr/0001): the 12 x 14 glyph is the V; 14 rows = 0.72em, the height of the C */
 .wm{font-family:var(--wordmark);font-weight:700;font-size:20px;line-height:1.2;white-space:nowrap;color:var(--ink)}
+#own-brand{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 8px;max-width:calc(100% - 28px);   /* room for #nav-toggle */
+  font-family:var(--font-head,inherit);font-weight:700;font-size:17px;line-height:1.3;overflow-wrap:anywhere;color:var(--ink)}
+#own-brand[hidden]{display:none}
+#own-brand img{height:28px;max-width:100%;object-fit:contain}
 .wm-v{width:calc(.72em * 12 / 14);height:.72em;margin-right:-1px;vertical-align:baseline}
 .wm-screen{fill:var(--brand-green)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}

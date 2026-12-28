@@ -1,8 +1,10 @@
-"""The 外觀 of the student (docs/adr/0023): it reads stage/look/look.json, checks it, and makes the stylesheet from it.
+"""The 外觀 of the student (docs/adr/0023): it reads stage/look/look.json, checks it, and makes the stylesheet and the tab icon from it.
 
 The file, with each key that this version knows. Each key can be left out:
 
     {
+      "name": "小明點心店",
+      "logo": "logo.png",
       "mode": "auto",
       "light": {"bg": "#f3e8d6", "panel": "#fdf7ea", "line": "#e0cfb2", "line2": "#c9b18b",
                 "ink": "#43301f", "ink2": "#765c43", "ink3": "#8b7154",
@@ -13,6 +15,10 @@ The file, with each key that this version knows. Each key can be left out:
       "font-head": ["Georgia", "標楷體"]
     }
 
+- name: a text of one line, for the top of the menu and the tab title. Without a logo, its first character is the tab icon.
+  "" is the same as no name. The messages of the program always say VCStage.
+- logo: the file name of a PNG, JPG, WebP or SVG in stage/look/ (look_logo.py), for the top of the menu and the tab icon.
+  "" is the same as no logo. A logo without a name: the tab title says VCStage.
 - mode: "auto" (as the computer, also without the key), "light" (always) or "dark" (always).
 - light, dark: the colours of each, as #rrggbb. COLOURS below says what each one is. One that is left out keeps the original
   colour. Without accent-fill, the buttons get the accent.
@@ -20,15 +26,22 @@ The file, with each key that this version knows. Each key can be left out:
   writes border-radius:calc(8px * var(--corners)). Circles and pills do not follow it.
 - font, font-head: the font of the text and of the headings, each a list of 1 to 8. The browser takes each letter from the first
   one that has it, so a font for English comes before a Chinese one. VCStage puts its own fonts at the end, with a Chinese one.
-  An item is the name of a font on the computer, or the name of a font file in stage/look/ (.woff2, .woff, .ttf or .otf, at most
-  5 MB, no address and no folder). Without font-head, the headings have the font of the text. The fonts of code have no key.
-- A wrong value: VCStage uses all of the original look, because half of a 外觀 can be hard to read. The screen says what is wrong.
+  An item is the name of a font on the computer, or the name of a font file in stage/look/ (look_font.py: .woff2, .woff, .ttf
+  or .otf, at most 5 MB, no address and no folder). Without font-head, the headings have the font of the text. The fonts of code have no key.
+- A wrong mode, colour, corner or font: VCStage uses all the original colours, fonts and corners, because half of a set can be
+  hard to read. The name and the logo stay. The screen says what is wrong.
+- A wrong name, or a logo that cannot be opened: only this one is not used, as if it is not in the file. The rest stays, because
+  it is easy to read without it. The screen says what is wrong.
+- A file that VCStage cannot read at all: all is the original.
 - A key that VCStage does not know: the rest of the file counts, and the screen names the key. A newer VCStage can know more keys.
 - The text on a filled button and the colours with a meaning (lights, errors, warnings) have no key.
 
-Each port gives the stylesheet at /static/look.css (LookStatic), also without settings, so a page can always use
-var(--bg) and the other names. Only checked values get into it: of the texts in the file, only the name of a font, and it can
-only have letters, digits and a few signs. A font file gets a number, and LookStatic gives it at /static/look-font-1.woff2.
+Each port gives these addresses (LookStatic), also without settings and also to other computers:
+- /static/look.css: the stylesheet, so a page can always use var(--bg) and the other names. Only checked values get into it.
+  Of the texts in the file, that is only the name of a font: letters, digits and a few signs.
+- /static/look-font-1.woff2: a font file that look.css names. The number and the end come from VCStage.
+- /static/look-icon: the tab icon. It is the logo, else the first character of the name, else the icon of VCStage.
+- /static/look-name.json: {"name": "" or the name, "logo": true when look-icon is the logo}, for static/js/look.js.
 To add a kind of setting: read it in read(), keep it in Look, and write it in stylesheet().
 """
 
@@ -36,19 +49,25 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass, field
+from functools import partial
+from html import escape
 from pathlib import Path
 from typing import Callable
 
 import anyio.to_thread
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 
-FOLDER = "look"   # in stage/
-FILE = FOLDER + "/look.json"
+from .look_font import FILE_LIKE, FONT_NAME, FontFile, font_file
+from .look_logo import FOLDER, ONLY_AN_IMAGE, Logo, NoLogo, read_logo
+
+FILE = FOLDER + "/look.json"   # in stage/
 SHOWN = "stage/" + FILE
 MOST_BYTES = 100_000
+LONGEST_NAME = 60
 MODES = ("auto", "light", "dark")
 SETS = {"light": "淺色", "dark": "深色"}
 COLOURS = {
@@ -59,10 +78,6 @@ COLOURS = {
 MOST_CORNERS = 2
 FONTS = {"font": "內文字型", "font-head": "標題字型"}
 MOST_NAMES = 8
-FONT_NAME = r"\w(?:[\w .+-]{0,58}[\w+])?"   # \w: also Chinese. No quote, comma, bracket or backslash, so it stays in its quotes
-FILE_LIKE = r"[/\\:%]|\.(?:woff2?|[to]tf|[to]tc|eot)$"   # who writes this means a file, so the message is about files
-FONT_KINDS = {"woff2": (b"wOF2",), "woff": (b"wOFF",), "ttf": (b"\x00\x01\x00\x00", b"true", b"OTTO"), "otf": (b"OTTO", b"\x00\x01\x00\x00")}
-MOST_FONT_BYTES = 5_000_000
 NOT_A_NAME = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace",
               "ui-rounded", "math", "emoji", "fangsong"}   # words of CSS. In quotes they do nothing
 WHITE, BLACK = "#ffffff", "#000000"
@@ -100,20 +115,18 @@ DEFAULT_FONTS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft JhengHei
 ORIGINAL_SHAPE = {"corners": "1", "font": DEFAULT_FONTS, "font-head": "initial"}   # initial: as no value, so a heading inherits
 
 
-@dataclass(frozen=True)
-class FontFile:
-    path: Path      # without links
-    kind: str       # a key of FONT_KINDS
-    version: str    # another one when the content changes
-
-
 @dataclass
 class Look:
     mode: str = "auto"
+    colours: dict[str, dict[str, str]] = field(default_factory=lambda: {name: {} for name in SETS})   # only what the student set
     corners: float | None = None   # None: the student did not set it
     fonts: dict[str, list[str | FontFile]] = field(default_factory=dict)   # the same
     colours: dict[str, dict[str, str]] = field(default_factory=lambda: {name: {} for name in SETS})   # only what the student set
+    name: str = ""      # "": the page and the tab say VCStage
+    logo: Logo | None = None
     wrong: list[str] = field(default_factory=list)     # why the original colours are on the screen
+    broken: bool = False                               # nothing in the file counts, so the name and the logo are not there either
+    not_used: list[str] = field(default_factory=list)  # why the name or the logo is not on the screen
     unknown: list[str] = field(default_factory=list)   # keys that did nothing
 
     def font_files(self) -> list[FontFile]:
@@ -124,10 +137,13 @@ class Look:
         """title is "" when there is nothing to say."""
         title = ""
         if self.wrong:
-            title = f"外觀的設定（{SHOWN}）有地方不對，所以現在用原本的顏色、字型和圓角。請把這段文字告訴 Coding Agent："
+            original = "原本的顏色、字型、圓角、名稱和 logo" if self.broken else "原本的顏色、字型和圓角"
+            title = f"外觀的設定（{SHOWN}）有地方不對，所以現在用{original}。請把這段文字告訴 Coding Agent："
+        elif self.not_used:
+            title = f"外觀的設定（{SHOWN}）有地方不對，其他的設定照常用。請把這段文字告訴 Coding Agent："
         elif self.unknown:
             title = f"外觀的設定（{SHOWN}）有 VCStage 不認識的項目，所以沒有用到它。請把這段文字告訴 Coding Agent："
-        return {"title": title, "items": self.wrong + self.unknown}
+        return {"title": title, "items": self.wrong + self.not_used + self.unknown}
 
 
 def read(stage: Path) -> Look:
@@ -135,6 +151,7 @@ def read(stage: Path) -> Look:
     look = Look()
     settings = read_file(stage / FILE, look.wrong)
     if settings is None:
+        look.broken = bool(look.wrong)
         return look
     for key, value in settings.items():
         if key == "mode":
@@ -142,6 +159,10 @@ def read(stage: Path) -> Look:
                 look.mode = value
             else:
                 look.wrong.append(f"深淺（mode）是 {shown(value)}。只能寫 \"auto\"、\"light\" 或 \"dark\"。")
+        elif key == "name":
+            look.name = read_name(value, look)
+        elif key == "logo":
+            look.logo = checked_logo(stage, value, look)
         elif key in SETS:
             look.colours[key] = read_colours(key, value, look)
         elif key == "corners":
@@ -151,7 +172,7 @@ def read(stage: Path) -> Look:
         else:
             look.unknown.append(not_known(key))
     if look.wrong:
-        return Look(wrong=look.wrong, unknown=look.unknown)
+        return Look(name=look.name, logo=look.logo, wrong=look.wrong, not_used=look.not_used, unknown=look.unknown)
     return look
 
 
@@ -231,29 +252,56 @@ def read_fonts(key: str, given, stage: Path, look: Look) -> list[str | FontFile]
     return fonts
 
 
-def font_file(stage: Path, name: str) -> FontFile:
-    """The font file in stage/look/. Raises ValueError with a text for the screen."""
-    kind = name.rpartition(".")[2].lower()
-    if kind not in FONT_KINDS or not re.fullmatch(FONT_NAME, name):
-        raise ValueError(f"字型檔要放在 stage/{FOLDER}/，這裡只寫檔名，例如 \"my-font.woff2\"。"
-                         "可以用 .woff2、.woff、.ttf 和 .otf，不能寫網址或別的資料夾。")
+def read_name(given, look: Look) -> str:
+    """The name in one line, or "" when there is none or VCStage cannot use it."""
+    name = " ".join(given.split()) if isinstance(given, str) else ""
+    if isinstance(given, str) and not name:
+        return ""
+    # No control characters, half emoji or numbers without a character: they cannot be in the SVG of the tab icon.
+    if (name and len(name) <= LONGEST_NAME and any(map(can_see, name))
+            and not any(unicodedata.category(one) in ("Cc", "Cs") or ord(one) & 0xFFFE == 0xFFFE for one in name)):
+        return name
+    look.not_used.append(f"名稱（name）是 {shown(given)}，所以沒有換上。名稱要是看得到的文字，最多 {LONGEST_NAME} 個字。")
+    return ""
+
+
+def checked_logo(stage: Path, given, look: Look) -> Logo | None:
+    if given == "":
+        return None
     try:
-        place = stage.resolve() / FOLDER
-        path = (place / name).resolve()
-        if path.parent != place:   # also when stage/look itself is a link
-            raise ValueError(f"它連到 stage/{FOLDER}/ 外面。請把字型檔本身放進 stage/{FOLDER}/。")
-        if not path.is_file():
-            raise ValueError(f"stage/{FOLDER}/ 裡沒有這個字型檔。")
-        about = path.stat()
-        with path.open("rb") as file:
-            start = file.read(4)
-    except (OSError, RuntimeError):   # RuntimeError: links in a circle, in an older Python
-        raise ValueError("這個字型檔現在讀不到。它可能被別的程式鎖住，或沒有讀取的權限。") from None
-    if about.st_size > MOST_FONT_BYTES:
-        raise ValueError(f"這個字型檔太大了，最大是 {MOST_FONT_BYTES // 1_000_000} MB。中文字型請用電腦裡有的，只寫它的名字。")
-    if start not in FONT_KINDS[kind]:
-        raise ValueError(f"它的內容不是字型檔（.{kind}）。")
-    return FontFile(path, kind, f"{about.st_mtime_ns:x}-{about.st_size:x}")
+        return read_logo(stage, given)
+    except NoLogo as why:
+        look.not_used.append(f"logo 是 {shown(given)}，所以沒有換上：{why}。")
+        return None
+
+
+def can_see(one: str) -> bool:
+    """A letter, a number, a sign or an emoji: not a space, and not a part that only changes the character before it."""
+    return unicodedata.category(one)[0] in "LNPS"
+
+
+def first_character(name: str) -> str:
+    """The first character as a person counts: an emoji of several parts, a flag or a letter with its marks is one."""
+    name = unicodedata.normalize("NFC", name)
+    start = next(at for at, one in enumerate(name) if can_see(one))
+    end = start + 1
+    if is_half_flag(name[start]) and is_half_flag(name[end:end + 1]):
+        end += 1
+    while end < len(name) and (name[end - 1] == JOINER or name[end] == JOINER or is_mark(name[end])):
+        end += 1
+    return name[start:end]
+
+
+JOINER = "\u200d"   # between the parts of one emoji
+
+
+def is_half_flag(one: str) -> bool:
+    return "\U0001f1e6" <= one <= "\U0001f1ff"
+
+
+def is_mark(one: str) -> bool:
+    """It changes the character before it: an accent, the colour of a skin, or the name of a flag in letters that nobody sees."""
+    return unicodedata.category(one)[0] == "M" or "\U0001f3fb" <= one <= "\U0001f3ff" or "\U000e0020" <= one <= "\U000e007f"
 
 
 def not_known(key: str) -> str:
@@ -355,31 +403,69 @@ def channels(colour: str) -> tuple[int, ...]:
     return tuple(int(colour[at:at + 2], 16) for at in (1, 3, 5))
 
 
+# --- the tab icon
+
+
+def letter_icon(look: Look) -> str:
+    """The first character of the name, on the colour of the buttons. The tab can be light on a dark page, so with "auto" there is
+    one icon, with the light colours."""
+    colours = ORIGINAL["light"] | from_student(look.colours["dark" if look.mode == "dark" else "light"])
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" '
+            f'fill="{colours["accent-fill"]}"/><text x="16" y="16" text-anchor="middle" dominant-baseline="central" '
+            f'font-size="22" font-weight="700" font-family="\'Segoe UI\',\'Microsoft JhengHei\',\'PingFang TC\',sans-serif" '
+            f'fill="{colours["on-accent"]}">{escape(first_character(look.name))}</text></svg>')
+
+
 class LookStatic(StaticFiles):
-    """The files of shell/static, and two kinds that are not in it: look.css, and the font files that it names.
+    """The files of shell/static, and what is not there: look.css, its font files, look-name.json and look-icon.
     stage: the folder of now, or None for the original look. They are in /static, so each port gives them with the rules that
-    style.css has there. The ports of 我的工具 and the 確認視窗 have no other file of the stage."""
+    style.css has there."""
 
     def __init__(self, stage: Callable[[], Path] | None, **more):
         super().__init__(**more)
         self._stage = stage
 
     async def get_response(self, path, scope):
-        made = await anyio.to_thread.run_sync(self._make, path) if scope["method"] in ("GET", "HEAD") else None
-        if made is None:
+        make = {"look.css": self._stylesheet, "look-name.json": self._name, "look-icon": self._icon}.get(path)
+        if path.startswith("look-font-"):
+            make = partial(self._font, path)
+        if not make or scope["method"] not in ("GET", "HEAD"):
             return await super().get_response(path, scope)
-        content, kind = made
-        return Response(content, media_type=kind, headers={"Cache-Control": "no-store"})
+        look = await anyio.to_thread.run_sync(read, self._stage()) if self._stage else Look()
+        answer = await anyio.to_thread.run_sync(make, look) or await super().get_response("favicon.svg" if path == "look-icon" else path, scope)
+        answer.headers["Cache-Control"] = "no-store"
+        return answer
 
-    def _make(self, path: str) -> tuple[str | bytes, str] | None:
-        """(content, type), or None: it is a file of shell/static, or nothing."""
-        if not path.startswith("look"):
-            return None
-        look = read(self._stage()) if self._stage else Look()
-        if path == "look.css":
-            return stylesheet(look), "text/css"
+    @staticmethod
+    def _stylesheet(look: Look) -> Response:
+        return Response(stylesheet(look), media_type="text/css")
+
+    @staticmethod
+    def _font(path: str, look: Look) -> Response | None:
         for number, font in enumerate(look.font_files(), 1):
             if path == font_url(number, font):
                 with suppress(OSError):   # it went away in this moment
-                    return font.path.read_bytes(), f"font/{font.kind}"
+                    return Response(font.path.read_bytes(), media_type=f"font/{font.kind}")
         return None
+
+    @staticmethod
+    def _name(look: Look) -> Response:
+        return JSONResponse({"name": look.name, "logo": look.logo is not None})
+
+    @staticmethod
+    def _icon(look: Look) -> Response | None:
+        """None: the icon of VCStage."""
+        if look.logo:
+            return Response(look.logo.content, media_type=look.logo.kind, headers=ONLY_AN_IMAGE)
+        return Response(letter_icon(look), media_type="image/svg+xml", headers=ONLY_AN_IMAGE) if look.name else None
+
+
+class StageStatic(StaticFiles):
+    """The files of stage/. An SVG in stage/look/ is only an image here too: a logo can come from anywhere."""
+
+    async def get_response(self, path, scope):
+        answer = await super().get_response(path, scope)
+        parts = Path(path.lower()).parts   # Windows finds LOOK too
+        if parts[0:1] == (FOLDER,) and path.lower().endswith(".svg"):
+            answer.headers.update(ONLY_AN_IMAGE)
+        return answer

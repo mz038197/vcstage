@@ -249,7 +249,7 @@ def return_page(title: str, message: str, status: int) -> HTMLResponse:
     # no-referrer: the code of the router is in the address
     return HTMLResponse(f"""<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{escape(title)}</title><link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<title>{escape(title)}</title><link rel="icon" href="/static/look-icon">
 <link rel="stylesheet" href="/static/css/style.css"><link rel="stylesheet" href="/static/look.css">
 <link rel="stylesheet" href="/static/agent-window/window.css"></head>
 <body><div class="win" role="main"><h1>{escape(title)}</h1><p>{escape(message)}</p></div></body></html>

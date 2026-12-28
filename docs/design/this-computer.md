@@ -88,7 +88,7 @@ VC-368 只使用 `shell/this_computer.py`，不改它。
 | 專案的 agent（VC-369） | `GET /api/project-agents`、`GET /api/project-agents/check`、`POST /api/project-agents/unnamed`、`POST /api/project-agents/needed/close` |
 | 聊天對象（VC-369） | `GET /api/chat/partner`、`POST /api/chat/partner`、`GET /api/chat/partner/tools` |
 | 「我的工具」畫面的網址（ADR 0009） | `GET /api/my-tools/page` |
-| 外觀的設定哪裡不對（ADR 0023）。顏色、字型和圓角在 `/static/look.css`，它用到的字型檔在 `/static/look-font-1.woff2` 這類位址，同學也拿得到 | `GET /api/look` |
+| 外觀的設定哪裡不對（ADR 0023）。顏色、字型、字型檔、圓角、名稱和 logo 在 `/static/` 下面，同學也拿得到 | `GET /api/look` |
 
 VCStage 不提供 `/openapi.json`，因為專案用不到它。
 
