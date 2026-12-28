@@ -6,10 +6,11 @@
 <title>問 agent 範例</title>
 <link rel="stylesheet" href="/static/look.css">
 <style>
-  /* 顏色來自 look.css。要換顏色，就改 stage/look/look.json：這裡、左右兩欄和其他網頁會一起變。 */
+  /* 顏色、字型和圓角來自 look.css。要換，就改 stage/look/look.json：這裡、左右兩欄和其他網頁會一起變。 */
   *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--page-line) transparent}
-  body{margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft JhengHei',sans-serif;
+  body{margin:0;font:15px/1.6 var(--font);
        color:var(--ink);background:var(--page-bg)}
+  :where(h1,h2,h3){font-family:var(--font-head,inherit)}
   main{max-width:640px;margin:0 auto;padding:48px 24px 40px}
 
   /* 開頭 */
@@ -21,7 +22,7 @@
   .lead{color:var(--page-ink2);margin:0 0 28px}
 
   /* 兩張卡片：一般程式、問 agent */
-  .panel{background:var(--page-panel);border:1px solid var(--page-line);border-radius:16px;padding:20px;margin-bottom:16px;
+  .panel{background:var(--page-panel);border:1px solid var(--page-line);border-radius:calc(16px * var(--corners));padding:20px;margin-bottom:16px;
          box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px color-mix(in srgb,var(--accent-fill) 6%,transparent)}
   .head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
   .head h2{font-size:17px;margin:0}
@@ -36,12 +37,12 @@
   .amount{display:flex;align-items:center;gap:4px}
   .amount output{min-width:28px;text-align:center;font-variant-numeric:tabular-nums}
   .amount button{width:32px;height:32px;font:inherit;line-height:1;color:var(--accent);background:var(--accent-soft);
-                 border:0;border-radius:10px;cursor:pointer}
+                 border:0;border-radius:calc(10px * var(--corners));cursor:pointer}
   .amount button:disabled{color:var(--page-ink3);background:var(--page-bg);cursor:default}
   .total{display:flex;justify-content:space-between;border-top:1px solid var(--page-line);padding:14px 4px 0;font-weight:600}
 
   /* 請店長推薦 */
-  #ask{font:inherit;font-weight:600;padding:10px 18px;border:0;border-radius:10px;background:var(--accent-fill);color:var(--on-accent);cursor:pointer}
+  #ask{font:inherit;font-weight:600;padding:10px 18px;border:0;border-radius:calc(10px * var(--corners));background:var(--accent-fill);color:var(--on-accent);cursor:pointer}
   #ask:hover{background:var(--accent-fill-hover)}
   #ask:disabled{background:var(--page-line);color:var(--page-ink2);cursor:default}
   button:focus-visible{outline:2px solid var(--page-mark);outline-offset:2px}
@@ -49,7 +50,7 @@
   .error{color:var(--page-bad);font-size:13px;margin-top:10px;overflow-wrap:anywhere}
   .answer:empty,.error:empty{margin:0}
   code{font-family:ui-monospace,Consolas,monospace;font-size:.92em;background:var(--accent-soft);color:var(--accent);
-       padding:1px 5px;border-radius:5px}
+       padding:1px 5px;border-radius:calc(5px * var(--corners))}
 </style>
 </head>
 <body>

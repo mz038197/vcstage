@@ -121,7 +121,7 @@ class Guard:
     def __init__(self, app, stage_port: int, rule=None, refuse=None):
         self._app, self._rule, self._refuse = app, rule or is_allowed, refuse or refusal
         stage = " ".join(f"http://{host}:{stage_port}" for host in ("127.0.0.1", "localhost"))
-        self._policy = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+        self._policy = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; "
                         f"base-uri 'none'; form-action 'none'; frame-ancestors {stage}")
 
     async def __call__(self, scope, receive, send) -> None:
