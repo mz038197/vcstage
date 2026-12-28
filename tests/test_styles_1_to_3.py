@@ -147,3 +147,8 @@ def test_the_steps_keep_the_page_and_explain_each_class():
     used = {name for style_name in STYLES for name in re.findall(r"\.([a-z]+)(?=[,{: ])", css_of(style_name))}
     assert used == set(re.findall(r"^\s*\| `([a-z]+)` \|", steps, re.MULTILINE))
     assert steps.index("先列清單") < steps.index("放進 CSS") < steps.index("逐項比對")
+
+
+def test_the_restore_takes_the_decoration_of_a_style_away():
+    restore = text_of(SKILL / "references" / "restore-look.md")
+    assert "風格結束" in restore and "`references/style-clean.md`" in restore
