@@ -32,7 +32,7 @@ from pydantic import BaseModel, field_validator
 
 from . import (agent_command, agent_details, agent_files, agent_list, agent_source, agent_window, agents_that_stay, chat_images,
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
-               chat_partner, db, env_key, my_tools,
+               chat_partner, db, env_key, look, my_tools,
                my_tools_page, page_hint,
                page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_chat_images, peas_client,
                peas_commands, peas_docs,
@@ -615,13 +615,23 @@ class NoCacheStatic(StaticFiles):
         return resp
 
 
-app.mount("/static", NoCacheStatic(directory=STATIC), name="static")
+class LookNoCache(NoCacheStatic, look.LookStatic):
+    """shell/static with look.css, the stylesheet of the 外觀."""
+
+
+app.mount("/static", LookNoCache(lambda: STAGE, directory=STATIC), name="static")
 app.mount("/stage", NoCacheStatic(directory=STAGE, html=True), name="stage")
 
 
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+
+# --- the 外觀 (docs/adr/0023): what is wrong in its file. The colours are in /static/look.css
+@app.get("/api/look")
+def look_problem():
+    return look.read(STAGE).for_screen()
 
 
 # --- status / settings

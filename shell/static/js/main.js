@@ -119,10 +119,12 @@ function onLoginChanged(){
 
 // --- stage scrollbars: the same thin scrollbars as the shell (style.css), on every stage page.
 // The student's pages do not have to copy this rule. color-scheme gives a dark track in dark mode.
+// A page with look.css has the color of the 外觀, and look.css wins with its color-scheme when the 外觀 is always light or
+// always dark. A page without it follows the computer, as its own colors do.
 const STAGE_SCROLLBARS = `:root{color-scheme:light dark}
 *{scrollbar-width:thin;scrollbar-color:transparent transparent}
-*:hover{scrollbar-color:#d9d8d5 transparent}
-@media (prefers-color-scheme:dark){*:hover{scrollbar-color:#333338 transparent}}`;
+*:hover{scrollbar-color:var(--page-scrollbar,#d9d8d5) transparent}
+@media (prefers-color-scheme:dark){*:hover{scrollbar-color:var(--page-scrollbar,#333338) transparent}}`;
 
 function styleStageScrollbars(){
   try {
@@ -146,6 +148,7 @@ async function applyStageVersion(v){
   if (v <= STAGE_SEEN) return;
   STAGE_SEEN = v;
   await loadPages();                  // pages.json may have changed too
+  loadLookProblem();
   if (!showPage()) reloadStage();     // a new page loads by itself; reload only the same page
 }
 
@@ -230,6 +233,7 @@ async function boot(){
   document.getElementById("tools-link").innerHTML = icon("tool") + "<span>我的工具</span>";
   await Promise.all([loadPages(), loadToolsPage()]);
   showPage();
+  loadLookProblem();
   window.addEventListener("hashchange", showPage);
   // Check the 連線狀態 again now and then. When the local program stopped, see if it is back.
   // On another computer the answer stays the same: do not ask again.

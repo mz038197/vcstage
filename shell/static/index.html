@@ -3,7 +3,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VCStage</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/static/css/style.css"></head>
+<link rel="stylesheet" href="/static/css/style.css">
+<link rel="stylesheet" href="/static/look.css"></head>
 <body>
 <nav id="nav">
   <!-- The VCStage wordmark (docs/adr/0001): the screen glyph stands in for the V.
@@ -22,6 +23,7 @@
 </nav>
 <div class="resizer" id="nav-resizer" title="拖曳調整選單寬度"></div>
 <main>
+  <div class="note" id="look-problem" role="status" hidden></div>
   <section class="view" id="view-stage">
     <iframe id="stage" src="/stage/index.html" title="舞台"></iframe>
   </section>
@@ -69,6 +71,7 @@
 <!-- Classic scripts, one shared global scope, no build step. main.js loads last. -->
 <script src="/static/js/util.js"></script>
 <script src="/static/tools/dom.js"></script>
+<script src="/static/js/look.js"></script>
 <script src="/static/js/lights.js"></script>
 <script src="/static/js/settings.js"></script>
 <script src="/static/js/agent-source.js"></script>
