@@ -9,12 +9,15 @@ import json
 import socket
 import threading
 import time
+from pathlib import Path
 
 import pytest
 from clients import this_computer
 from fake_platform import SILENT, FakePlatform
 
 from shell import mitac, server
+
+REPO = Path(__file__).resolve().parent.parent
 
 
 class FakeResponse:
@@ -284,6 +287,7 @@ def test_a_mock_reply_gives_the_canned_reply_and_done(mock_platform, monkeypatch
 def test_a_mock_reply_thinks_uses_a_tool_and_then_replies(mock_platform, monkeypatch):
     from shell import mock
     monkeypatch.setattr(mock, "STEP_SECONDS", 0)
+    monkeypatch.setattr(server, "ROOT", REPO)   # the mock tool is tools/add_note.py of the template
 
     messages = chat("幫我加一筆")
 

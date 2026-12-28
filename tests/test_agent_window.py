@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 from functools import partial
+from pathlib import Path
 
 import pytest
 import requests
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from shell import agent_command, agent_window, local_port, my_tools_page, server
 
+REPO = Path(__file__).resolve().parent.parent
 STAGE_PORT = 8790
 STAGE = "http://127.0.0.1:8790"
 FIELDS = {"name": "海盜店長", "purpose": "和客人聊天", "personality": "你是一位海盜。", "tools": "我的工具"}
@@ -419,6 +421,7 @@ def test_another_folder_and_a_later_start_have_their_window(tmp_path, agents, wi
         port.stop()
 
 
-def test_the_window_does_not_import_mcp():
+def test_the_window_does_not_import_mcp(monkeypatch):
+    monkeypatch.setattr(server, "ROOT", REPO)   # the other process imports shell from the real repo
     code = "import sys; from shell import agent_window; sys.exit('mcp' in sys.modules)"
     assert subprocess.run([sys.executable, "-c", code], cwd=server.ROOT, timeout=60).returncode == 0
