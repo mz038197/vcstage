@@ -29,7 +29,12 @@ def hard_to_read(colours: dict[str, dict[str, str]]) -> list[str]:
     return found
 
 
-look = read(Path("stage"))
-problems = look.for_screen()["items"] or hard_to_read(look.colours)
-print("\n".join(problems) or "外觀的設定沒有問題。")
-sys.exit(bool(problems))
+def problems_of(stage: Path) -> list[str]:
+    look = read(stage)
+    return look.for_screen()["items"] or hard_to_read(look.colours)
+
+
+if __name__ == "__main__":
+    problems = problems_of(Path("stage"))
+    print("\n".join(problems) or "外觀的設定沒有問題。")
+    sys.exit(bool(problems))

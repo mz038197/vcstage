@@ -26,11 +26,11 @@ description: >-
 | 「字型可愛一點」 | 不用。給他看幾種樣子 | `stage/look/` 的字型 | `references/look-json.md` |
 | 「圓一點、方一點」 | 不用 | `stage/look/` 的圓角 | `references/look-json.md` |
 | 「一直用深色」、「一直用淺色」 | 不用 | `stage/look/` 的深淺 | `references/look-json.md` |
-| 「做成像這個網站」 | 網址。要登入時，要一張截圖 | 先看 3 種樣子，再改 `stage/look/` 和 `DESIGN.md` | 還沒有 |
-| 「幫我選風格」 | 網頁是給誰看的、想要什麼感覺 | 先看 3 種樣子，再改 `stage/look/` 和 `DESIGN.md` | 還沒有 |
+| 「做成像這個網站」 | 網址。要登入時，要一張截圖 | 先看 3 種樣子，再改 `stage/look/` 和 `DESIGN.md` | `references/choose.md` |
+| 「幫我選風格」 | 網頁是給誰看的、想要什麼感覺 | 先看 3 種樣子，再改 `stage/look/` 和 `DESIGN.md` | `references/choose.md` |
 | 「外觀換回原本的」 | 先說會換掉什麼，等他同意 | `stage/look/` 換回原本的，`DESIGN.md` 的風格也換回來 | 只照 `references/restore-look.md` 做，不做下面的步驟 |
 
-- 做法寫「還沒有」時，告訴學生這一版還不能這樣選，現在可以從下面的「風格」挑一種，或一項一項換，例如顏色、字型和圓角。
+- 做法是 `references/choose.md` 時，先只照它做。學生選好以前，不做下面的步驟，專案也不會變。
 - 學生只說「換回原本的」，看不出是外觀還是壞掉的程式時，先問他是哪一件。程式壞了，照 vcstage skill 的「恢復原本的」做，外觀會留著。
 - 狀態燈、錯誤和警告的顏色有意思，不能換。改字、版面和藏起區塊不是外觀，照一般改網頁或改 `shell/` 的方法做。
 
@@ -47,7 +47,7 @@ description: >-
 | 「我要深色科技」 | 深藍底、亮藍色，資料排成清單。一直深色 | `references/style-tech.md` |
 | 「我要雜誌文青」 | 明體大標題、細線和留白，第一筆放大 | `references/style-magazine.md` |
 
-學生說的感覺很接近其中一種時，例如「像手工卡片」，先說出那一種的樣子，問他是不是這個。都不像時，告訴他現在有哪幾種。
+學生說的感覺很接近其中一種時，例如「像手工卡片」，先說出那一種的樣子，問他是不是這個。都不像時，告訴他現在有哪幾種，或照 `references/choose.md` 做 3 種樣子給他看。
 
 ## 步驟
 
