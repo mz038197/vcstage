@@ -1,6 +1,6 @@
 """登入後，在背景清一次留下來的臨時 Session（docs/design/page-question.md 第 3.3 節）。
 
-VCStage 當掉或斷網時，臨時 Session 會留在平台，學生看不到也刪不掉。
+VCStage 當掉、斷網或刪不掉網頁傳的圖片時，臨時 Session 會留在平台，學生看不到也刪不掉。
 清理失敗時只是略過：學生不用知道，登入狀態也不變。下次登入會再清一次。
 """
 
@@ -37,7 +37,8 @@ def _clean(client, find_apps: Callable[[], Iterable[tuple[int, int]]]) -> None:
             continue
         for session in sessions:
             try:
-                if _is_leftover(session, now):
+                # 先刪圖片。圖片可能還在時，留著 Session 到再下一次登入：只有它的事件有圖片的名字（docs/adr/0022）。
+                if _is_leftover(session, now) and client.delete_images(space, app_id, session["id"]):
                     client.delete_session(space, app_id, session["id"])
             except Exception:
                 pass

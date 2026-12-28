@@ -1,16 +1,18 @@
 """A 網頁提問 with 圖片 to an agent of Agent Builder (docs/adr/0008): what the platform gets, what VCStage refuses, and that
-the 圖片 go away with the 臨時 Session. The platform is a real local socket, and the images are made in test_chat_images.py."""
+the 圖片 go away with the 臨時 Session, or after a later login. The platform is a real local socket, and the images are made in test_chat_images.py."""
 
 import base64
 import threading
+import time
 
 import pytest
 from clients import another_computer, this_computer
 from fake_platform import HALF, SILENT
 from test_chat_images import PNG, WEBP, image
+from test_delete_chat_images import refuse
 from test_page_question_stop import ask, error, page, platform  # noqa: F401 (fixtures)
 
-from shell import chat_images, mock, page_question, server
+from shell import chat_images, mock, page_question, page_question_cleanup, server
 
 
 def names(platform):  # noqa: F811
@@ -133,6 +135,100 @@ def test_a_question_that_stops_before_it_was_sent_has_no_image_to_delete(platfor
     platform.may_create.set()
     assert platform.deleted.wait(5)
     assert platform.calls == ["create", "delete"] and platform.reads == []
+
+
+# --- an image that can still be on the platform keeps its Session, until the cleanup after a later login (docs/adr/0022)
+
+
+ARTIFACT, EVENTS = ("DELETE", "/artifacts/"), ("GET", "/events")
+
+
+def wait_for(calls, count):
+    deadline = time.monotonic() + 5
+    while len(calls) < count and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert len(calls) == count
+
+
+def leave_an_image(platform, call=ARTIFACT):  # noqa: F811
+    """Ask with an image while this call fails, so the image and its Session stay. It gives the id of the Session."""
+    tries = refuse(platform, *call, times=99)
+    response = ask(images=[image()])
+    assert (response.status_code, response.json()) == (200, {"answer": "配司康", "agent": None})
+    wait_for(tries, 2)   # VCStage tries two times
+    assert not platform.deleted.wait(0.3)
+    [left] = platform.sessions
+    return left
+
+
+@pytest.mark.parametrize("call", [ARTIFACT, EVENTS], ids=["delete", "events"])
+def test_the_session_stays_when_an_image_can_still_be_there(platform, call):  # noqa: F811
+    left = leave_an_image(platform, call)
+    assert "delete" not in platform.calls
+    assert len(platform.artifacts[left]) == 1
+    platform.chats[74] = [{"id": left, "lastUpdateTime": time.time()}, {"id": "stage-1", "lastUpdateTime": 1}]
+    assert [one["id"] for one in this_computer().get("/api/sessions").json()["sessions"]] == ["stage-1"]
+
+
+@pytest.fixture
+def login_again(platform, monkeypatch):  # noqa: F811
+    """Call it to log in when this Session is on the platform, with its last update this many minutes ago. It waits
+    for the cleanup."""
+    client = platform.client()
+    monkeypatch.setattr(client, "login", lambda email, password: None)
+    monkeypatch.setattr(server, "make_client", lambda base_url: client)
+    for name in ("BASE_URL", "EMAIL"):   # the login writes them
+        monkeypatch.setenv(f"MITAC_{name}", "")
+
+    def log_in(session_id, minutes=11):
+        platform.calls.clear()
+        platform.chats[74] = [{"id": session_id, "lastUpdateTime": time.time() - minutes * 60}]
+        response = this_computer().post("/api/login", json={
+            "base_url": "http://platform.test", "email": "student@example.com", "password": "x"})
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        for thread in threading.enumerate():
+            if thread.name == page_question_cleanup.THREAD_NAME:
+                thread.join(5)
+                assert not thread.is_alive()
+        assert this_computer().get("/api/status").json()["logged_in"] is True
+
+    return log_in
+
+
+def test_a_later_login_deletes_the_image_and_then_the_session(platform, login_again):  # noqa: F811
+    left = leave_an_image(platform)
+    [name] = names(platform)
+    platform.refuse = lambda method, path, body: None
+    login_again(left)
+    assert platform.calls == [f"delete {name}", "delete"]
+    assert all_is_gone(platform)
+
+
+@pytest.mark.parametrize("call", [ARTIFACT, EVENTS], ids=["delete", "events"])
+def test_the_session_stays_until_a_login_that_can_delete_the_image(platform, login_again, call):  # noqa: F811
+    left = leave_an_image(platform, call)
+    login_again(left)
+    assert platform.sessions == {left} and len(platform.artifacts[left]) == 1
+    platform.refuse = lambda method, path, body: None
+    login_again(left)
+    assert all_is_gone(platform)
+
+
+def test_the_cleanup_leaves_the_image_of_a_new_session(platform, login_again):  # noqa: F811
+    left = leave_an_image(platform)
+    platform.refuse = lambda method, path, body: None
+    login_again(left, minutes=9)
+    assert platform.calls == [] and platform.sessions == {left} and len(platform.artifacts[left]) == 1
+
+
+def test_the_cleanup_deletes_an_old_session_with_no_image(platform, login_again):  # noqa: F811
+    tries = refuse(platform, "DELETE", "/sessions/", times=99)
+    assert ask().status_code == 200
+    wait_for(tries, 1)
+    [left] = platform.sessions
+    platform.refuse = lambda method, path, body: None
+    login_again(left)
+    assert platform.calls == ["delete"] and platform.sessions == set()
 
 
 # --- 模擬模式
