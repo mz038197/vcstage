@@ -149,6 +149,14 @@ def test_the_steps_keep_the_page_and_explain_each_class():
     assert steps.index("先列清單") < steps.index("放進 CSS") < steps.index("逐項比對")
 
 
+def test_a_new_page_gets_the_style_too_and_design_md_says_the_new_name():
+    pages = part_of(text_of(SKILL / "references" / "pages.md"), "## 網頁怎麼寫")
+    assert "風格結束" in pages and "`references/styles.md`" in pages
+    sentence = "也就是「乾淨簡單」"   # styles.md quotes it, so the Coding Agent finds it in DESIGN.md
+    assert sentence in part_of(text_of(REPO / "DESIGN.md"), "## 現在的風格")
+    assert sentence in part_of(text_of(SKILL / "references" / "styles.md"), "## 3. 改 `DESIGN.md`")
+
+
 def test_the_restore_takes_the_decoration_of_a_style_away():
     restore = text_of(SKILL / "references" / "restore-look.md")
     assert "風格結束" in restore and "`references/style-clean.md`" in restore
