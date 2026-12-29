@@ -18,6 +18,7 @@ shell/
 stage/
 tools/
 .agents/skills/
+.claude/skills/competition-docs/
 # These four skills are for JavaScript projects.
 !.agents/skills/migrate-to-shoehorn/
 !.agents/skills/scaffold-exercises/

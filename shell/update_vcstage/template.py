@@ -10,7 +10,7 @@ from packages import LOCK, PYPROJECT, Merge, merge
 from repo import GitError, Stop, git, head, is_root, names, text
 
 VERSION = "vcstage-version.json"
-FOLDERS = ("shell/", ".agents/skills/")
+FOLDERS = ("shell/", ".agents/skills/", ".claude/skills/")
 SKILL = ".agents/skills/vcstage/"   # the project always gets the new one, because it protects the data of the student
 FILES = {"stage/db.js", "stage/agent.js", "stage/ai.js", "SETUP.md", "tools/README.md", "agents/README.md", "pyproject.toml",
          "uv.lock", ".mcp.json", ".gitignore", ".gitattributes", ".env.example"}
