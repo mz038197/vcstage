@@ -4,6 +4,7 @@ fake_peas.py calls it."""
 
 import json
 import os
+import threading
 import time
 from datetime import datetime, timedelta
 
@@ -32,6 +33,13 @@ def vans(peas, monkeypatch):  # noqa: F811
     fake.answers["web_search"] = '{"results": [{"title": "藍鯨"}]}'
     yield fake
     fake.close()
+    end = time.monotonic() + 6
+    while time.monotonic() < end:
+        left = [thread for thread in threading.enumerate()
+                if thread.is_alive() and thread.name.endswith("(process_request_thread)")]
+        if not left:
+            break
+        left[0].join(0.05)
 
 
 @pytest.fixture

@@ -27,6 +27,13 @@ def platform(tmp_path, monkeypatch):
     fake = FakePlatform()
     monkeypatch.setattr(server.STATE, "client", fake.client())
     yield fake
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        left = [thread for thread in threading.enumerate()
+                if thread.is_alive() and getattr(getattr(thread, "_target", None), "__name__", "") == "_run"]
+        if not left:
+            break
+        left[0].join(0.05)
     fake.stop()
 
 
