@@ -5,12 +5,12 @@ const sameNames = (one, other) => one === null || other === null ? one === other
   : one.length === other.length && one.every(name => other.includes(name));
 
 function makeTicks({groups, note, details: why}){
-  const begin = {}, now = {}, boxes = [], counts = {}, lists = {};
+  const begin = {}, now = {}, boxes = [], folds = {}, lists = {};
   const part = {canChange: groups !== null, onChange: null, onAuthorize: null};
   for (const one of groups || []) begin[one.mcp_id] = now[one.mcp_id] = one.ticked;
 
   function count(id){
-    counts[id].textContent = now[id] === null ? "" : now[id].length ? `勾了 ${now[id].length} 個` : "沒有勾";
+    folds[id].count(now[id] === null ? "平台沒有寫勾了哪些" : tickedCount(now[id].length));
   }
 
   function tick(id, name, on){
@@ -21,10 +21,16 @@ function makeTicks({groups, note, details: why}){
     if (part.onChange) part.onChange();
   }
 
+  // The tools that are ticked, and that nobody can read now.
+  function lostOf(one){
+    const id = one.mcp_id, can = one.tools.map(tool => tool.name);
+    return [...new Set([...(begin[id] || []), ...(now[id] || [])])].filter(name => !can.includes(name));
+  }
+
   // The ticked tools come first, as they were when the window opened. So no tool moves while the student ticks.
   function drawTools(one){
-    const id = one.mcp_id, first = begin[id] || [], can = one.tools.map(tool => tool.name);
-    const lost = [...new Set([...first, ...(now[id] || [])])].filter(name => !can.includes(name)).map(name => ({name, about: "現在讀不到", lost: true}));
+    const id = one.mcp_id, first = begin[id] || [];
+    const lost = lostOf(one).map(name => ({name, about: "現在讀不到", lost: true}));
     const isFirst = tool => first.includes(tool.name);
     const all = [...lost, ...one.tools.filter(isFirst), ...one.tools.filter(tool => !isFirst(tool))];
     lists[id].replaceChildren(...all.map(tool => {
@@ -44,16 +50,16 @@ function makeTicks({groups, note, details: why}){
 
   function drawGroup(one){
     const id = one.mcp_id;
-    counts[id] = el("span", {class: "no"});
     lists[id] = el("div", {class: "ticks"});
-    count(id);
     drawTools(one);
-    return el("div", {class: "group", role: "group", "aria-label": one.name},
-      el("div", {class: "grouphead"}, el("h3", {}, one.name), counts[id]),
+    folds[id] = makeFold(id, one.name, one.help || lostOf(one).length > 0,
       ...(one.careful ? [el("p", {class: "small"}, "日曆、寄信和 Discord 的工具，不會先問你。")] : []),
       ...(one.ticked === null ? [el("p", {}, el("b", {}, UNCLEAR), "你不勾，就不會動它。你勾了，就只用你勾的。")] : []),
       ...(one.note ? [one.authorize ? el("div", {class: "row"}, el("p", {}, one.note), toStep3(id)) : el("p", {}, one.note)] : []),
       ...details(one.details), lists[id]);
+    boxes.push(folds[id].button);
+    count(id);
+    return folds[id].element;
   }
 
   const nothing = groups && !groups.length && !note ? "這個 Space 還沒有 MCP 工具。" : note;

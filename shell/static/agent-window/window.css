@@ -97,11 +97,18 @@ body{background:rgba(0,0,0,.42);padding:20px;overflow-y:auto}   /* VCStage stays
 .members{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
 .members .save{max-width:100%;text-align:left;overflow-wrap:anywhere}
 
-/* the tools of an agent (ticks.js) */
+/* the tools of an agent (fold.js, ticks.js) */
 .win .group{border:1px solid var(--line);border-radius:calc(8px * var(--corners));margin-top:8px;padding:9px 12px}
-.grouphead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
-.win .grouphead h3{font-size:13.5px;font-weight:650;margin:0;color:var(--ink);min-width:0;overflow-wrap:anywhere}
-.grouphead .no{white-space:nowrap;font-size:12.5px;color:var(--ink2)}
+.group h3{margin:0;font-size:inherit}
+.unfold{display:block;width:calc(100% + 24px);margin:-9px -12px;padding:9px 12px 9px 30px;position:relative;text-align:left;font:inherit;
+  color:var(--ink);background:none;border:0;border-radius:calc(8px * var(--corners));cursor:pointer;overflow-wrap:anywhere}
+.unfold::before{content:"";position:absolute;left:13px;top:16px;width:6px;height:6px;border:solid var(--ink2);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.unfold[aria-expanded=true]::before{left:11px;top:14px;transform:rotate(135deg)}
+.unfold:hover:not(:disabled){background:var(--line)}
+.unfold:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.unfold .name{font-size:13.5px;font-weight:650}
+.unfold .no{font-size:12.5px;color:var(--ink2)}
+.unfold[aria-expanded=true]{margin-bottom:0}
 .win .group p{font-size:12.5px;margin:4px 0 0}
 .win .group .careful{margin-top:8px}
 .win .group .careful p{margin:0 0 4px;color:inherit}

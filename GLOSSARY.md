@@ -114,7 +114,7 @@ A model service that is set up in the Space. Normally the teacher adds it. An `l
 _Avoid_: 模型 (a provider can have several), 供應商, API key
 
 **建立記錄** (creation record):
-What the project remembers about one agent that it made: which agent and App on the platform, and what was sent last. VCStage changes the name, the purpose and the personality of an agent, and deletes an agent, only when it has such a record. When it began to make an agent and could not finish, it can only finish that work first. When the project has no record for the current Space, the copy on this computer counts. An agent without this record can be used here. If its type is `llm` and VCStage understands its settings, it can also get other tools and another provider. The record does not say who made the agent.
+What the project remembers about one agent that it made: which agent and App on the platform, and what was sent last. VCStage changes the name, the purpose and the personality of an agent only when it has such a record. A delete of an agent of this project needs the record too. The student can also delete an agent that was made somewhere else, without a record, when the account can read and delete it and VCStage finds nothing that uses it. When it began to make an agent and could not finish, it can only finish that work first. When the project has no record for the current Space, the copy on this computer counts. An agent without this record can be used here. If its type is `llm` and VCStage understands its settings, it can also get other tools and another provider. The record does not say who made the agent.
 _Avoid_: agent 名單 (that is what the project can use), log, 歷史紀錄
 
 **確認視窗** (confirmation window):

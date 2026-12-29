@@ -202,5 +202,5 @@ def no_server(server: str, why: str) -> str:
 
 def no_tools(server: str, ids: list[str]) -> str:
     """What the student reads about tools that servers() named and the server does not have."""
-    names = "、".join(f"「{peas_vans_mcp.name_of(id)}」" for id in ids)
+    names = "、".join(f"「{id}」" for id in ids)
     return f"「{MISSING[server][0]}」現在沒有{names}，所以 agent 不能用。其他的照常。請告訴老師。"

@@ -214,7 +214,7 @@ const tests = {
   async my_tools_is_one_switch(){
     plan = tools(true);
     await open("#do=agent&file=captain");
-    assert.match(text(), /我的工具可以用我的工具/);
+    assert.match(text(), /我的工具 · 已勾 1 個可以用我的工具/);
     assert.equal(page.win.all.filter(one => one.tag === "input").length, 1);
     noAgentBuilder();
     assert.equal(button("儲存").disabled, true);
@@ -316,7 +316,7 @@ const tests = {
   // Another tab changed the agent 來源 while this window was open.
   async a_window_of_the_other_source_shows_the_tools_of_that_source(){
     const there = { ...AGENT, agent_id: 5, tools: { note: null, details: null, groups: [{ mcp_id: 1, name: "vans-mcp", ticked: ["send_mail"],
-      tools: [{ name: "send_mail", about: "" }], note: null, authorize: false, careful: false, details: null }] } };
+      tools: [{ name: "send_mail", about: "" }], note: null, help: false, authorize: false, careful: false, details: null }] } };
     for (const [first, then, shows] of [[tools(true), base("agent", { source: undefined, agent: there }), /vans-mcp.*send_mail/],
                                         [base("agent", { source: undefined, agent: there }), tools(true), /可以用我的工具/]]){
       plan = first;
@@ -366,6 +366,22 @@ const tests = {
   },
 
   // docs/adr/0014: a ticked tool runs without a question, so the student reads the warning before 儲存.
+  async the_groups_are_folded_and_a_missing_agreement_opens_its_group(){
+    const folds = () => page.win.all.filter(one => (one.attributes.class || "") === "unfold").map(one => [one.textContent, one.attributes["aria-expanded"]]);
+    plan = computer(true, true, false);
+    await open("#do=agent&file=captain");
+    assert.deepEqual(folds(), [["我的工具 · 已勾 1 個", "false"], ["這台電腦 · 已勾 1 個", "false"]]);
+    mark("執行指令");
+    assert.equal(folds()[1][0], "這台電腦 · 已勾 2 個");
+    plan = computer(false, true, false);   // the tick came with git
+    await open("#do=agent&file=captain");
+    assert.deepEqual(folds().map(([, isOpen]) => isOpen), ["false", "true"]);
+    plan = tools(true);
+    plan.agent.tools.groups[0].note = "這次接不上「我的工具」。";
+    await open("#do=agent&file=captain");
+    assert.equal(folds()[0][1], "true");
+  },
+
   async a_tick_with_a_warning_shows_it_also_together_with_other_ticks(){
     const one = (id, warning, on = false) => ({ id, name: id, about: "", warning, on });
     plan = tools(true, one("search", null), one("mail", "寄出去就收不回來。"), one("see", "日曆會送給模型。"), one("find", "日曆會送給模型。"), one("old", "早就勾了。", true));

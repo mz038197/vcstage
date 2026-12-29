@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-from . import agent_files
+from . import agent_files, peas_vans_mcp
 from .agent_tools import VANS_MCP_HOST, host_of
 from .agent_work import Desk, Stop
 from .mitac import AuthError, ForbiddenError, MitacError
@@ -37,8 +37,9 @@ OTHER = "其他設定"   # one that VCStage does not know: the student does not 
 
 
 def groups(client, space: int, agent: dict) -> dict:
-    """{groups, note, details}. groups: [{mcp_id, name, ticked, tools: [{name, about}], note, authorize, careful, details}],
-    or None when the student cannot tick here. authorize: the student can repair it in step 3. A server that does not answer has a note, and the other groups are complete."""
+    """{groups, note, details}. groups: [{mcp_id, name, ticked, tools: [{name, about}], note, help, authorize, careful, details}],
+    or None when the student cannot tick here. authorize: the student can repair it in step 3. A server that does not answer has a note, and the other groups are complete.
+    about: Chinese for the tools of vans-mcp that VCStage knows, else the text of the platform. help: something is wrong, so the group is open."""
     ticks = ticks_of(agent)
     if ticks is None:
         return {"groups": None, "note": NOT_UNDERSTOOD, "details": None}
@@ -51,7 +52,7 @@ def groups(client, space: int, agent: dict) -> dict:
         note, details = NO_SERVERS, error.details
     here = {server["id"] for server in servers}
     lost = [{"mcp_id": number, "name": f"MCP {number}", "ticked": names, "tools": [], "careful": False, "details": None,
-             "note": NOT_IN_SPACE, "authorize": False} for number, names in ticks.items() if number not in here]
+             "note": NOT_IN_SPACE, "help": True, "authorize": False} for number, names in ticks.items() if number not in here]
     with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
         read = list(pool.map(lambda server: group_of(client, space, server, ticks.get(server["id"], [])), servers))
     return {"groups": read + lost, "note": note, "details": details}
@@ -69,10 +70,13 @@ def group_of(client, space: int, server: dict, ticked: list[str] | None) -> dict
             note = AUTHORIZE_FIRST
         else:
             note, details = NO_ACCESS if isinstance(error, ForbiddenError) else BROKEN, error.details
+    is_vans = host_of(server.get("url")) == VANS_MCP_HOST
     abouts = {tool["name"]: next((line for line in tool["about"].splitlines() if line.strip()), "") for tool in tools}
+    if is_vans:
+        abouts |= {name: peas_vans_mcp.BY_ID[name].about for name in abouts if name in peas_vans_mcp.BY_ID}
     return {"mcp_id": server["id"], "name": server.get("mcp_name") or f"MCP {server['id']}", "ticked": ticked,
             "tools": [{"name": name, "about": one_line(about, ABOUT_CHARS)} for name, about in abouts.items()],
-            "note": note, "authorize": note == AUTHORIZE_FIRST, "details": details, "careful": host_of(server.get("url")) == VANS_MCP_HOST}
+            "note": note, "help": note not in (None, NOTHING_IN_IT), "authorize": note == AUTHORIZE_FIRST, "details": details, "careful": is_vans}
 
 
 def ticks_of(agent: dict) -> dict[int, list[str] | None] | None:

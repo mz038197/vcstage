@@ -190,18 +190,11 @@ def test_the_window_says_when_the_chat_on_the_right_is_with_it(made):
 # --- who may be deleted
 
 
-def test_an_agent_without_a_record_has_no_button_and_the_entry_refuses(made):
-    number, app = made.platform._do("POST", "/api/v1/spaces/2/agents", {}, {"name": "teacher"})[1]["id"], 81
-    made.platform.apps[app]["parent_agent_id"] = number
-    names = made.project.names()
-    names["agents"].append({"name": "老師", "purpose": "", "app_id": app, "app_name": "quiz_teacher", "agent_id": number,
-                            "agent_name": "teacher"})
-    (made.project.root / "agents.json").write_text(json.dumps(names), encoding="utf-8")
+def test_an_agent_that_is_not_on_the_platform_yet_has_no_button_and_the_entry_refuses(made):
     (made.project.root / "agents" / "new.md").write_text("---\n名字：新的\n用途：試\n---\n你好\n", encoding="utf-8")
-    assert [button["do"] for name in ("老師", "新的") for button in row(name, check=False)["buttons"]].count("delete") == 0
-    for given in ({"file": None, "name": "老師", "agent_id": number}, {"file": "new"}):
-        result = made.nothing_changed(lambda: made.project.ask_window("window/plan", do="delete", **given))
-        assert (result["ok"], result["code"]) == (False, "not_yours")
+    assert "delete" not in [button["do"] for button in row("新的", check=False)["buttons"]]
+    result = made.nothing_changed(lambda: made.project.plan("delete", "new"))
+    assert (result["ok"], result["code"]) == (False, "not_yours")
 
 
 def test_a_half_made_agent_is_not_deleted(made):

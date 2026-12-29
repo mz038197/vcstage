@@ -70,7 +70,32 @@ def test_each_mcp_of_the_space_is_a_group(teacher):
         ("vans-mcp", ["web_search", "old_tool"], True, None), ("校園資料", ["school_news"], False, None),
         ("社團公告板", [], False, None)]
     assert names(groups[0]) == [*MY, "web_search", "send_email"]   # old_tool: nobody can read it now
-    assert groups[0]["tools"][2]["about"] == "上網找資料"
+
+
+def test_a_tool_of_vans_mcp_has_its_english_name_and_a_chinese_text(teacher, platform):
+    english = {"name": "web_search", "description": "Search the web and get titles."}
+    platform.mcp_tools[3] = [english, {"name": "bash", "description": "Run one command in Git Bash."},
+                             {"name": "my_order_snack", "description": "登記點心"}]
+    platform.mcp_tools[8] = [english]
+    vans, club = group(look(teacher), 3), group(look(teacher), 8)
+    assert [tool["name"] for tool in vans["tools"]] == ["web_search", "bash", "my_order_snack"]
+    search, command, mine = (tool["about"] for tool in vans["tools"])
+    assert "要老師開放" in search and "VansPod" in command and "專案外" in command and mine == "登記點心"   # VCStage does not know that one
+    assert club["tools"][0]["about"] == "Search the web and get titles."   # another MCP
+
+
+@pytest.mark.parametrize("failure, helps", [((428, {}), True), ((503, {}), True), ((403, {}), True), (None, False)])
+def test_a_group_with_a_problem_says_that_it_needs_help(teacher, platform, failure, helps):
+    if failure:
+        platform.failures["GET", "/mcp_servers/3/tools"] = failure
+    vans = group(look(teacher), 3)
+    assert vans["help"] is helps and group(look(teacher), 8)["help"] is False
+
+
+def test_an_mcp_with_no_tools_needs_no_help(teacher, platform):
+    platform.mcp_tools[8] = []
+    club = group(look(teacher), 8)
+    assert (club["note"], club["help"]) == ("它現在沒有工具。", False)
 
 
 @pytest.mark.parametrize("failure, note", [

@@ -8,7 +8,7 @@
 const AGREE = "我看過了，我同意";
 function makePeasTools({groups, note, skills}){
   const ticks = (groups || []).flatMap(one => one.ticks), boxes = {}, warnings = [];
-  const begin = Object.fromEntries(ticks.map(one => [one.id, one.on])), now = {...begin};
+  const begin = Object.fromEntries(ticks.map(one => [one.id, one.on])), now = {...begin}, folds = [];
   const part = {canChange: groups !== null, onChange: null};
   const nameOf = id => id === "agree" ? AGREE : (ticks.find(one => one.id === id) || {name: id}).name;
   const careful = (groups || []).find(one => one.warning), asks = !!careful && !careful.warning.agreed;
@@ -30,7 +30,17 @@ function makePeasTools({groups, note, skills}){
       .map(text => el("p", {class: "careful"}, text))));
     return place;
   }
-  const showWarnings = () => warnings.forEach(show => show());
+  const showWarnings = () => warnings.forEach(show => show());   // and the counts
+
+  function drawGroup(one){
+    const fold = makeFold(one.name, one.name, !!one.note || one === careful && asks && isOn(), ...(one.note ? [el("p", {}, one.note)] : []),
+      el("div", {class: "ticks"}, ...one.ticks.map(drawTick)), ...(one === careful ? [drawAgreement()] : []), drawWarnings(one));
+    const count = () => fold.count(tickedCount(one.ticks.filter(tick => now[tick.id]).length));
+    folds.push(fold.button);
+    warnings.push(count);
+    count();
+    return fold.element;
+  }
 
   function drawTick(one){
     const box = boxes[one.id] = el("input", {type: "checkbox", onchange: () => {
@@ -49,15 +59,13 @@ function makePeasTools({groups, note, skills}){
   }
 
   const element = el("div", {class: "part"}, el("h2", {}, "工具"), ...(note ? [el("p", {}, note)] : []), drawSkills(skills),
-    ...(groups || []).map(one => el("div", {class: "group", role: "group", "aria-label": one.name},
-      el("div", {class: "grouphead"}, el("h3", {}, one.name)), ...(one.note ? [el("p", {}, one.note)] : []),
-      el("div", {class: "ticks"}, ...one.ticks.map(drawTick)), ...(one === careful ? [drawAgreement()] : []), drawWarnings(one))));
+    ...(groups || []).map(drawGroup));
   if (!groups) return Object.assign(part, {element});
 
   const line = (id, on, mark) => el("p", {}, `${nameOf(id)}：`, mark ? el("mark", {}, on ? "開" : "關") : on ? "開" : "關");
   return Object.assign(part, {
     element,
-    lock(on){ for (const box of Object.values(boxes)) box.disabled = on; if (asks) agree.disabled = on; },
+    lock(on){ for (const box of [...Object.values(boxes), ...folds]) box.disabled = on; if (asks) agree.disabled = on; },
     changed: () => Object.keys(now).some(id => now[id] !== begin[id]) || agrees(),
     lacks: () => asks && !agrees() && careful.ticks.some(one => now[one.id] && !begin[one.id]) ? `還沒有同意「${careful.name}」的警告` : "",
     changes: () => ({...Object.fromEntries(Object.entries(now).filter(([id, on]) => on !== begin[id])), ...(agrees() ? {agree: true} : {})}),

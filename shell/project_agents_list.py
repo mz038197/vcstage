@@ -44,6 +44,7 @@ MADE_STATES = {
     "latest": ("", ""),
 }
 CONNECTED_STATES = {
+    "half_deleted": ("刪到一半", "上次沒有刪完。"),
     "not_connected": ("還沒接上", "網頁寫了這個名字，但是還沒有接上。"),
     "not_chosen": ("還沒接上", "這個 Space 裡還沒有選它是誰。"),
     "no_access": ("你的帳號看不到它", "請問組員，或換一個。"),
@@ -55,7 +56,8 @@ CONNECTED_STATES = {
     "ready": ("", "別的地方做的。它的個性請到 Agent Builder 改。"),
 }
 # state: the buttons of a row, as (text, the "do" of the window). "send" is the main button of a row.
-# A state that is not here has no button that changes the agent. Only an agent with a 建立記錄 has 修改 and 刪除.
+# A state that is not here has no button that changes the agent. Only an agent with a 建立記錄 has 修改. An agent from
+# somewhere else gets 刪除 in its window (agent_details.py).
 EDIT, DELETE = ("修改", "edit"), ("刪除", "delete")
 BUTTONS = {
     "not_sent": [("看內容並建立", "send")],
@@ -77,7 +79,9 @@ BUTTONS = {
 # The buttons of a connected agent, as (text, do, want). want: agent_work.Asked. The first one is the main button.
 MAKE, CHOOSE = ("建立 agent", "create", None), ("從 Space 選一個", "connect", "choose")
 REPLACE = ("換一個 agent", "connect", "choose")
+PUT_BACK = "put_back"
 CONNECTED_BUTTONS = {
+    "half_deleted": [("繼續刪除", "delete", None), ("接回去", "delete", PUT_BACK)],
     "not_connected": [MAKE, CHOOSE],
     "not_chosen": [CHOOSE, MAKE],
     "no_access": [REPLACE],
@@ -134,7 +138,7 @@ class Row:
         return self.agent_id if self.agent_id is not None else (self.work or {}).get("agent_id")   # it is only half made
 
     def allows(self, code: str, do: str) -> bool:
-        """Not each row of the state has the button."""
+        """Not each row of the state has the button. Only for an agent of this project."""
         if code == "half_deleted":
             return do == "delete" or not self.agent_deleted
         return do != "delete" or self.record is not None and "other_space" not in self.states
@@ -152,7 +156,8 @@ class Row:
             text = no_parent_text(self.name)
         action = self.missing_parent_action() if code == "no_parent" else code
         buttons = [{"text": text, "do": do} for text, do in BUTTONS.get(action, []) if self.allows(code, do)] if self.file is not None \
-            else [{"text": text, "do": do, "want": want} for text, do, want in CONNECTED_BUTTONS.get(action, [])]
+            else [{"text": text, "do": do, "want": want} for text, do, want in CONNECTED_BUTTONS.get(action, [])
+                  if want != PUT_BACK or not self.agent_deleted]
         return {"file": self.file, "name": self.name, "purpose": self.purpose, "agent_id": self.agent_id,
                 "app_id": self.app_id, "state": code, "agent_state": agent_state.of(code, self.answered, not self.provider_gone),
                 "label": label, "text": text or self.text, "notes": self.notes, "details": self.details,
@@ -179,7 +184,8 @@ def from_files(place: Place, agents: dict | None, found: Found = Found()) -> lis
 
 
 def read_rows(place: Place, agents: dict | None) -> list[Row]:
-    """The agents that this project made, sorted by file, and then the connected ones in the order of the 名單."""
+    """The agents that this project made, sorted by file, and then the connected ones in the order of the 名單. At the end,
+    the ones from somewhere else whose 刪除 stopped in the middle."""
     settings, records = agent_files.read_all(place.root), agent_files.read_records(place.root)
     work = {item["file"]: item for item in agent_files.all_work(place) if isinstance(item.get("file"), str)
             and (agents is None or item.get("space_id") == agents["space_id"])}
@@ -195,7 +201,24 @@ def read_rows(place: Place, agents: dict | None) -> list[Row]:
         row.only_copy = record is not None and file not in records
         rows.append(row)
     mine = list(entries.values())
-    return rows + [connected_row(entry) for entry in (agents or {"agents": []})["agents"] if entry not in mine]
+    connected = [connected_row(entry) for entry in (agents or {"agents": []})["agents"] if entry not in mine]
+    return rows + with_half_deleted(connected, place, agents)
+
+
+def with_half_deleted(rows: list[Row], place: Place, agents: dict | None) -> list[Row]:
+    """Only 繼續刪除 and 接回去 help these agents, so each one has a row, also when it is not in the 名單."""
+    rows = list(rows)
+    for work in agent_files.all_work(place):
+        if work.get("kind") != "delete" or "file" in work or agents and work["space_id"] != agents["space_id"]:
+            continue
+        row = next((row for row in rows if same_agent(vars(row), work)), None)
+        if row is None:
+            row = Row(work["sent"]["name"], "", None, work["agent_id"], work["app_id"], work["platform_name"],
+                      reachable=True, in_space=True)
+            rows.append(row)
+        row.agent_id, row.work, row.agent_deleted = work["agent_id"], work, work["agent_deleted"]   # an old 名單 has only the App
+        row.states.add("half_deleted")
+    return rows
 
 
 def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dict | None, entry: dict | None,
@@ -285,7 +308,7 @@ def row_of(rows: list[Row], name: str) -> Row | None:
     listed = next((row for row in rows if row.listed and row.name == name),
                   next((row for row in rows if name in row.other_names), None))
     return listed or next((row for row in rows if row.settings and row.settings.name == name),
-                          next((row for row in rows if not row.listed and row.name == name), None))
+                          next((row for row in rows if not row.listed and not row.in_space and row.name == name), None))
 
 
 def other_pages(agents: dict | None, found: Found) -> dict:

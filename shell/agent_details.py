@@ -21,7 +21,7 @@ from .platform_errors import CHECK_AGENT
 from .project_agents_list import CONNECTED_STATES, DELETE, EDIT, NO_ANSWER, Row
 
 OWN_BUTTONS = {EDIT: "修改個性", DELETE: "刪除"}   # the others repair something, or send a change
-MADE_ELSEWHERE = "別的地方做的。這裡可以換它的工具和模型，其他的請到 Agent Builder 改。"
+MADE_ELSEWHERE = "別的地方做的。這裡可以換它的工具和模型，也可以刪除。其他的請到 Agent Builder 改。"
 UNHEALTHY = "Agent Builder 檢查過，它現在不能聊天。"
 CHANGE_IT = "請先在這個視窗換別的{}。還是不行時，請到 Agent Builder 看。"   # what the student can change here
 LOOK_INSIDE = "請按裡面的 agent 的名字，看是哪一個不能聊天。都正常時，請到 Agent Builder 看。"
@@ -213,7 +213,8 @@ def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: boo
     gone: "provider" or "model", when the agent uses one that is not there any more (agent_model.gone). Then somebody must
     repair it, also when the health check does not see it. fix: {what, text}, the button that goes to the field for it.
     can_change: what the student can change in this window, as the student knows it.
-    next: what is wrong or left to do, and the buttons for it, or None. mine: the buttons of an agent of this project.
+    next: what is wrong or left to do, and the buttons for it, or None. mine: 修改個性 and 刪除. An agent from somewhere
+    else has only 刪除, and only when this account can read it: else nobody can check who uses it.
     Each button is {text, ask}: ask is the address of its window."""
     listed, has_name = row.shown(), row.listed or "not_connected" in row.states
     whole = row.on_platform if is_there(row) else None
@@ -227,6 +228,10 @@ def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: boo
                and (one.get("want") != "choose" or has_name)]   # it gives another agent to a name of this project
     # The text of an agent that is fine says where it was made. The window says that at another place.
     is_fine = listed["state"] in ("ready", "latest", "unknown") and not buttons
+    mine = [{"text": OWN_BUTTONS[key], "ask": address(row, one)} for one in listed["buttons"]
+            if (key := (one["text"], one["do"])) in OWN_BUTTONS]
+    if row.file is None and whole and "half_deleted" not in row.states:
+        mine = [{"text": OWN_BUTTONS[DELETE], "ask": {"do": "delete", "agent_id": whole["id"]}}]
     return {
         "name": row.name, "purpose": row.purpose, "agent_id": row.agent_id, "file": row.file,
         "agent_state": agent_state.of(listed["state"], row.answered, healthy),
@@ -237,8 +242,7 @@ def shown(desk: Desk, space: int | None, rows: list[Row], row: Row, healthy: boo
         "details": row.details or details, "to_copy": listed["to_copy"], "rename": row.rename,
         **{key: listed[key] for key in ("pages", "unnamed_pages", "maybe_pages", "unloaded_files")},
         "use_text": space_agents.use_text(row.name, row.agent_id) if is_there(row) else None,
-        "mine": [{"text": OWN_BUTTONS[key], "ask": address(row, one)} for one in listed["buttons"]
-                 if (key := (one["text"], one["do"])) in OWN_BUTTONS],
+        "mine": mine,
         "type": whole and ("llm" if space_agents.is_llm(whole) else whole["type"]), "members": inside,
     }
 
@@ -247,6 +251,8 @@ def address(row: Row, one: dict) -> dict:
     """The window of this button, as the address of the 確認視窗 names it."""
     if row.file is not None:
         return {"do": one["do"], "file": row.file}
+    if one["do"] == "delete":   # its name can also be of another agent
+        return {"do": "delete", "agent_id": row.agent_id, **({"want": one["want"]} if one["want"] else {})}
     if not row.listed and "not_connected" not in row.states:   # the project has no name for it
         return {"do": one["do"], "agent_id": row.agent_id}
     return {"do": one["do"], "name": row.name, **({"want": one["want"]} if one["want"] else {})}

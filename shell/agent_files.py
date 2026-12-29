@@ -571,8 +571,8 @@ def is_saved_version(work: dict | None, version: str | None) -> bool:
 
 def put_work(place: Place, work: dict) -> None:
     """Remember half-done work before the next step. It takes the place of the older work for the same file
-    and Space. A prepare has no file: there the agent on the platform counts."""
-    put(place, "work", {**work, **place.fields()}, ("space_id", "file") if "file" in work else PREPARE_KEYS)
+    and Space. A prepare, and a delete of an agent from somewhere else, have no file: there the agent on the platform counts."""
+    put(place, "work", {**work, **place.fields()}, ("space_id", "file") if "file" in work else NUMBER_KEYS)
 
 
 def remove_work(place: Place, file: str, space_id: int | None = None) -> None:
@@ -581,21 +581,29 @@ def remove_work(place: Place, file: str, space_id: int | None = None) -> None:
     change_made(place.root, change)
 
 
-PREPARE_KEYS = ("kind", "space_id", "agent_id")
+NUMBER_KEYS = ("kind", "space_id", "agent_id")
 
 
-def is_prepare(item: dict, space_id: int, agent_id: int) -> bool:
-    return tuple(item.get(key) for key in PREPARE_KEYS) == ("prepare", space_id, agent_id)
+def is_by_number(item: dict, kind: str, space_id: int, agent_id: int) -> bool:
+    return "file" not in item and tuple(item.get(key) for key in NUMBER_KEYS) == (kind, space_id, agent_id)
 
 
 def find_prepare(place: Place, space_id: int, agent_id: int) -> dict | None:
     """The half-done 準備好 of an agent that was made somewhere else, or None (section 11.6)."""
-    return next((item for item in all_work(place) if is_prepare(item, space_id, agent_id)), None)
+    return find_by_number(place, "prepare", space_id, agent_id)
+
+
+def find_by_number(place: Place, kind: str, space_id: int, agent_id: int) -> dict | None:
+    return next((item for item in all_work(place) if is_by_number(item, kind, space_id, agent_id)), None)
 
 
 def remove_prepare(place: Place, space_id: int, agent_id: int) -> None:
+    remove_by_number(place, "prepare", space_id, agent_id)
+
+
+def remove_by_number(place: Place, kind: str, space_id: int, agent_id: int) -> None:
     def change(data: dict) -> None:
-        data["work"] = [item for item in data["work"] if not (place.has(item) and is_prepare(item, space_id, agent_id))]
+        data["work"] = [item for item in data["work"] if not (place.has(item) and is_by_number(item, kind, space_id, agent_id))]
     change_made(place.root, change)
 
 

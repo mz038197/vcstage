@@ -1,4 +1,5 @@
 // The windows for 刪除 and 繼續刪除, and for 接回去 (docs/design/make-agent.md, section 9). Only the student can press.
+// plan.elsewhere: this project did not make the agent, so it has no file here, and its address has its number.
 // plan.gone: the platform does not have the agent any more. plan.goes_on: an earlier 刪除 stopped in the middle.
 const READ_FIRST = 1000;   // milliseconds before the red button works, so a double click cannot press it
 const MOST_PAGES = 5;
@@ -38,13 +39,14 @@ WINDOWS.delete = {
     const rest = pages.length > MOST_PAGES ? `，還有 ${pages.length - MOST_PAGES} 頁` : "";
     return [
       ...(PLAN.gone ? [] : [[el("b", {}, "刪掉就救不回來"), "，和它的對話也可能不見。"], ["同一組的人也", el("b", {}, "不能再用它"), "。"]]),
+      ...(PLAN.elsewhere ? [["它", el("b", {}, "不是這個專案做的"), "，別人可能在用。"]] : []),
       ...(!PLAN.gone || PLAN.goes_on ? ["你在對話裡傳的圖片也會一起刪掉。"] : []),
       (pages.length ? `有 ${pages.length} 頁還在用它：${shown}${rest}。${PLAN.gone ? "" : "刪掉以後，那些網頁會問不到它。"}` : "在這個專案裡，沒有找到用它的網頁。")
         + (unclear.length ? `另外有 ${unclear.length} 頁看不出來：${unclear.join("、")}。` : ""),
       ...(unnamed ? [`有 ${unnamed} 頁沒有寫要問誰，現在問的是它。${PLAN.gone ? "拿掉" : "刪掉"}以後，${unnamed > 1 ? "那些頁" : "那一頁"}也會問不到。`] : []),
       ...(PLAN.is_partner ? [`右邊現在和它聊。${PLAN.gone ? "拿掉" : "刪掉"}以後，請換一個人聊。`] : []),
       "別的專案可能也在用，這裡看不到。",
-      "專案裡的 Agent 設定會留著，以後可以再建一個新的。",
+      ...(PLAN.elsewhere ? [] : ["專案裡的 Agent 設定會留著，以後可以再建一個新的。"]),
     ];
   },
 
@@ -56,13 +58,15 @@ WINDOWS.delete = {
     show(this.failed(), [failedBox(failure)], [close, ...ways], {focus: close});
   },
 
-  otherWay: what => openOther({do: what, file: file || FILE}),
+  otherWay: what => openOther(file || FILE ? {do: what, file: file || FILE}
+    : {do: "delete", agent_id: ASKED.agent_id, ...(what === "send" ? {want: "put_back"} : {})}),
 
   done(result){
     const close = button("關閉", () => leave());
     show(PLAN && PLAN.gone && !PLAN.goes_on ? `「${name}」已經從專案拿掉了。` : `平台上的「${name}」已經刪掉了。`,
          (result.notes || []).map(note => el("p", {}, note)), [close],
-         {hint: MOCK ? "模擬完成，沒有真的刪除。" : "請把 agents/ 和 agents.json 一起 commit。", focus: close});
+         {hint: MOCK ? "模擬完成，沒有真的刪除。" : result.file ? "請把 agents/ 和 agents.json 一起 commit。"
+           : result.listed ? "請把 agents.json commit。" : "", focus: close});
   },
 };
 
