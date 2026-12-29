@@ -2,6 +2,7 @@
 
 send has nothing to do, because a saved Agent 設定 counts at once. So it says if VCStage can use the file, or why PEAS cannot
 run. status also says when the 連結 is missing.
+make_agent and delete_agent (own_agents_work.py) do not work either: they are only for Agent Builder.
 list and use are about the Space, so they say why they do not work. delete only opens the window, as with Agent Builder.
 """
 
@@ -29,7 +30,8 @@ class PeasCommands:
 
         def delete(given: dict) -> dict:
             return self._delete(given, requests)
-        return {"status": status, "list": only_agent_builder, "use": only_agent_builder, "send": self._send, "delete": delete}
+        return {"status": status, "list": only_agent_builder, "use": only_agent_builder, "send": self._send, "delete": delete,
+                "make_agent": no_own_agents, "delete_agent": no_own_agents}
 
     def _status(self, given: dict, requests: WindowRequests) -> dict:
         file = checked_file(given["file"]) if given.get("file") is not None else None
@@ -67,6 +69,10 @@ class PeasCommands:
         why = self._closed()
         if why:
             raise Stop("source_closed", why)
+
+
+def no_own_agents(_given: dict) -> dict:
+    raise Stop("only_agent_builder", "agent 來源現在是 PEAS，所以不能建立或刪除 agent。使用者可以在「連線設定」把來源換成 Agent Builder。")
 
 
 def only_agent_builder(_given: dict) -> dict:

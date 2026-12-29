@@ -34,7 +34,7 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
                chat_partner, db, env_key, look, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, page_question_cleanup, peas_agents, peas_chat, peas_chat_images, peas_client,
+               page_question, my_tools_elsewhere, own_agents, page_question_cleanup, peas_agents, peas_chat, peas_chat_images, peas_client,
                peas_commands, peas_docs,
                peas_install, peas_model, peas_page, project_agents_list, router_link, router_models,
                space_agents, ai_decide, refused_images)
@@ -1829,7 +1829,8 @@ def start_tool_port() -> tuple:
     (None, reason); the stage opens anyway."""
     try:
         from . import tool_port   # here, so that a missing package does not stop the stage
-        STATE.tool_port, STATE.tool_port_problem = tool_port.start(ROOT, MY_TOOL_CALLS), ""
+        STATE.tool_port, STATE.tool_port_problem = tool_port.start(
+            ROOT, MY_TOOL_CALLS, lambda answer: own_agents.with_names(answer, this_place())), ""
     except Exception as error:
         print(f"\n  「我的工具」沒有啟動：{error}\n  舞台和對話照常能用。")
         STATE.tool_port, STATE.tool_port_problem = None, str(error) or type(error).__name__

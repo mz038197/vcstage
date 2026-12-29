@@ -1,6 +1,6 @@
 # 我的工具: one Python function in one file, run by VCStage on the student's computer
 
-Status: accepted on 2026-12-20. Vans agreed to the design in a comment on VC-333. Amends ADR 0004: the Remote Agent now has a second way to the database. VansPod ADR 0019 and vans-mcp-server ADR 0007 record the other two parts of the path. ADR 0014 amends it: a PEAS agent uses the tool port without VansPod and without a question. ADR 0016 adds another user: the AI of a 即時通話, only for the tools that the page names.
+Status: accepted on 2026-12-20. Vans agreed to the design in a comment on VC-333. Amends ADR 0004: the Remote Agent now has a second way to the database. VansPod ADR 0019 and vans-mcp-server ADR 0007 record the other two parts of the path. ADR 0014 amends it: a PEAS agent uses the tool port without VansPod and without a question. ADR 0016 adds another user: the AI of a 即時通話, only for the tools that the page names. ADR 0024 (proposed) adds two tools of VCStage itself, the 內建工具. It changes the folder, the time limit and the empty list for them.
 
 Students want an agent that does real work in their own project, but it is hard for them to host an MCP server or an API. So VCStage holds the student's tools and runs them. The Coding Agent writes a tool, the student can read it as one Python function, and the Remote Agent uses it:
 
@@ -10,7 +10,7 @@ Agent Builder → vans-mcp-server → VansPod → VCStage → `tools/order_snack
 
 ### The tool files
 
-- **`tools/` at the top level, one tool in one file.** The tool is the function with the same name as the file. A file that starts with `_` holds shared code and is not a tool.
+- **`tools/` at the top level, one tool in one file.** The tool is the function with the same name as the file. A file that starts with `_` holds shared code and is not a tool. (The 內建工具 of ADR 0024 have the same form, in `shell/builtin_tools/`.)
 - **English names in the code, a Chinese name in `@tool`.** Vans chose this on 2026-12-20. The example and the Coding Agent write a tool like this, in `tools/order_snack.py`:
 
   ```python
@@ -37,17 +37,17 @@ Agent Builder → vans-mcp-server → VansPod → VCStage → `tools/order_snack
 ### The two shared tools
 
 - **VCStage offers only `list_my_tools` and `use_my_tool`.** `use_my_tool` takes `tool_name` and `values`. The student's tools are data in these two calls, so these two need no different tool list for each student. The agent can also get each tool directly from vans-mcp-server, with `my_` before the name, for example `my_order_snack` (vans-mcp-server ADR 0007). VCStage still gets `use_my_tool` with `order_snack`.
-- **`list_my_tools`** gives the English name, the Chinese name, the purpose and the values of each tool. Each value has its English name, its Chinese label, its type and if it is required. An empty list says how to ask the Coding Agent for a first tool.
+- **`list_my_tools`** gives the English name, the Chinese name, the purpose and the values of each tool. Each value has its English name, its Chinese label, its type and if it is required. An empty list says how to ask the Coding Agent for a first tool. (With ADR 0024, the list is never empty for an agent that comes through VansPod.)
 - **`use_my_tool` finds a tool only by its function name, and never guesses.** With another name, also the Chinese name in `@tool`, it runs nothing and answers with the English and Chinese names of the tools that exist. So two tools with the same Chinese name both work. The texts for the student show both names, for example 登記點心（order_snack）.
 - **VCStage checks the values before it runs the tool.** The types are text, integer, decimal and yes/no. A parameter with no type is text. A parameter with no default is required. A missing or blank required value gives "缺少：名字（name）。請問使用者，不要自己填". An unknown value name is refused.
 - **Each answer says if it worked.** It is an object with `ok`. When `ok` is false, it also has `error` and a Chinese `message`. This is the same for `list_my_tools`, `use_my_tool` and `/check`.
 - **VansPod can ask for this check first.** The tool port also has the entry `/check`. It is not an MCP tool, so agents do not see it. It has the same protection as the two tools. It gets the tool name and the values and runs nothing. It answers with the error, or with the Chinese names that VansPod shows to the student. So only VCStage reads the tool files, and the student gets no question for a call that cannot run.
-- **The agent 動態 gets the Chinese name from VCStage itself.** We expect `order_snack` in the event of the platform, as the `tool_name` of `use_my_tool`. The platform documents do not show this, so we must see a real event first. VCStage runs in the same project, so it looks up the Chinese name in `tools/` and shows 正在使用：登記點心. For a tool that the agent gets directly, we expect `my_order_snack` as the name in the event, so VCStage must remove `my_` first. With no match it shows the English name. This is work for part 2.
+- **The agent 動態 gets the Chinese name from VCStage itself.** We expect `order_snack` in the event of the platform, as the `tool_name` of `use_my_tool`. The platform documents do not show this, so we must see a real event first. VCStage runs in the same project, so it looks up the Chinese name in `tools/` and shows 正在使用：登記點心. For a tool that the agent gets directly, we expect `my_order_snack` as the name in the event, so VCStage must remove `my_` first. With no match it shows the English name. This is work for part 2. (For a 內建工具, it shows 正在建立 agent or 正在刪除 agent.)
 
 ### How a tool runs
 
 - **The list reads the text of each file and does not run it.** A file with an error is in the list as 不能用, with its file name, line and reason in Chinese. The other tools still work.
-- **Each use starts a new process and ends after 30 seconds at most.** An endless loop or a crash cannot stop the stage or the chat. A changed tool works at the next use, with no restart. After a time-out, the answer says that the tool may have done half of its work.
+- **Each use starts a new process and ends after 30 seconds at most.** (A 內建工具 ends after 38 seconds at most, ADR 0024.) An endless loop or a crash cannot stop the stage or the chat. A changed tool works at the next use, with no restart. After a time-out, the answer says that the tool may have done half of its work.
 - **If the tool part cannot start, VCStage still starts.** The terminal shows the reason.
 
 ### Who can connect

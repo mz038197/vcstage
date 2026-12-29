@@ -3,6 +3,8 @@
 This module holds the rules, and it knows nothing about HTTP or MCP. The doors are thin adapters on it.
 The list and the check read the text of each file and never run it, so a broken tool cannot stop the others.
 Only use_my_tool and try_my_tool run a tool, in the same way: each time in a new process (shell/my_tool_process.py).
+
+The 內建工具 are the same kind of files, in shell/builtin_tools/ (docs/adr/0024). Only a caller that says builtin=True gets them.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import tempfile
 import threading
 from bisect import bisect_right
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -29,7 +31,10 @@ from .agent_list import with_file
 from .my_tool_process import clean, find_returns
 
 ROOT = Path(__file__).resolve().parent.parent
+TOOLS, BUILTIN_TOOLS = "tools", "shell/builtin_tools"   # as the student reads them in an error
+BUILTIN_FOLDER = Path(__file__).resolve().parent / "builtin_tools"
 RUN_SECONDS = 30
+BUILTIN_SECONDS = 38   # to make an agent can take long, also in a queue. VansPod waits 40 seconds
 DIRECT_PREFIX = "my_"   # of a direct tool, with MY_TOOLS_DIRECT in vans-mcp-server: my_order_snack
 MAX_TEXT_CHARS = 100_000   # of a program that the student saves on the page
 SAVE_LOCK = threading.Lock()   # one save at a time
@@ -93,10 +98,19 @@ class MyTool:
     text: str | None = None   # the whole file, or None when it is not readable as UTF-8
     version: str | None = None   # of the file, or None when nobody can read it, or when the text is not from the file
     function: ast.FunctionDef | None = None   # None when the tool is broken
+    builtin: bool = False
 
     @property
     def tool_name(self) -> str:
         return self.path.stem
+
+    @property
+    def folder(self) -> str:
+        return BUILTIN_TOOLS if self.builtin else TOOLS
+
+    @property
+    def file(self) -> str:
+        return f"{self.folder}/{self.path.name}"
 
     @property
     def names(self) -> str:
@@ -122,9 +136,9 @@ def both_names(chinese: str, english: str) -> str:
     return english if chinese == english else f"{chinese}（{english}）"
 
 
-def list_my_tools(root: Path = ROOT) -> dict:
-    """The answer of the shared tool list_my_tools."""
-    tools = [describe(tool) for tool in find_tools(root)]
+def list_my_tools(root: Path = ROOT, builtin: bool = False) -> dict:
+    """The answer of the shared tool list_my_tools. A 內建工具 also has "builtin": true, for own_agents.with_names()."""
+    tools = [{**describe(tool), **({"builtin": True} if tool.builtin else {})} for tool in find_tools(root, builtin)]
     return {"ok": True, "tools": tools} if tools else {"ok": True, "tools": [], "message": NO_TOOLS}
 
 
@@ -135,7 +149,7 @@ def list_with_programs(root: Path = ROOT) -> dict:
 
 
 def describe_with_program(tool: MyTool, root: Path) -> dict:
-    return {**describe(tool), "values": describe_with_defaults(tool), "file": f"tools/{tool.path.name}",
+    return {**describe(tool), "values": describe_with_defaults(tool), "file": tool.file,
             "text": tool.text, "version": tool.version, "places": find_places(tool),
             "no_restore": why_no_restore(tool, root)}
 
@@ -148,14 +162,14 @@ def describe_with_defaults(tool: MyTool) -> list[dict]:
             for value in tool.values]
 
 
-def check_my_tool(tool_name, values=None, root: Path = ROOT) -> dict:
+def check_my_tool(tool_name, values=None, root: Path = ROOT, builtin: bool = False) -> dict:
     """Can use_my_tool run this call? The answer of /check. It runs nothing."""
-    return check(tool_name, values, root)[1]
+    return check(tool_name, values, root, builtin)[1]
 
 
-def use_my_tool(tool_name, values=None, root: Path = ROOT) -> dict:
+def use_my_tool(tool_name, values=None, root: Path = ROOT, builtin: bool = False) -> dict:
     """The answer of the shared tool use_my_tool. It runs the tool only when the check passes."""
-    return use(tool_name, values, root)[0]
+    return use(tool_name, values, root, builtin)[0]
 
 
 def try_my_tool(tool_name, values=None, root: Path = ROOT) -> dict:
@@ -167,21 +181,21 @@ def try_my_tool(tool_name, values=None, root: Path = ROOT) -> dict:
     return {**answer, **more}
 
 
-def use(tool_name, values, root: Path) -> tuple[dict, dict]:
+def use(tool_name, values, root: Path, builtin: bool = False) -> tuple[dict, dict]:
     """(the answer of use_my_tool, what only a 試用 also gets)."""
-    tool, answer = check(tool_name, values, root)
+    tool, answer = check(tool_name, values, root, builtin)
     if not answer["ok"]:
         return answer, {}
     return run(tool, {value["name"]: value["value"] for value in answer["values"]}, root)
 
 
-def check(tool_name, values, root: Path) -> tuple[MyTool | None, dict]:
+def check(tool_name, values, root: Path, builtin: bool = False) -> tuple[MyTool | None, dict]:
     """(the tool, the answer of /check). The order of the rules is a part of the interface (VC-358)."""
     if values is None:
         values = {}
     if not (isinstance(tool_name, str) and tool_name and isinstance(values, dict) and is_json([tool_name, values])):
         return None, invalid_request()
-    tools = find_tools(root)
+    tools = find_tools(root, builtin)
     tool = next((tool for tool in tools if tool.tool_name == tool_name), None)   # only the exact English name
     if tool is None:
         message = (f"沒有名字是 {tool_name} 的工具，所以沒有執行。tool_name 要填工具的英文名字。"
@@ -189,10 +203,9 @@ def check(tool_name, values, root: Path) -> tuple[MyTool | None, dict]:
         return None, refuse("tool_not_found", message,
                             tools=[{"tool_name": found.tool_name, "title": found.title} for found in tools])
     if tool.broken:
-        file = f"tools/{tool.path.name}"
-        return tool, refuse("tool_broken", f"工具「{tool.names}」現在不能用。{file} 第 {tool.broken.line} 行："
+        return tool, refuse("tool_broken", f"工具「{tool.names}」現在不能用。{tool.file} 第 {tool.broken.line} 行："
                                            f"{tool.broken.reason}請使用者把這段話告訴 Coding Agent，請它修好。",
-                            tool, file=file, line=tool.broken.line, reason=tool.broken.reason)
+                            tool, file=tool.file, line=tool.broken.line, reason=tool.broken.reason)
     return tool, check_values(tool, values)
 
 
@@ -469,16 +482,17 @@ def has_type(value, expected: str) -> bool:
 
 def run(tool: MyTool, values: dict, root: Path) -> tuple[dict, dict]:
     """Call the function in a new process, so a loop or a crash cannot stop VCStage. The answer is that of use()."""
+    seconds = BUILTIN_SECONDS if tool.builtin else RUN_SECONDS
     with tempfile.TemporaryDirectory(prefix="my-tool-", ignore_cleanup_errors=True) as name:
         folder = Path(name)
-        (folder / "request.json").write_text(json.dumps({"file": str(tool.path.resolve()), "values": values}),
+        (folder / "request.json").write_text(json.dumps({"file": str(tool.path.resolve()), "folder": tool.folder, "values": values}),
                                              encoding="utf-8")
         try:
             # -B: no cached copy of shared code. -X utf8: a tool can print Chinese on each computer.
             code = process_tree.run([sys.executable, "-B", "-X", "utf8", "-m", "shell.my_tool_process", name],
-                                    seconds=RUN_SECONDS, cwd=root, env=environment(root))
+                                    seconds=seconds, cwd=root, env=environment(root))
         except subprocess.TimeoutExpired:
-            return refuse("timed_out", f"工具「{tool.names}」超過 {RUN_SECONDS} 秒還沒做完，所以已經停止。"
+            return refuse("timed_out", f"工具「{tool.names}」超過 {seconds} 秒還沒做完，所以已經停止。"
                                        "它可能已經做了一部分。不要自己再試一次，請先告訴使用者，並檢查結果。", tool), {}
         except OSError as error:
             return failed(tool, f"開不了新的程序：{error.strerror or error}")
@@ -490,12 +504,14 @@ def run(tool: MyTool, values: dict, root: Path) -> tuple[dict, dict]:
         return ({"ok": True, "tool_name": tool.tool_name, "title": tool.title, "result": result["result"]},
                 {"return_line": result["return_line"], "result_text": repr(result["result"]),
                  "values_text": {name: repr(value) for name, value in values.items()}})
+    if "refused" in result:
+        return refuse(result["code"], result["refused"], tool), {}
     return failed(tool, result["reason"], result["file"], result["line"])
 
 
 def failed(tool: MyTool, reason: str, file: str | None = None, line: int | None = None) -> tuple[dict, dict]:
     if file is None:
-        file, line = f"tools/{tool.path.name}", tool.line
+        file, line = tool.file, tool.line
     return refuse("tool_failed", f"工具「{tool.names}」執行時出錯。{file} 第 {line} 行：{reason}\n"
                                  "它可能已經做了一部分。不要自己再試一次，請先告訴使用者。",
                   tool, file=file, line=line), {"reason": reason}
@@ -520,7 +536,7 @@ def describe(tool: MyTool) -> dict:
         "usable": tool.broken is None,
     }
     if tool.broken:
-        found.update(file=f"tools/{tool.path.name}", line=tool.broken.line, reason=tool.broken.reason)
+        found.update(file=tool.file, line=tool.broken.line, reason=tool.broken.reason)
     return found
 
 
@@ -528,14 +544,22 @@ def describe_value(value: Value) -> dict:
     return {"name": value.name, "label": value.label, "type": value.type, "required": value.required}
 
 
-def find_tools(root: Path = ROOT) -> list[MyTool]:
-    """Every tool in tools/, in the order of the names, also the broken ones. A file that starts with _ is no tool."""
-    return [read_tool(path) for path in tool_files(root)]
+def find_tools(root: Path = ROOT, builtin: bool = False) -> list[MyTool]:
+    """Every tool in tools/, in the order of the names, also the broken ones. A file that starts with _ is no tool.
+    builtin: then the 內建工具 too, but not one whose name a tool of the student has."""
+    mine = [read_tool(path) for path in tool_files(root)]
+    if not builtin:
+        return mine
+    names = {tool.tool_name for tool in mine}
+    return mine + [replace(read_tool(path), builtin=True) for path in py_files(BUILTIN_FOLDER) if path.stem not in names]
 
 
 def tool_files(root: Path) -> list[Path]:
-    return [path for path in sorted((root / "tools").glob("*.py"))
-            if path.is_file() and not path.name.startswith("_")]
+    return py_files(root / TOOLS)
+
+
+def py_files(folder: Path) -> list[Path]:
+    return [path for path in sorted(folder.glob("*.py")) if path.is_file() and not path.name.startswith("_")]
 
 
 def activity_text(tool: str, tool_name: str | None = None, root: Path = ROOT) -> str | None:
@@ -552,10 +576,12 @@ def activity_text(tool: str, tool_name: str | None = None, root: Path = ROOT) ->
     else:
         return None
     try:
-        title = next((found.title for found in find_tools(root) if found.tool_name == tool_name), None)
+        found = next((found for found in find_tools(root, builtin=True) if found.tool_name == tool_name), None)
     except OSError:   # nobody can read tools/: the reply must go on
         return None
-    return f"正在使用：{title}" if title else None
+    if found is None:
+        return None
+    return f"正在{found.title}" if found.builtin else f"正在使用：{found.title}"   # 正在建立 agent
 
 
 def read_tool(path: Path, text: str | None = None) -> MyTool:

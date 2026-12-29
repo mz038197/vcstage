@@ -294,6 +294,20 @@ def write_over(root: Path, file: str, seen: str | None, change: Callable[[bytes 
         replace_file(path, new)
 
 
+def put_away(root: Path, file: str) -> None:
+    """Move the Agent 設定 to .vcstage/previous-agents/, as <file>-deleted.md. It never writes over another file: the name is not one
+    of write_over(), and an older one with this name stays. Without the Agent 設定 there is nothing to do."""
+    folder, number = root / ".vcstage" / "previous-agents", 1
+    folder.mkdir(parents=True, exist_ok=True)
+    with LOCK:
+        while (kept := folder / f"{file}-deleted{'' if number == 1 else f'-{number}'}.md").exists():
+            number += 1
+        try:
+            with_file(lambda: settings_path(root, file).rename(kept))
+        except FileNotFoundError:
+            pass
+
+
 # --- 建立記錄
 
 
@@ -305,7 +319,8 @@ RECORD_FIELDS = {
     "platform": {"description": TEXT, "instruction": TEXT},
     "mcp_id": NUMBER_OR_NONE, "tool_names": TEXTS, "made_mcp_entry": YES_NO, "tools_waiting": YES_NO,
 }
-RECORD_OPTIONAL = {"app_name": TEXT, "first_tools": TEXT}   # first_tools: agent_first_tools.py
+# first_tools: agent_first_tools.py. made_by_agent: an agent made this one (own_agents.py)
+RECORD_OPTIONAL = {"app_name": TEXT, "first_tools": TEXT, "made_by_agent": YES_NO}
 
 
 class BrokenRecord(Exception):

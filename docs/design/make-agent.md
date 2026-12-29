@@ -52,6 +52,7 @@ VC-503 改了三件事：一個清單列出 Space 全部的 agent，每個 agent
 | `.vcstage/chat.json` | 否 | 只有 VCStage | 右邊和誰聊（第 2.7 節） |
 | `.vcstage/agent.key`、`.vcstage/agent.lock` | 否 | 只有 VCStage | 指令用的連接埠和代碼、鎖 |
 | `.vcstage/previous-agents/<檔名>.md` | 否 | 只有 VCStage | VCStage 換掉以前的 Agent 設定，只留最近一份 |
+| `.vcstage/previous-agents/<檔名>-deleted.md` | 否 | 只有 VCStage | agent 刪掉的 agent 的 Agent 設定（第 9.4 節）。已經有同名的檔案時加編號，不蓋掉舊的 |
 
 範本不附真的 Agent 設定。`agents/README.md` 不算 Agent 設定，也不會出現在清單。
 
@@ -165,6 +166,7 @@ VC-503 改了三件事：一個清單列出 Space 全部的 agent，每個 agent
 | `made_mcp_entry` | agent 的 `tools` 裡，vans-mcp 那一項是不是 VCStage 加的 |
 | `tools_waiting` | 第一次的工具還沒接上，例如在等授權（第 6.4 節）。留著給同一組的舊 VCStage 看 |
 | `first_tools` | 第一次的工具怎麼了：`waiting`、`connected`、`unclear` 或 `chosen`。可以沒有。意思在第 6.4 節 |
+| `made_by_agent` | 由 agent 建立時是 `true`（第 9.4 節）。學生或 Coding Agent 建立的沒有這個欄位。修改和「重新建立」以後都留著 |
 
 - `sent.tools`、`mcp_id`、`tool_names` 和 `made_mcp_entry` 只說第一次接上的工具。學生以後在視窗換工具時，它們不變。要知道 agent 現在有哪些工具，一定讀平台。
 - 建立記錄沒有學生在視窗選的工具和模型。所以它們不進 git。
@@ -246,7 +248,8 @@ VC-369 以前的 VCStage 不接受空的 `default` 和空的名單。同一組�
 | `update` | 那次儲存的檔案的 hash（`file_version`，第 7.6 節）和 `agreed`。只是「接上工具」時沒有 `file_version`，所以狀態仍然是 `tools_waiting`。學生在 agent 的視窗存了工具時，拿掉沒有 `file_version` 的那一種 |
 | `make` 和 `update` 的工具 | 送出以前的工具（`tools_before`）、那時能不能聊天（`was_healthy`）、這次要接的（`tools_choice`、`tools_wanted`）、接了以後不能聊天（`tools_refused`）。有 `tools_before` 時，`mcp_id` 和 `tool_names` 才算已經送出 |
 | `prepare` | `agent_id` 和 App 的名字，沒有 `file`（第 11.6 節） |
-| `delete` | App 的編號和名字、VCStage 做的 App 叫什麼（`made_names`）、中斷的「修好它」做的 App（`prepared`）、agent 原來在不在 App 裡（`attached`）、刪掉了沒有（`agent_deleted`）、更早做到一半的工作（`before`） |
+| `delete` | App 的編號和名字、VCStage 做的 App 叫什麼（`made_names`）、中斷的「修好它」做的 App（`prepared`）、agent 原來在不在 App 裡（`attached`）、刪掉了沒有（`agent_deleted`）、更早做到一半的工作（`before`）、是不是 agent 刪的（`by_agent`，第 9.4 節） |
+| `make` 和 `delete` | 是不是由 agent 建立的（`made_by_agent`，第 9.4 節） |
 
 - 檔案不見或壞掉時，當成空的。結果只是再問學生一次。壞掉的留成 `.bak`。
 - 帳號存在這裡沒有新的問題，因為 Email 已經在 `.env`，兩個都不進 git。
@@ -367,6 +370,8 @@ VC-369 以前的 VCStage 不接受空的 `default` 和空的名單。同一組�
 | `POST /command/use` | 指令 | `{"agent_id": 88, "name": "出題老師"}` |
 | `POST /command/send` | 指令 | `{"file": "pirate_shop"}` |
 | `POST /command/delete` | 指令 | `{"file": "pirate_shop"}`，只打開視窗 |
+| `POST /command/make_agent` | 內建工具（第 9.4 節） | `{"name": "日本", "purpose": "…", "personality": "…"}` |
+| `POST /command/delete_agent` | 內建工具（第 9.4 節） | `{"agent_id": 88}`，直接刪除 |
 
 `do` 有這些：
 
@@ -1190,6 +1195,63 @@ VCStage 找得到這個 Space 裡別的 agent 和 App 有沒有用它（第 9.1 
 - 右邊正在和它聊時，請學生換一個人聊（第 11.5 節）。
 - 組員 `git pull` 以後，名單就沒有它。還沒 pull 的組員和接上它的別的專案，看到「平台上找不到」。
 
+### 9.4 agent 建立和刪除 agent
+
+決定和理由在 `docs/adr/0024`（VC-775）。只有 Agent Builder 有。
+
+**兩個內建工具**在 `shell/builtin_tools/`，寫法和 `tools/` 的工具一樣：
+
+| 工具 | 名稱 | 要填的值 |
+|---|---|---|
+| `make_agent` | 建立 agent | `name` 名字、`purpose` 用途、`personality` 個性 |
+| `delete_agent` | 刪除 agent | `agent_id` 編號 |
+
+**一次呼叫的順序：**
+
+1. VansPod 用 `/check` 檢查，再問學生。和學生的工具一樣（ADR 0006）。
+2. `use_my_tool` 在新的程序執行工具。工具用 `builtin_tool.ask_vcstage()` 找執行中的 VCStage，走 `/command/make_agent` 或 `/command/delete_agent`。
+3. `own_agents_work.py` 在一次只做一件工作的鎖裡面檢查規則，再建立或刪除。
+4. 結果是一段給 agent 看的文字。做不到時工具丟 `Refused`，`use_my_tool` 回答 `ok: false`，`error` 是下表的 code。
+
+右邊的聊天寫「正在建立 agent」或「正在刪除 agent」。
+
+**時間：** 前面有別的工作時，最多等 20 秒。工具等 VCStage 回答 36 秒，整個工具最多 38 秒。VansPod 等 40 秒。
+
+**誰看得到：** 只有經過 VansPod 的 agent。`tool_port.start()` 有 `finish` 時才有，而且要求沒有 `X-VCStage-From-PEAS`。PEAS、`.mcp.json` 的指令、即時通話和「我的工具」畫面都沒有。學生的 `tools/` 有同名的工具時，用學生的。
+
+**可以刪的名單：** `list_my_tools` 的回答裡，「刪除 agent」的用途後面寫「現在可以刪的：日本（編號 88）。」只有由 agent 建立的。建立到一半的，和這台電腦還不能刪的（第 7.3 節）不寫。
+
+**建立時：**
+
+- 現在的 Space 已經有由 agent 建立的同名 agent 時，回答「已經建好了，沒有再建一個」，`ok` 是 `true`。這一項比上限先看，只看專案的檔案，不問平台。
+- 這個專案在現在的 Space 最多 20 個，做到一半的也算。只算這台電腦知道的。
+- 只有專案外面、同一個 Space 裡的 agent 用這個名字時，不問，直接再建一個。
+- 第一次的工具一定是「我的工具」。
+
+**刪除時：**
+
+- 用編號找，不用名字找。第 9.1 節的檢查都一樣要通過。平台上已經沒有它時，不做這些檢查，直接從專案拿掉。它的 App 照第 9.3 節第 4 步處理。
+- VCStage 打開以後 agent 刪過的編號，再刪一次時回答「已經刪掉了」，`ok` 是 `true`。
+- Agent 設定移到 `.vcstage/previous-agents/<檔名>-deleted.md`（`agent_files.put_away`），所以清單沒有「還沒送出」的那一列，名字也可以再用。
+- 做到一半時，`work` 記著 `by_agent`。學生按「繼續刪除」以後，檔案也會搬走。
+- 學生自己刪除時，照第 9.3 節，Agent 設定留在 `agents/`。學生刪到一半，後來由 agent 刪完時，檔案會搬走。
+
+| code | 什麼時候 |
+|---|---|
+| `full` | 已經有 20 個 |
+| `name_used` | 專案裡別的 agent 用這個名字，或要學生先選名字給誰 |
+| `fields_wrong` | 名字、用途或個性不符合第 2.1 節 |
+| `no_space` | 專案還沒有 agent 名單，也就是還沒有在第 2 步選 Space |
+| `not_by_agent` | 這個編號不是這個專案裡由 agent 建立的 |
+| `half_done` | 它只建立到一半，要學生先處理 |
+| `first_change` | 它是在別的電腦建立的，要學生自己刪 |
+| `busy` | 等了 20 秒，還有別的工作 |
+| `only_agent_builder` | agent 來源是 PEAS |
+| `not_open`、`not_reached`、`no_answer` | 連不到 VCStage，或它沒有回答 |
+| 第 8 節和第 9.1 節的 code | 例如 `chat_running`：它正在回答 |
+
+**清單：** 名字後面寫「· 由 agent 建立」。
+
 ## 10. 網頁和 agent
 
 ### 10.1 哪一頁用到誰
@@ -1666,6 +1728,7 @@ VC-503 加上的：
 | 工具的合併 | 純函式 | 第 6.4 節 1 到 6，每一點一個 |
 | 三份的比較 | 純函式 | 第 7.2 節的表，加上只差空白和換行 |
 | 刪除 | `tests/test_delete_agent.py`、`tests/test_delete_elsewhere.py`、`tests/fake_platform.py` | 第 9.1 節每一項都要什麼都沒改。第 9.3 節每一步中斷後再繼續。學生自己做的 App 留著。中斷的「修好它」也收拾好 |
+| agent 建立和刪除 agent | `tests/test_own_agents.py`，經過工具連接埠或指令的入口，加上 `tests/fake_platform.py` | 第 9.4 節：上限、同名、再試一次、只能刪由 agent 建立的、做到一半、Agent 設定搬走、同時好幾個、誰看不到這兩個工具 |
 | 入口的檢查 | HTTP | 每個拒絕兩個測試。舞台的 `Origin` 不能用 `/window/`，指令的代碼也不能用 `/window/`。有 `Origin` 的要求不能用 `/command/`。別台電腦不能用第 4.3 節的入口，它的提問也不會讓右邊出現提示 |
 | 指令 | 真的執行 `python -m shell.agent` | 結束代碼、UTF-8 輸出、VCStage 沒有開、舊的 `agent.key`、有 proxy 設定時 |
 | 同時 | 兩個 thread | 連按兩次只送一次。送出時同時存名單，兩邊的修改都在 |
@@ -1703,6 +1766,8 @@ Vans 用真的平台走一次。其他人和 Coding Agent 不登入，也不連�
 | `agent_repair.py`、`agent_app.py` | 修好它、接上這個專案做的、現在是哪一個 App（第 6.3、7.7 節） |
 | `agent_link.py`、`agent_ready.py` | 接上 Space 裡的 agent、準備好（第 7.7、11.6 節） |
 | `agent_delete.py`、`agent_delete_check.py` | 刪除（第 9 節） |
+| `builtin_tools/`、`builtin_tool.py` | 兩個內建工具，和它們怎麼找 VCStage（第 9.4 節） |
+| `own_agents.py`、`own_agents_work.py` | 哪些 agent 是由 agent 建立的、上限和名單；建立和刪除的規則（第 9.4 節） |
 | `agent_send.py` | 照狀態決定 `send` 打開哪一個視窗 |
 | `agent_space.py`、`old_project.py` | 選 Space、換 Space、重新建立名單、只有 `.env` 的舊專案（第 11.1、11.2 節） |
 | `agent_command.py`、`agent.py` | 指令（第 5 節） |

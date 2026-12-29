@@ -3,6 +3,9 @@
 A command has no student in front of it. So it does only what has nothing to choose: decide_send() and agent_link.use()
 say that. For everything else it changes nothing, and a WindowRequest opens the 確認視窗 in VCStage. That request agrees
 to nothing: it only says which window to open. delete always ends there.
+
+make_agent and delete_agent are of the 內建工具 (shell/builtin_tool.py). The student agreed in VansPod, so they open no window.
+shell/agent.py does not have them.
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from . import agent_files, agent_first_tools, agent_link, agent_make, agent_names, space_agents
+from . import agent_files, agent_first_tools, agent_link, agent_make, agent_names, own_agents_work, space_agents
 from .agent_compare import is_sent
 from .agent_files import ALL_TOOLS, file_name_problem
 from .agent_work import CHOOSE_FIRST, MESSAGES, Desk, Plan, Stop, no_such_file, stops
@@ -215,7 +218,9 @@ class Commands:
         self._mock, self._before, self._read_space, self._other_source = mock, before, read_space, other_source
         self.requests = WindowRequests(clock)
         self._commands = {"status": self._status, "list": self._list, "use": self._use, "send": self._send,
-                          "delete": self._delete}
+                          "delete": self._delete,
+                          "make_agent": lambda given: own_agents_work.make(self._agents, given),
+                          "delete_agent": lambda given: own_agents_work.delete(self._agents, given)}
 
     def knows(self, name: str) -> bool:
         return name in self._commands

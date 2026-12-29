@@ -15,7 +15,7 @@ description: >-
   reads text aloud, takes spoken input, shows live captions, lets a person talk with an AI by voice, interprets speech
   into another language, or sorts, judges
   or scores a text, or to make, change, connect or delete an agent, or to write or install a Skill for a PEAS agent, or to give a PEAS agent files to answer from, or to update VCStage, or to repair or restore a broken VCStage.
-version: "1.24.0"
+version: "1.25.0"
 updated: "2026-12-29"
 ---
 
@@ -186,10 +186,10 @@ uv run --no-sync db "INSERT INTO notes (text) VALUES (?)" "下午三點交作業
 
 - `stage/db/app.db-journal` 還在時，不可以直接用 git 還原 `app.db`，資料庫會壞。先讀 `references/change-tables.md`。
 - 工具不可以讀 `.env`，也不可以把密碼或 key 寫在程式裡。程式擋不住這件事，所以寫工具的人要遵守。
-- Remote Agent 和 PEAS agent 不可以執行 `python -m shell.agent` 的指令。
-- 不可以改 `agents/*.record.json`、`agents.json` 和 `agent-source.json`，也不可以改 `.vcstage/`。`.vcstage/` 裡有 PEAS 的對話和金鑰，所以也不要讀。例外是：VCStage 的訊息請你把 `.vcstage/deleted-agents/` 的檔案放回 `agents/`，和下面這一種。`agents/*.record.json` 或 `agents.json` 有 git 合併衝突時，問學生要哪一個版本，再整份用那一個版本，不要混在一起。`agent-source.json` 壞掉或有衝突時，請學生在「連線設定」第 1 步再選一次。
+- Remote Agent 和 PEAS agent 不可以執行 `python -m shell.agent` 的指令。Remote Agent 要建立或刪除 agent 時，用 `use_my_tool` 的 `make_agent` 和 `delete_agent`。可以刪的 agent 和編號，在 `list_my_tools` 裡 `delete_agent` 的用途後面。
+- 不可以改 `agents/*.record.json`、`agents.json` 和 `agent-source.json`，也不可以改 `.vcstage/`。`.vcstage/` 裡有 PEAS 的對話和金鑰，所以也不要讀。例外是：VCStage 的訊息請你把 `.vcstage/deleted-agents/` 的檔案放回 `agents/`，和下面這兩種。學生要找回 agent 刪掉的 agent 時，照 `references/make-agent.md` 的「找回 agent 刪掉的 agent」做。`agents/*.record.json` 或 `agents.json` 有 git 合併衝突時，問學生要哪一個版本，再整份用那一個版本，不要混在一起。`agent-source.json` 壞掉或有衝突時，請學生在「連線設定」第 1 步再選一次。
 - 換 agent 的工具或模型，由學生在 agent 的視窗裡做：「連線設定」第 2 步，按 agent 的名字，選好再按「儲存」。沒有做這件事的指令，所以請學生做。
 - 不要改 Agent 設定的檔名。
 - 學生說要刪除 agent 時，才執行 `shell.agent` 的 `delete`。它只會打開視窗，由學生決定。這個指令只能用在這個專案做的 agent。別的地方做的，請學生自己刪：「連線設定」第 2 步，按 agent 的名字，再按「刪除」。先告訴學生別人可能在用它，而且刪了救不回來。
-- 用 Agent Builder 時，刪除 agent 後，`agents/` 裡的 Agent 設定檔會留著。不要因為看到這個檔案，就把 agent 建回來。
+- 用 Agent Builder 時，學生刪除 agent 後，`agents/` 裡的 Agent 設定檔會留著。agent 用 `delete_agent` 刪除時，那個檔案移到 `.vcstage/previous-agents/`。不要因為看到這個檔案，就把 agent 建回來。
 - Agent 設定裡不可以寫密碼、key、token、Email 和別人的個人資料，因為它會進 git，也會送到平台或模型。

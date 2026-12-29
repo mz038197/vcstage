@@ -14,6 +14,7 @@ import types
 from collections import deque
 from pathlib import Path
 
+from . import Refused
 from .db import DbError
 
 MAX_CHARS = 30_000   # as the other Local Tools of VansPod
@@ -30,8 +31,10 @@ def main(folder: Path) -> None:
     try:
         value = load(path, returned)(**request["values"])
         answer = {"return_line": returned[-1] if returned else None, "result": as_data(value)}
+    except Refused as refused:
+        answer = {"refused": clean(str(refused)), "code": refused.code}
     except BaseException as error:   # also sys.exit()
-        answer = failure(error, path.parent)
+        answer = failure(error, path.parent, request["folder"])
     (folder / "result.json").write_text(json.dumps(answer), encoding="utf-8")
 
 
@@ -119,8 +122,9 @@ def clean(text: str) -> str:
     return text.encode("utf-8", "replace").decode()
 
 
-def failure(error: BaseException, tools: Path) -> dict:
-    """What went wrong, and the last line in tools/ that ran, or the line in tools/ that Python cannot read."""
+def failure(error: BaseException, tools: Path, folder: str) -> dict:
+    """What went wrong, and the last line in tools/ that ran, or the line in tools/ that Python cannot read.
+    tools: the folder of the tool. folder: its name in the project."""
     found = {"reason": clean(reason(error))[:MAX_ERROR_CHARS], "file": None, "line": None}
     places = [(frame.f_code.co_filename, line) for frame, line in traceback.walk_tb(error.__traceback__)]
     if isinstance(error, SyntaxError) and error.filename:
@@ -128,7 +132,7 @@ def failure(error: BaseException, tools: Path) -> dict:
     for filename, line in places:
         path = Path(filename)
         if path.is_relative_to(tools):
-            found.update(file=f"tools/{path.relative_to(tools).as_posix()}", line=line)
+            found.update(file=f"{folder}/{path.relative_to(tools).as_posix()}", line=line)
     return found
 
 

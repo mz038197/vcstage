@@ -2,7 +2,7 @@
 
 An agent of this project has a file of agents/. One from somewhere else has only its number, and its work has no "file".
 
-Only the student can start it, in the window. agent_delete_check.py says if VCStage may do it. The order is: take the
+The student starts it, in the window. An agent can also delete the ones that an agent made (delete_now, docs/adr/0024). agent_delete_check.py says if VCStage may do it. The order is: take the
 agent out of its App, delete the agent, delete the student's images, delete the App, and then the files. The Agent 設定 stays. The half-done work
 is on the disk before the first change, so after a break 繼續刪除 looks at the platform and does what is left.
 When the agent cannot be deleted, it goes back into its App.
@@ -10,7 +10,7 @@ When the agent cannot be deleted, it goes back into its App.
 
 from __future__ import annotations
 
-from . import (agent_app, agent_delete_check, agent_files, agent_list, agent_names, agent_ready, agent_shared,
+from . import (agent_app, agent_delete_check, agent_files, agent_list, agent_make, agent_names, agent_ready, agent_shared,
                chat_partner, space_agents)
 from .agent_delete_check import numbers, read_agent
 from .agent_steps import LOOK_AGAIN_SECONDS, is_refusal, made_names
@@ -150,6 +150,7 @@ def new_work(desk: Desk, mine: Mine) -> dict:
     prepared = {key: prepare.get(key) for key in ("app_id", "app_name")} if prepare else None
     return {"kind": "delete", "file": mine.file, **{key: record[key] for key in (
         "space_id", "agent_id", "platform_name", "app_id", "sent")},
+        **agent_make.made_by(record.get("made_by_agent") is True),   # the 建立記錄 goes before the work
         "app_name": record.get("app_name", record["platform_name"]),
         "made_names": sorted(made_names(record) | ({prepared["app_name"]} if prepared else set())),
         "prepared": prepared, "known_apps": agent_app.known_apps(desk, record),
@@ -210,12 +211,12 @@ def check(desk: Desk, work: dict, goes_on: bool) -> dict | None:
 # --- the press
 
 
-def delete(desk: Desk, plan: Plan, _given: dict) -> dict:
+def delete(desk: Desk, plan: Plan, given: dict) -> dict:
     """刪掉它. The checks again, and then the work. Missing goes out: then the student sees the other window."""
     mine = find_mine(desk, plan.file, any_file=True)
     if mine.record["agent_id"] != plan.seen["agent_id"]:
         raise Stop("plan_old")
-    work = new_work(desk, mine)
+    work = new_work(desk, mine) | by_agent(given)
     return start(desk, work, check(desk, work, goes_on=False))
 
 
@@ -231,21 +232,39 @@ def delete_elsewhere(desk: Desk, plan: Plan, _given: dict) -> dict:
     return start(desk, work, check(desk, work, goes_on=False))
 
 
-def let_go(desk: Desk, plan: Plan, _given: dict) -> dict:
+def delete_now(desk: Desk, file: str, agent_id: int | None = None) -> dict:
+    """刪除 without the window. The same checks count, and what the student must choose first is a Stop.
+    agent_id: the agent that the caller means. When the file has another one by now, nothing is deleted."""
+    now = plan(desk, file)
+    if agent_id is not None and now.seen.get("agent_id", agent_id) != agent_id:
+        raise Stop("plan_old")
+    if now.window != "delete":
+        raise Stop("first_change", "它是在別的電腦建立的，所以要由學生自己刪。")
+    return now.choices["delete"](desk, now, {"by_agent": True})
+
+
+def by_agent(given: dict) -> dict:
+    """What the work remembers when no student pressed 刪掉它 for this agent. Then the Agent 設定 goes to .vcstage/previous-agents/, also
+    after 繼續刪除: else each deleted agent stays in the list as 還沒送出, and keeps its name."""
+    return {"by_agent": True} if given.get("by_agent") else {}
+
+
+def let_go(desk: Desk, plan: Plan, given: dict) -> dict:
     """拿掉. It never deletes an agent: the student agreed only because there was none."""
     mine = find_mine(desk, plan.file, any_file=True, may_be_first=True)
-    work = new_work(desk, mine)
+    work = new_work(desk, mine) | by_agent(given)
     if mine.record["agent_id"] != plan.seen["agent_id"] or not is_gone(desk, work):
         raise Stop("plan_old")
     save(desk, work, agent_deleted=True)
     return clean_up(desk, work)
 
 
-def go_on(desk: Desk, plan: Plan, _given: dict) -> dict:
+def go_on(desk: Desk, plan: Plan, given: dict) -> dict:
     """繼續刪除. The checks count again: somebody can use the agent since then."""
     work = half_deleted(desk, plan.file, plan.seen["agent_id"])
     if work is None or work["agent_id"] != plan.seen["agent_id"]:
         raise Stop("plan_old")
+    work.update(by_agent(given))
     if is_gone(desk, work):
         save(desk, work, agent_deleted=True)
         return clean_up(desk, work)
@@ -437,7 +456,7 @@ def delete_prepared(desk: Desk, work: dict) -> list[str]:
 
 
 def clean_files(desk: Desk, work: dict) -> None:
-    """The work goes last: until then 繼續刪除 does the rest. The Agent 設定 stays."""
+    """The work goes last: until then 繼續刪除 does the rest. The Agent 設定 stays, but not after by_agent()."""
     root, file, place = desk.root, work.get("file"), desk.place
     if is_listed(desk, work):
         agent_list.update(root / "agents.json", lambda agents: without_agent(agents, work))
@@ -449,6 +468,8 @@ def clean_files(desk: Desk, work: dict) -> None:
             agent_files.forget_made(place, work["space_id"], file)
     if agent_files.find_prepare(place, work["space_id"], work["agent_id"]):
         agent_files.remove_prepare(place, work["space_id"], work["agent_id"])
+    if file is not None and work.get("by_agent"):
+        agent_files.put_away(root, file)
     remove_work(desk, work)
 
 
