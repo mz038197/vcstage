@@ -15,7 +15,11 @@ const file = (width, height, more = {}) => ({ type: "image/png", size: 100, star
 const jpeg = size => ({ mime_type: "image/jpeg", data: btoa(`jpeg-${size}`) });
 const page = {
   Uint8Array,
-  fetch: async (url, { body }) => { assert.equal(url, "/api/agent/ask"); sent.push(body); return answer; },
+  fetch: async (url, options) => {
+    if (options) { assert.equal(url, "/api/agent/ask"); sent.push(options.body); } else assert.equal(url, "/api/agent/list");
+    if (answer instanceof Error) throw answer;
+    return answer;
+  },
   createImageBitmap: async (one, options) => {
     if (!one.width) throw new Error("not an image");
     opened.push(options.imageOrientation);
@@ -127,6 +131,22 @@ const tests = {
   async an_error_of_vcstage_comes_with_its_code_and_text(){
     answer = { ok: false, status: 400, json: async () => ({ error: "打不開", code: "bad_images" }) };
     await assert.rejects(agent.ask("看", { images: [file(5, 5)] }), { code: "bad_images", message: "打不開" });
+  },
+
+  async the_list_has_what_vcstage_gives(){
+    const agents = [{ name: "北境王國", purpose: "守護北方", made_by_agent: true }];
+    answer = { ok: true, status: 200, json: async () => ({ agents }) };
+    assert.deepEqual(await agent.list(), agents);
+    assert.equal(sent.length, 0);   // it asks no agent
+  },
+
+  async a_list_that_does_not_come_is_an_error_with_a_text_for_the_student(){
+    answer = { ok: false, status: 403, json: async () => ({ error: "不是這台電腦", code: "not_this_computer" }) };
+    await assert.rejects(agent.list(), { code: "not_this_computer", message: "不是這台電腦" });
+    answer = { ok: false, status: 500, json: async () => { throw new Error("no JSON"); } };
+    await assert.rejects(agent.list(), { code: "agent_error", message: "拿不到 agent 清單（HTTP 500）。" });
+    answer = new TypeError("Failed to fetch");
+    await assert.rejects(agent.list(), { code: "network", message: "連不到本機程式，請確認終端機裡的程式還在執行。" });
   },
 
   async the_page_can_use_each_name_but_agent(){   // a second const with the same name stops the program of the page

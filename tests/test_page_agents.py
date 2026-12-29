@@ -351,6 +351,25 @@ def test_the_sentence_names_the_file_with_the_program(stage):
     assert "請在 shop.js 直接寫出" in listed()["pages"]["unclear"]["say"]
 
 
+@pytest.mark.parametrize("program", ["agent.list()", "agent?.list()", 'agent["list"]()'])
+def test_a_page_that_takes_the_names_from_the_list_does_not_have_to_write_them(stage, program):
+    stage.list(PIRATE)
+    stage.file("map.js", f"const all = await {program}; agent.ask(q, {{ agent: all[0].name }})")
+    stage.page("map.html", head='<script src="map.js"></script>')
+    assert stage.found() == ({}, [], ["map.html"])   # the windows still say that nobody can see whom it asks
+    assert listed()["pages"]["unclear"] is None
+    stage.page("order.html", "agent.ask(q, { agent: who })")
+    unclear = listed()["pages"]["unclear"]
+    assert [page["file"] for page in unclear["pages"]] == ["order.html"]
+    assert "order.html" in unclear["say"] and "map" not in unclear["say"]
+
+
+@pytest.mark.parametrize("program", ["// agent.list()", '"agent.list()"', "agents.list()", "agent.listen()"])
+def test_what_is_not_the_list_leaves_the_reminder(stage, program):
+    stage.page("order.html", f"{program}\nagent.ask(q, {{ agent: who }})")
+    assert [page["file"] for page in listed()["pages"]["unclear"]["pages"]] == ["order.html"]
+
+
 def test_a_file_that_no_page_loads_counts_as_used_but_not_as_a_page(stage):
     stage.list(PIRATE)
     stage.file("old.js", ASK_PIRATE)
