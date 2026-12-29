@@ -315,15 +315,17 @@ def row_of(rows: list[Row], name: str) -> Row | None:
 
 def other_pages(agents: dict | None, found: Found) -> dict:
     """The lines under the list: the pages without a name, the pages that do not say it, and the files nobody read.
-    say: what the student can tell the Coding Agent."""
+    say: what the student can tell the Coding Agent. A page that uses agent.list is not here, and a page can also get
+    a name of the list from another page."""
     entries = (agents or {"agents": []})["agents"]
-    files = dict.fromkeys(file for one in found.unclear for file in one.files)
+    unclear = [one for one in found.unclear if not one.uses_list]
+    files = dict.fromkeys(file for one in unclear for file in one.files)
     name = json.dumps(entries[0]["name"] if entries else EXAMPLE, ensure_ascii=False)
     return {
         "unnamed": {"pages": as_json(found.unnamed), "default": agents["default"]} if found.unnamed and entries else None,
-        "unclear": {"pages": as_json(tuple(one.page for one in found.unclear)),
-                    "say": f"請在 {'、'.join(files)} 直接寫出 agent 的名字，例如 agent.ask(問題, {{ agent: {name} }})，"
-                           "不要用變數。"} if found.unclear else None,
+        "unclear": {"pages": as_json(tuple(one.page for one in unclear)),
+                    "say": f"請看 {'、'.join(files)} 要問的 agent。固定的角色直接寫出名字，例如 agent.ask(問題, {{ agent: {name} }})，"
+                           "不要用變數。從 agent.list() 來的名字不用改。"} if unclear else None,
         "unreadable": list(found.unreadable)}
 
 

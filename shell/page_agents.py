@@ -38,6 +38,7 @@ class UnclearPage:
     page: Page
     files: tuple[str, ...]     # where the agent.ask is that does not say its agent
     strings: frozenset[str]    # the texts in the program of the page: one of them can be the name
+    uses_list: bool = False    # it calls agent.list, so the name can come from there and a variable is right
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ class Source:
     asks: list = field(default_factory=list)   # of each agent.ask: a name, None (no name), or UNCLEAR
     loads: list[str] = field(default_factory=list)   # the addresses in <script src> and import
     strings: set[str] = field(default_factory=set)
+    uses_list: bool = False   # it calls agent.list
 
 
 class PageAgents:
@@ -154,7 +156,8 @@ def put_together(sources: dict[str, Source], titles: dict[str, str], unreadable:
             unnamed.append(page)
         where = tuple(dict.fromkeys(part for part, ask in asks if ask is UNCLEAR))
         if where:
-            unclear.append(UnclearPage(page, where, frozenset().union(*(sources[part].strings for part in parts))))
+            unclear.append(UnclearPage(page, where, frozenset().union(*(sources[part].strings for part in parts)),
+                                       any(sources[part].uses_list for part in parts)))
     alone = {}
     for name in sorted(sources):
         if name.lower().endswith(PROGRAMS) and name not in loaded:
@@ -258,6 +261,8 @@ def read_program(text: str, source: Source) -> None:
         source.strings.update(value for kind, value in tokens if kind == TEXT and value and len(value) <= 100)
         source.loads += imports(tokens)
         source.asks += asks(tokens)
+        source.uses_list |= any(token == (NAME, "agent") and after_method(tokens, at + 1, "list") is not None
+                                for at, token in enumerate(tokens))
 
 
 class Tokens:
@@ -347,7 +352,7 @@ def asks(tokens: list[tuple]) -> list:
     for at, token in enumerate(tokens):
         if token != (NAME, "agent"):
             continue
-        after = after_ask(tokens, at + 1)
+        after = after_method(tokens, at + 1, "ask")
         if after is None:
             if not has_own and gives_agent_away(tokens, at):
                 found.append(UNCLEAR)
@@ -358,13 +363,13 @@ def asks(tokens: list[tuple]) -> list:
     return found
 
 
-def after_ask(tokens: list[tuple], at: int) -> int | None:
-    """The place after .ask or ["ask"], or None when something else follows."""
+def after_method(tokens: list[tuple], at: int, method: str) -> int | None:
+    """The place after .ask or ["ask"], or None when something else follows. The same for .list."""
     if tokens[at:at + 1] in ([(MARK, ".")], [(MARK, "?.")]):
-        if tokens[at + 1:at + 2] == [(NAME, "ask")]:
+        if tokens[at + 1:at + 2] == [(NAME, method)]:
             return at + 2
         at += 1
-    return at + 3 if tokens[at:at + 3] == [(MARK, "["), (TEXT, "ask"), (MARK, "]")] else None
+    return at + 3 if tokens[at:at + 3] == [(MARK, "["), (TEXT, method), (MARK, "]")] else None
 
 
 def gives_agent_away(tokens: list[tuple], at: int) -> bool:

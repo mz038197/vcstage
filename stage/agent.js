@@ -5,7 +5,8 @@
 // 用法：
 //   const answer = await agent.ask("推薦一個配紅茶的點心", { agent: "海盜店長" });   // 回傳回答的文字
 //   const answer = await agent.ask("這份作業哪裡錯了？", { agent: "作業老師", images: [file] });   // 和圖片一起問
-// 一定要直接寫出 agent 的名字，不要用變數。這樣 VCStage 才看得出哪一頁用到誰。
+//   const agents = await agent.list();   // 這個專案可以問的 agent：[{ name, purpose, made_by_agent }, …]
+// 固定的角色，直接寫出 agent 的名字，不要用變數。這樣 VCStage 才看得出哪一頁用到誰。從 agent.list() 來的名字可以用變數。
 // 失敗時丟出 Error：message 是可以直接給學生看的中文說明，code 給程式判斷（例如 "busy"）。
 //
 // 規則：
@@ -21,6 +22,13 @@
 //     "not_linked"（PEAS 沒有可以用的課堂金鑰）、"source_closed"（PEAS 現在不能用，例如還沒有安裝）。
 //   - 回答用 textContent 顯示。不可以用 innerHTML，也不可以當成程式執行。
 //   - agent 不記得上一次的問題和圖片，也看不到網頁。需要的資料要寫在問題裡，圖片要再送一次。
+//
+// agent 清單（agent.list）：
+//   - 角色會變多變少，或要讓人自己選問誰時用它。
+//   - name 是名字，purpose 是用途，made_by_agent 是 true 時，它是由 agent 建立的。還沒有 agent 時是空的清單。
+//   - 它不會問 agent，所以打開網頁時就可以拿。它不會自己更新，要新的就再拿一次。
+//   - name 和 purpose 用 textContent 顯示，不可以用 innerHTML：它們可能是別人或 agent 寫的。
+//   - 失敗時和 agent.ask 一樣丟出 Error。
 //
 // 圖片（images，可以省略）：
 //   - 它是 File 或 Blob 的清單，例如 [...input.files]，或用鏡頭拍的照片。
@@ -120,6 +128,20 @@ const agent = (() => {   // one name only: a page can use each other name
         throw fail(result.error || `問 agent 失敗（HTTP ${response.status}）。`, result.code || "agent_error");
       }
       return result.answer;
+    },
+
+    async list() {
+      let response;
+      try {
+        response = await fetch("/api/agent/list");
+      } catch {
+        throw fail("連不到本機程式，請確認終端機裡的程式還在執行。", "network");
+      }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(result.agents)) {
+        throw fail(result.error || `拿不到 agent 清單（HTTP ${response.status}）。`, result.code || "agent_error");
+      }
+      return result.agents;
     },
   };
 })();

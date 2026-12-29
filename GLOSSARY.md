@@ -91,7 +91,11 @@ _Avoid_: 資料 alone (that is mostly the rows of the database), 知識庫, RAG 
 
 **agent 名單** (agent list):
 The names that the pages of this project can write, and the Remote Agent behind each name. It does not say which page uses an agent: that comes from the files of the pages. The student sees no list to tick. An agent made in the project gets its name and purpose from its Agent 設定. The list can be empty.
-_Avoid_: agent 設定檔 (say Agent 設定 for the text that describes one agent), roster, App 清單, the agents in the Space (those are all agents there, also the ones that this project does not use)
+_Avoid_: agent 設定檔 (say Agent 設定 for the text that describes one agent), roster, App 清單, the agents in the Space (those are all agents there, also the ones that this project does not use), agent 清單 (that is what a page gets)
+
+**agent 清單** (agents for a page):
+The list that a page of the student gets from VCStage. For each agent it has the name, the purpose, and if an agent made it. It has only the agents that a page can ask, as far as the files of the project and of this computer say. So an agent that is gone only on the platform can still be in it. A page uses it when the agents come and go, or when a person chooses whom to ask. Then the files of the page do not say which agents it asks with a name from this list.
+_Avoid_: agent 名單 (that belongs to the project, and a page does not read it), the list in the 連線設定 (that also has agents that no page can ask)
 
 **連線設定** (connection settings):
 The screen on the right in which the student chooses the agent 來源, logs in to Agent Builder, sees the agents, gives the 授權 and tests the 聊天對象. With PEAS there is no login. Before VC-369 its name was Agent 設定.
@@ -134,7 +138,7 @@ The one Remote Agent that the chat on the right talks to now. The student can ch
 _Avoid_: 預設 agent, 目前的 agent
 
 **預設 agent** (default agent):
-The Remote Agent that gets a 網頁提問 with no name. New pages always write a name, so only old pages and the example page need it. There can be none. The chat on the right uses it only as its first 聊天對象, when the student has not chosen one yet. Before VC-369 the chat always used it. The student does not see this word.
+The Remote Agent that gets a 網頁提問 with no name. A new page says whom it asks, with a name in the page or from the agent 清單. So only old pages and the example page need it. There can be none. The chat on the right uses it only as its first 聊天對象, when the student has not chosen one yet. Before VC-369 the chat always used it. The student does not see this word.
 _Avoid_: 主要 agent, 目前的 agent, 聊天對象
 
 **網頁提問** (page question):

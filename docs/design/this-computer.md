@@ -81,6 +81,7 @@ VC-368 只使用 `shell/this_computer.py`，不改它。
 | 對話清單 | `GET /api/sessions`、`POST /api/session/open`、`POST /api/session/new`、`POST /api/session/delete` |
 | 聊天和停止 | `POST /api/chat`、`POST /api/chat/stop` |
 | 網頁提問（VC-368） | `POST /api/agent/ask` |
+| agent 清單（VC-784） | `GET /api/agent/list` |
 | 朗讀、語音輸入和決策（ADR 0012） | `POST /api/ai/speak`、`POST /api/ai/listen`、`POST /api/ai/decide` |
 | 即時字幕（ADR 0015） | `WebSocket /api/ai/captions` |
 | 即時口譯（VC-600） | `WebSocket /api/ai/interpret` |

@@ -342,13 +342,41 @@ def test_a_page_with_a_variable_can_be_a_page_of_the_agent(stage):
     assert not used(teacher)
     unclear = answer["pages"]["unclear"]
     assert titles(unclear["pages"]) == ["訂單"]
-    assert unclear["say"] == '請在 order.html 直接寫出 agent 的名字，例如 agent.ask(問題, { agent: "海盜店長" })，不要用變數。'
+    assert unclear["say"] == ('請看 order.html 要問的 agent。固定的角色直接寫出名字，例如 agent.ask(問題, { agent: "海盜店長" })，不要用變數。'
+                              '從 agent.list() 來的名字不用改。')
 
 
 def test_the_sentence_names_the_file_with_the_program(stage):
     stage.file("shop.js", "agent.ask(q, options)")
     stage.page("order.html", head='<script src="shop.js"></script>')
-    assert "請在 shop.js 直接寫出" in listed()["pages"]["unclear"]["say"]
+    assert "請看 shop.js 要問的" in listed()["pages"]["unclear"]["say"]
+
+
+@pytest.mark.parametrize("program", ["agent.list()", "agent?.list()", 'agent["list"]()'])
+def test_a_page_that_takes_the_names_from_the_list_does_not_have_to_write_them(stage, program):
+    stage.list(PIRATE)
+    stage.file("map.js", f"const all = await {program}; agent.ask(q, {{ agent: all[0].name }})")
+    stage.page("map.html", head='<script src="map.js"></script>')
+    assert stage.found() == ({}, [], ["map.html"])   # the windows still say that nobody can see whom it asks
+    assert listed()["pages"]["unclear"] is None
+    stage.page("order.html", "agent.ask(q, { agent: who })")
+    unclear = listed()["pages"]["unclear"]
+    assert [page["file"] for page in unclear["pages"]] == ["order.html"]
+    assert "order.html" in unclear["say"] and "map" not in unclear["say"]
+
+
+def test_a_page_that_gets_a_name_of_the_list_from_another_page_is_not_told_to_write_it(stage):
+    stage.page("map.html", "const all = await agent.list(); link.href = `talk.html?who=${all[0].name}`")
+    stage.page("talk.html", 'agent.ask(q, { agent: new URLSearchParams(location.search).get("who") })')
+    unclear = listed()["pages"]["unclear"]
+    assert [page["file"] for page in unclear["pages"]] == ["talk.html"]
+    assert unclear["say"].endswith("從 agent.list() 來的名字不用改。")
+
+
+@pytest.mark.parametrize("program", ["// agent.list()", '"agent.list()"', "agents.list()", "agent.listen()"])
+def test_what_is_not_the_list_leaves_the_reminder(stage, program):
+    stage.page("order.html", f"{program}\nagent.ask(q, {{ agent: who }})")
+    assert [page["file"] for page in listed()["pages"]["unclear"]["pages"]] == ["order.html"]
 
 
 def test_a_file_that_no_page_loads_counts_as_used_but_not_as_a_page(stage):

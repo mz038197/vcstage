@@ -34,7 +34,7 @@ from . import (agent_command, agent_details, agent_files, agent_list, agent_sour
                ai_call, ai_captions, ai_interpret, ai_listen, ai_speak,
                chat_partner, db, env_key, look, my_tools,
                my_tools_page, page_hint,
-               page_question, my_tools_elsewhere, own_agents, page_question_cleanup, peas_agents, peas_chat, peas_chat_images, peas_client,
+               page_agent_list, page_question, my_tools_elsewhere, own_agents, page_question_cleanup, peas_agents, peas_chat, peas_chat_images, peas_client,
                peas_commands, peas_docs,
                peas_install, peas_model, peas_page, project_agents_list, router_link, router_models,
                space_agents, ai_decide, refused_images)
@@ -1689,6 +1689,17 @@ async def ask_peas(source: ChatSource, body: AskBody, question: str, images: lis
         await run_in_threadpool(show_hint, e.need)
         raise
     return {"answer": answer, "agent": agent.name}
+
+
+@app.get("/api/agent/list")
+def agent_list_for_page():
+    """agent.list: the agents that a page can ask, as the files say. It asks no platform and needs no login."""
+    try:
+        if agent_source.load(AGENTS_FILE.parent).id == agent_source.PEAS:
+            return {"agents": page_agent_list.from_peas(AGENTS_FILE.parent)}
+        return {"agents": page_agent_list.from_agent_builder(this_place(), agents_for_question())}
+    except OSError as e:   # another program has a file of the project
+        raise PageQuestionError("agent_error", "現在讀不到 agent 清單。請過一下再試。") from e
 
 
 @app.exception_handler(PageLeft)
