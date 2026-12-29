@@ -139,6 +139,7 @@ def test_each_tool_has_its_english_name_and_a_chinese_text_that_is_enough_alone(
     assert all(0 < len(about) <= 30 for about in abouts.values())
     for start, word in {"notion_": "Notion", "calendar_": "日曆", "tasks_": "待辦", "discord_": "Discord", "gmail_": "Gmail"}.items():
         assert all(word in about for id, about in abouts.items() if id.startswith(start)), start   # the name does not help the student
+    assert all("刪除" in abouts[id] for id in ("calendar_delete_event", "tasks_delete_task"))
     for word, ids in {"要老師開放": ["web_search", "web_fetch", "generate_image"],
                       "不是你的 Notion": ["notion_search_pages", "notion_read_page"]}.items():
         assert all(word in abouts[id] for id in ids)

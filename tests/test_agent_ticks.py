@@ -80,7 +80,7 @@ def test_a_tool_of_vans_mcp_has_its_english_name_and_a_chinese_text(teacher, pla
     vans, club = group(look(teacher), 3), group(look(teacher), 8)
     assert [tool["name"] for tool in vans["tools"]] == ["web_search", "bash", "my_order_snack"]
     search, command, mine = (tool["about"] for tool in vans["tools"])
-    assert "要老師開放" in search and "VansPod" in command and mine == "登記點心"   # VCStage does not know that one
+    assert "要老師開放" in search and "VansPod" in command and "專案外" in command and mine == "登記點心"   # VCStage does not know that one
     assert club["tools"][0]["about"] == "Search the web and get titles."   # another MCP
 
 
