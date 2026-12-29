@@ -232,6 +232,18 @@ def test_only_an_agent_of_an_agent_can_be_deleted(world):
     assert world.delete(ours)["ok"] and world.names() == []
 
 
+def test_an_agent_of_another_computer_is_not_in_the_list_and_only_the_student_deletes_it(world):
+    world.make("法國")
+    france = world.number("法國")
+    (world.root / ".vcstage" / "made-agents.json").unlink()   # as after a git pull on another computer
+    world.make()
+    purpose = world.tools()["delete_agent"]["purpose"]
+    assert purpose.endswith(f"現在可以刪的：日本（編號 {world.number()}）。")
+    refused = world.delete(france)
+    assert refused["code"] == "first_change" and "由學生自己刪" in refused["message"]
+    assert sorted(world.names()) == ["日本", "法國"]
+
+
 def test_the_same_delete_again_is_good_too(world):
     world.make()
     number = world.number()

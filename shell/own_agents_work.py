@@ -64,7 +64,7 @@ def delete(work: ProjectAgents, given: dict) -> dict:
             before = agents and DELETED.get((desk.place, agents["space_id"], number))
             if before:
                 return {**before, "message": f"「{before['name']}」（編號 {number}）已經刪掉了。"}
-            raise Stop("not_by_agent", f"編號 {number} 不是這個專案裡由 agent 建立的，所以不能刪。{own_agents.names(rows)}")
+            raise Stop("not_by_agent", f"編號 {number} 不是這個專案裡由 agent 建立的，所以不能刪。{own_agents.names(desk.place, rows)}")
         if "half" in row.states:
             raise Stop("half_done", f"「{row.name}」只建立到一半，所以沒有刪除。{GO_ON}")
         desk.tell(file=row.file, name=row.name)

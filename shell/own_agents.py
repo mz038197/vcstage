@@ -6,7 +6,7 @@ own_agents_work.py makes and deletes them.
 
 from __future__ import annotations
 
-from . import agent_list, project_agents_list
+from . import agent_files, agent_list, project_agents_list
 from .agent_files import Place
 from .agent_work import Stop, stops
 from .project_agents_list import Row
@@ -21,9 +21,19 @@ def read(place: Place, agents: dict | None) -> list[Row]:
     return sorted(made, key=lambda row: (row.place is None, row.place or 0))
 
 
-def names(rows: list[Row]) -> str:
-    """The ones that can be deleted, with their numbers. A half-made one waits for the student."""
-    known = [f"{row.name}（編號 {row.agent_id}）" for row in rows if row.agent_id is not None and "half" not in row.states]
+def can_be_deleted(place: Place, row: Row) -> bool:
+    """Not a half-made one, and not one that this computer did not make: they wait for the student (agent_update.find_mine)."""
+    if row.agent_id is None or "half" in row.states:
+        return False
+    if "half_deleted" in row.states:
+        return True
+    made = row.record and agent_files.find_made(place, row.record["space_id"], row.file)
+    return bool(made) and made.get("agent_id") == row.agent_id
+
+
+def names(place: Place, rows: list[Row]) -> str:
+    """The ones that can be deleted, with their numbers."""
+    known = [f"{row.name}（編號 {row.agent_id}）" for row in rows if can_be_deleted(place, row)]
     return f"現在可以刪的：{'、'.join(known)}。" if known else "現在沒有可以刪的 agent。"
 
 
@@ -32,7 +42,7 @@ def with_names(answer: dict, place: Place) -> dict:
     def purpose(tool: dict) -> str:
         try:
             with stops(None):
-                return tool["purpose"] + names(read(place, agent_list.load(place.root / "agents.json")))
+                return tool["purpose"] + names(place, read(place, agent_list.load(place.root / "agents.json")))
         except Stop:   # nobody can read the files now. The tool says it again
             return tool["purpose"]
 
