@@ -85,7 +85,9 @@ class ProjectAgents:
                  login_ended: Callable[[MitacClient], None], sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic, pages: Callable[[], Found] = Found,
                  is_answering: Callable[[int, set[int]], bool] = lambda _space, _apps: False,
-                 forget_old: Callable[[], None] = lambda: None):
+                 forget_old: Callable[[], None] = lambda: None,
+                 images_of: Callable[[tuple[int, int, str]], list[str]] = lambda _key: []):
+        self._images_of = images_of
         self._root, self._client, self._old_project = root, client, old_project
         self._login_ended, self._sleep, self._clock, self._pages = login_ended, sleep, clock, pages
         self._is_answering, self._forget_old = is_answering, forget_old
@@ -254,7 +256,8 @@ class ProjectAgents:
         try:
             with stops(client):
                 return action(Desk(self._root, client, self._old_project, self._sleep, self._tell,
-                                   pages=self._pages, is_answering=self._is_answering, unsettled=self._unsettled))
+                                   pages=self._pages, is_answering=self._is_answering, unsettled=self._unsettled,
+                                   images_of=self._images_of))
         except Stop as stop:
             if stop.code == "login_ended" and client is not None:
                 self._login_ended(client)

@@ -1036,7 +1036,8 @@ def start_agent_window(stage_port: int):
     STATE.agents = agents = ProjectAgents(
         AGENTS_FILE.parent, client=lambda: STATE.client,
         old_project=old_project, login_ended=forget_login,
-        pages=pages_now, is_answering=ANSWERING.is_busy, forget_old=forget_old_project)
+        pages=pages_now, is_answering=ANSWERING.is_busy, forget_old=forget_old_project,
+        images_of=STATE.refused_messages.images_of)
     url = f"http://127.0.0.1:{stage_port}/"
     STATE.peas_agents = in_peas = make_peas_agents()
     peas = peas_commands.PeasCommands(in_peas, why_peas_cannot_run, link_problem, url)

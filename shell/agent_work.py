@@ -189,6 +189,7 @@ class Desk:
     asked: Asked = Asked()   # for a plan, and for the answer to it
     pages: Callable[[], Found] = Found   # which page asks which agent now
     is_answering: Callable[[int, set[int]], bool] = lambda _space, _apps: False   # one of these Apps answers now
+    images_of: Callable[[tuple[int, int, str]], list[str]] = lambda _key: []
     unsettled: dict = field(default_factory=dict)   # agent_save.key_of(): its last PUT that did not come to a known good end (agent_save.Sent)
 
     @property
