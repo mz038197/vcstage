@@ -47,7 +47,11 @@ _Avoid_: MCP Server
 
 **我的工具** (my tool):
 One tool that the student owns in this project: one Python function that does one job, such as 登記點心. The Remote Agent, a PEAS agent and the Coding Agent can use it, and so can the AI of a 即時通話 when the page names the tool. It runs only on the student's computer.
-_Avoid_: MCP 工具 (that is a whole MCP server on the platform), Local Tool (that is a tool of VansPod), 外掛, plugin
+_Avoid_: MCP 工具 (that is a whole MCP server on the platform), Local Tool (that is a tool of VansPod), 內建工具 (VCStage brings those), 外掛, plugin
+
+**內建工具** (built-in tool):
+A tool that VCStage itself brings for the Remote Agents. There are two: 建立 agent and 刪除 agent. Each Remote Agent that has 我的工具 gets them, and the student switches nothing on. A 我的工具 with the same English name takes the place of one. VansPod asks before they run, but not during its automatic permission, as for a 我的工具.
+_Avoid_: 我的工具 (the student owns those), 系統工具, Local Tool (that is a tool of VansPod)
 
 **試用** (try-out):
 One run of a 我的工具 that the student starts on the 我的工具 page, with values that the student fills in. No agent takes part. It is a real run, so it can change the student's data.
@@ -62,7 +66,7 @@ What VCStage last saw of the path from VansPod to the 我的工具 of this proje
 _Avoid_: 連線狀態 (that is the chat with the Remote Agent), 授權狀態
 
 **Remote Agent**:
-An agent of the student in Agent Builder. The student makes it on the platform web page, or in a project with an Agent 設定. One project can use several, and several projects can use the same one. It runs on the platform, and it reaches the student's computer only through the Local Tools of vans-mcp-server and VansPod.
+An agent of the student in Agent Builder. The student makes it on the platform web page, or in a project with an Agent 設定. Another Remote Agent can also make it, with a 內建工具. One project can use several, and several projects can use the same one. It runs on the platform, and it reaches the student's computer only through the Local Tools of vans-mcp-server and VansPod.
 _Avoid_: 平台 agent, App Agent, 你的 agent, AI ①
 
 **agent 來源** (agent source):
@@ -94,11 +98,11 @@ The screen on the right in which the student chooses the agent 來源, logs in t
 _Avoid_: Agent 設定 (that describes one agent), 設定畫面, 連線狀態 (that tells if the chat works now)
 
 **Agent 設定** (agent description):
-The text in the project that describes one agent: its name, its purpose, its first tools and its personality. The Coding Agent or the student writes it. Both a Remote Agent and a PEAS agent can come from it. For a PEAS agent, a saved Agent 設定 counts at once, and the project holds its tools and its model. All that follows is only for a Remote Agent. The tools in it count only when VCStage makes the agent, or when it connects these first tools later. After that, the platform holds the tools. The part of the 連線設定 with this name is one list of all agents of the Space that the account can see. Things that the project needs and that are not in the Space come first. An agent that was made somewhere else has no Agent 設定 in this project. Before VC-369 this name meant the whole screen on the right, which is now 連線設定.
+The text in the project that describes one agent: its name, its purpose, its first tools and its personality. The Coding Agent or the student writes it, or a Remote Agent that makes another agent. Both a Remote Agent and a PEAS agent can come from it. For a PEAS agent, a saved Agent 設定 counts at once, and the project holds its tools and its model. All that follows is only for a Remote Agent. The tools in it count only when VCStage makes the agent, or when it connects these first tools later. After that, the platform holds the tools. The part of the 連線設定 with this name is one list of all agents of the Space that the account can see. Things that the project needs and that are not in the Space come first. An agent that was made somewhere else has no Agent 設定 in this project. Before VC-369 this name meant the whole screen on the right, which is now 連線設定.
 _Avoid_: agent 設定檔 (the old word for this text), 代理人設定, 角色卡, 連線設定 (that is the whole screen)
 
 **送到 Agent Builder** (send):
-Make the agent of an Agent 設定 on the platform, or update it there, and put it into the agent 名單. It happens when the student saves in VCStage, or when the Coding Agent asks for it. On the screen the buttons say 建立, 儲存 and 送出. 重新建立 and 建立新的 also do this.
+Make the agent of an Agent 設定 on the platform, or update it there, and put it into the agent 名單. It happens when the student saves in VCStage, or when the Coding Agent asks for it. It also happens when a Remote Agent makes another agent. On the screen the buttons say 建立, 儲存 and 送出. 重新建立 and 建立新的 also do this.
 _Avoid_: 發布, 上傳, 部署, 同步, deploy, sync
 
 **送出狀態** (send state):
@@ -114,7 +118,7 @@ A model service that is set up in the Space. Normally the teacher adds it. An `l
 _Avoid_: 模型 (a provider can have several), 供應商, API key
 
 **建立記錄** (creation record):
-What the project remembers about one agent that it made: which agent and App on the platform, and what was sent last. VCStage changes the name, the purpose and the personality of an agent only when it has such a record. A delete of an agent of this project needs the record too. The student can also delete an agent that was made somewhere else, without a record, when the account can read and delete it and VCStage finds nothing that uses it. When it began to make an agent and could not finish, it can only finish that work first. When the project has no record for the current Space, the copy on this computer counts. An agent without this record can be used here. If its type is `llm` and VCStage understands its settings, it can also get other tools and another provider. The record does not say who made the agent.
+What the project remembers about one agent that it made: which agent and App on the platform, and what was sent last. VCStage changes the name, the purpose and the personality of an agent only when it has such a record. A delete of an agent of this project needs the record too. The student can also delete an agent that was made somewhere else, without a record, when the account can read and delete it and VCStage finds nothing that uses it. When it began to make an agent and could not finish, it can only finish that work first. When the project has no record for the current Space, the copy on this computer counts. An agent without this record can be used here. If its type is `llm` and VCStage understands its settings, it can also get other tools and another provider. The record does not say which person made the agent. It says if an agent made it, but not which one. A Remote Agent can delete only an agent whose record says this.
 _Avoid_: agent 名單 (that is what the project can use), log, 歷史紀錄
 
 **確認視窗** (confirmation window):

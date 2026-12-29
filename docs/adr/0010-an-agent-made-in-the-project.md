@@ -1,6 +1,6 @@
 # The agents of a project: made here or connected, and the pages say which ones are in use
 
-Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change. ADR 0014 amends it for PEAS: what a save and a delete do, and which agents can work. VC-776 changes which agents the student can delete.
+Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change. ADR 0014 amends it for PEAS: what a save and a delete do, and which agents can work. VC-776 changes which agents the student can delete. ADR 0024 (proposed) lets an agent make agents, and delete the ones that an agent made.
 
 A student says to the Coding Agent: "Make me a pirate shopkeeper that also writes down snack orders." Before this decision, the student had to make that agent on the Agent Builder web page. Then the student had to tick it in a list. With this decision the agent is a file in the project, and VCStage makes the agent and its App on the platform from that file. An agent that already exists in the Space can be connected. There is no list to tick.
 
@@ -10,7 +10,7 @@ Vans decided these points on 2026-12-21 (VC-369):
 - The text that describes one agent is called Agent 設定. The screen on the right had this name before, and is now called 連線設定.
 - A new agent gets only 我的工具. The student can turn on the other tools.
 - When the platform and the project differ, VCStage stops and the student chooses.
-- VCStage can delete an agent on the platform. The Coding Agent can ask for it, and the student has a button. In both cases a window opens, and only the student can confirm.
+- VCStage can delete an agent on the platform. The Coding Agent can ask for it, and the student has a button. In both cases a window opens, and only the student can confirm. (ADR 0024 makes an exception: an agent can delete an agent that an agent made. Then VansPod asks, but not during its automatic permission, and no window of VCStage opens.)
 - Students of one group are in one Space, and they can update the agents of each other.
 - The part Agent 設定 lists all agents of the Space: first the ones that this project uses, with their pages, then the others, which are closed most of the time. An agent is in use when a page is connected to it. (ADR 0013 changes this to one list.)
 - The student makes an agent with a button. Or the Coding Agent makes one, or connects one of the Space, when a page needs it.
@@ -99,7 +99,7 @@ All other points below are proposals.
 - **VCStage deletes the App only when it is certain that it made the App.** If not, the App stays with its chats, and VCStage tells the student that the 聊天項目 stays in Agent Builder. The same rule applies to an App that an interrupted 修好它 made.
 - **The order is: take the agent out of the App, delete the agent, delete the App.** The platform refuses to delete an agent that an App still uses (Ch.12). If the agent cannot be deleted, VCStage puts it back into the App. After a break, VCStage continues from where it stopped.
 - **The App of an agent from somewhere else stays.** No 建立記錄 says that VCStage made it. There is one exception: the App of an interrupted 準備好 of this project.
-- **The Agent 設定 stays.** So the student can make the agent again. The old chats may not come back.
+- **The Agent 設定 stays.** So the student can make the agent again. The old chats may not come back. (With ADR 0024, it moves to `.vcstage/previous-agents/` when an agent deletes the agent.)
 
 ## Considered options
 

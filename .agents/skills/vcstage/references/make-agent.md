@@ -52,6 +52,15 @@
 - 送出、接上或刪除以後，提醒學生把 `agents/` 和 `agents.json` 一起 commit。
 - 會讀別人留言的網頁，選沒有工具的 agent。要做新的時，先照上面做好並接上工具，再請學生在 agent 的視窗把勾全部拿掉，按「儲存」。視窗不顯示 API 工具，所以用現成的 agent 時，請學生到 Agent Builder 確認它沒有 API 工具。
 
+## 找回 agent 刪掉的 agent
+
+agent 用 `delete_agent` 刪除由 agent 建立的 agent 時，Agent 設定移到 `.vcstage/previous-agents/<檔名>-deleted.md`。`-deleted` 後面可能還有編號。
+
+1. 只看這個資料夾裡名字有 `-deleted` 的檔案，找到學生說的那一個。
+2. 把它複製成 `agents/<檔名>.md`，拿掉 `-deleted` 和編號。`agents/` 已經有同名的檔案時，換一個檔名，不要蓋掉它。
+3. 告訴學生：這會建立一個新的 agent，以前的對話不會回來。
+4. 學生同意後，執行 `send <檔名>`。
+
 ## Agent 設定怎麼寫
 
 一個 agent 就是 `agents/` 裡的一個 `.md` 檔案，寫著它的名字、用途、工具和個性。VCStage 照這個檔案，在 Agent Builder 建好 agent。
