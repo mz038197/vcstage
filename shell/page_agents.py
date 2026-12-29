@@ -364,7 +364,7 @@ def asks(tokens: list[tuple]) -> list:
 
 
 def after_method(tokens: list[tuple], at: int, method: str) -> int | None:
-    """The place after .ask or ["ask"], or None when something else follows. method: ask or list."""
+    """The place after .ask or ["ask"], or None when something else follows. The same for .list."""
     if tokens[at:at + 1] in ([(MARK, ".")], [(MARK, "?.")]):
         if tokens[at + 1:at + 2] == [(NAME, method)]:
             return at + 2

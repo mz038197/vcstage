@@ -1693,7 +1693,7 @@ async def ask_peas(source: ChatSource, body: AskBody, question: str, images: lis
 
 @app.get("/api/agent/list")
 def agent_list_for_page():
-    """agent.list: the agents that a page can ask, as the files of the project say. It asks no platform and needs no login."""
+    """agent.list: the agents that a page can ask, as the files say. It asks no platform and needs no login."""
     try:
         if agent_source.load(AGENTS_FILE.parent).id == agent_source.PEAS:
             return {"agents": page_agent_list.from_peas(AGENTS_FILE.parent)}

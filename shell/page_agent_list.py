@@ -1,6 +1,6 @@
 """The agent 清單 of a page: agent.list in stage/agent.js (docs/adr/0025, docs/design/page-question.md, section 3.5).
 
-It has the agents that a page can ask, as the files of the project say. It never asks the platform, so an agent that is
+It has the agents that a page can ask, as the files of the project and of this computer say. It never asks the platform, so an agent that is
 gone only there is still in it. This module knows nothing about HTTP.
 """
 
