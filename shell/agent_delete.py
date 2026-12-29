@@ -1,7 +1,7 @@
 """刪除 an agent of this project on the platform, 繼續刪除 and 接回去 (docs/design/make-agent.md, section 9).
 
 Only the student can start it, in the window. agent_delete_check.py says if VCStage may do it. The order is: take the
-agent out of its App, delete the agent, delete the App, and then the files. The Agent 設定 stays. The half-done work
+agent out of its App, delete the agent, delete the student's images, delete the App, and then the files. The Agent 設定 stays. The half-done work
 is on the disk before the first change, so after a break 繼續刪除 looks at the platform and does what is left.
 When the agent cannot be deleted, it goes back into its App.
 """
@@ -173,7 +173,7 @@ def start(desk: Desk, work: dict, app: dict | None) -> dict:
     is_attached = bool(app) and app.get("parent_agent_id") == work["agent_id"]
     with stops(desk.client, work["space_id"]):
         save(desk, work, app_id=app and app["id"], app_name=app["name"] if app else work["app_name"],
-             attached=is_attached or work["attached"])
+             attached=is_attached or work["attached"], clean_images=app is not None)
         if is_attached:
             take_out(desk, work)
         delete_agent(desk, work)
@@ -282,10 +282,29 @@ def clean_up(desk: Desk, work: dict) -> dict:
     try:
         with stops(desk.client, work["space_id"]):
             notes = [*delete_app(desk, work), *delete_prepared(desk, work)]
+            if work.get("clean_images"):
+                notes.append("有些圖片可能還在 Agent Builder。如果不想留著，請告訴老師。")
             clean_files(desk, work)
     except Stop as stop:
         raise Stop(stop.code, f"平台上的「{name}」已經刪掉了，但是還沒收拾完。請按「繼續刪除」。原因：{stop}", stop.details)
     return result(work, notes)
+
+
+def delete_chat_images(desk: Desk, work: dict) -> None:
+    """Only start() requests this. Keep the warning across retries until every Session is clean."""
+    client, space, app = desk.client, work["space_id"], work["app_id"]
+    try:
+        sessions = client.list_sessions(space, app)
+    except MitacError:
+        return
+    done = True
+    for session in sessions:
+        key = (space, app, session["id"])
+        more = desk.images_of(key)   # a rewind can take the names out of the events
+        if not client.delete_images(*key, **({"more": more} if more else {})):
+            done = False
+    if done:
+        save(desk, work, clean_images=False)
 
 
 def delete_app(desk: Desk, work: dict) -> list[str]:
@@ -294,14 +313,19 @@ def delete_app(desk: Desk, work: dict) -> list[str]:
     app = agent_delete_check.read_app(client, work) if work["app_id"] is not None else None
     if app is None:
         return []
-    if app["name"] not in work.get("made_names", made_names(work)):
+    made_here = app["name"] in work.get("made_names", made_names(work))
+    clean_images = work.get("clean_images") and app["name"] == work["app_name"]
+    if made_here or clean_images:
+        try:
+            others = (numbers(app.get("agents")) | numbers(app.get("parent_agent_id"))) - {work["agent_id"]}
+        except agent_delete_check.Unclear:
+            raise Stop("cannot_tell", "現在看不出它原來的位置有沒有別的 agent。")
+        if others:
+            return [f"Agent Builder 的「{app['name']}」現在有別的 agent，所以留著。"]
+        if clean_images:
+            delete_chat_images(desk, work)
+    if not made_here:
         return [] if app.get("parent_agent_id") else [NOT_MADE_HERE.format(app["name"])]
-    try:
-        inside = numbers(app.get("agents"))
-    except agent_delete_check.Unclear:
-        raise Stop("cannot_tell", "現在看不出它原來的位置有沒有別的 agent。")
-    if (inside | numbers(app.get("parent_agent_id"))) - {work["agent_id"]}:
-        return [f"Agent Builder 的「{app['name']}」現在有別的 agent，所以留著。"]
     try:
         client.delete_app(space, app["id"], DELETE_AGENT)
     except NotFoundError:
@@ -318,7 +342,7 @@ def delete_prepared(desk: Desk, work: dict) -> list[str]:
         number = agent_ready.made_app(desk, prepare)
     except Stop:   # there is one with this name, and it is not as VCStage made it
         return [NOT_MADE_HERE.format(prepare["app_name"])]
-    return delete_app(desk, {**work, "app_id": number, "made_names": [prepare["app_name"]]})
+    return delete_app(desk, {**work, "app_id": number, "clean_images": False, "made_names": [prepare["app_name"]]})
 
 
 def clean_files(desk: Desk, work: dict) -> None:

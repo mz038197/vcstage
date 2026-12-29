@@ -6,6 +6,7 @@ import threading
 
 import pytest
 from clients import this_computer
+from test_chat_images import GOOD, MARK, user
 from test_edit_agent import NEW, Made
 from window_project import folder, listed, platform, project, row  # noqa: F401 (fixtures)
 
@@ -85,6 +86,53 @@ def no_wait(monkeypatch):
 
 
 # --- the window and the whole way
+
+
+def with_images(made):
+    platform = made.platform
+    platform.chats[made.app] = [{"id": "first"}, {"id": "second"}, {"id": "other", "userId": "8"}]
+    for session in ("first", "second", "other"):
+        platform.histories[session] = [user(MARK, GOOD), {**user({"text": '[Uploaded Artifact: "art"]'}, GOOD),
+                                                         "author": "agent"}]
+        platform.artifacts[session] = ["artifact_e-1_1", "art"]
+
+
+def test_only_my_images_go_after_the_agent_and_before_its_app(made):
+    with_images(made)
+    order = []
+
+    def observe(method, path, body):
+        if method == "DELETE" and "/artifacts/" in path:
+            order.append((made.number in made.platform.agents, made.app in made.platform.apps))
+
+    made.platform.refuse = observe
+    result = made.press()
+    assert made.is_deleted(result) and not result["notes"]
+    assert made.platform.artifacts == {"first": ["art"], "second": ["art"], "other": ["artifact_e-1_1", "art"]}
+    assert order == [(False, True), (False, True)]
+
+
+@pytest.mark.parametrize("failure", ["sessions", "image"])
+def test_an_image_failure_warns_but_does_not_stop_the_delete(made, failure):
+    with_images(made)
+    error = (500, {"detail": "disk error"})
+    if failure == "sessions":
+        made.platform.failures["sessions"] = error
+    else:
+        made.platform.refuse = lambda method, path, body: error if "/first/artifacts/" in path else None
+    result = made.press()
+    assert made.is_deleted(result)
+    assert result["notes"] == ["有些圖片可能還在 Agent Builder。如果不想留著，請告訴老師。"]
+    if failure == "image":
+        assert made.platform.artifacts["second"] == ["art"]
+
+
+def test_an_image_left_after_rewind_goes_too(made, monkeypatch):
+    with_images(made)
+    made.platform.artifacts["first"].append("rewound")
+    monkeypatch.setitem(server.STATE.refused_messages.left_images, (2, made.app, "first"), ["rewound"])
+    assert made.is_deleted(made.press())
+    assert made.platform.artifacts["first"] == ["art"]
 
 
 def test_the_student_deletes_an_agent_of_this_project(made):
@@ -402,10 +450,12 @@ def test_the_first_step_that_did_not_arrive_can_go_on(made):
 
 
 def test_an_agent_that_somebody_uses_goes_back_into_its_app(made):
+    with_images(made)
     made.fails("delete", 409, detail="in use")
     result = made.press()
     assert (result["code"], result["retry"]) == ("used_by_others", False)
     assert result["details"]["status"] == 409 and made.is_whole()
+    assert made.platform.artifacts["first"] == ["artifact_e-1_1", "art"]
     assert made.sent()[-1] == ("POST", f"/api/v1/spaces/2/apps/{made.app}/attach_agent")
     assert row()["can_chat"] and "刪除" in made.buttons()
 
@@ -555,6 +605,8 @@ def test_a_file_that_nobody_can_write(made, function):
 @pytest.mark.parametrize("stop_at", ["take_out", "delete_agent", "clean_up", "delete_app", "clean_files"])
 def test_vcstage_stops_before_a_step_and_the_delete_goes_on(made, stop_at):
     """As when the computer goes off: no code of VCStage runs any more."""
+    with_images(made)
+
     class PowerOff(BaseException):
         pass
 
@@ -567,6 +619,7 @@ def test_vcstage_stops_before_a_step_and_the_delete_goes_on(made, stop_at):
             server.STATE.agents.answer(plan["plan_id"], "delete", {})
     assert made.is_half() if stop_at in ("take_out", "delete_agent") else made.is_half(["繼續刪除"])
     assert made.is_deleted(made.press())
+    assert made.platform.artifacts["first"] == ["art"]
 
 
 # --- the App of the agent is not one that VCStage made: it stays, with its chats

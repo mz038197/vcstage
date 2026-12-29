@@ -38,6 +38,7 @@ WINDOWS.delete = {
     const rest = pages.length > MOST_PAGES ? `，還有 ${pages.length - MOST_PAGES} 頁` : "";
     return [
       ...(PLAN.gone ? [] : [[el("b", {}, "刪掉就救不回來"), "，和它的對話也可能不見。"], ["同一組的人也", el("b", {}, "不能再用它"), "。"]]),
+      ...(!PLAN.gone || PLAN.goes_on ? ["你在對話裡傳的圖片也會一起刪掉。"] : []),
       (pages.length ? `有 ${pages.length} 頁還在用它：${shown}${rest}。${PLAN.gone ? "" : "刪掉以後，那些網頁會問不到它。"}` : "在這個專案裡，沒有找到用它的網頁。")
         + (unclear.length ? `另外有 ${unclear.length} 頁看不出來：${unclear.join("、")}。` : ""),
       ...(unnamed ? [`有 ${unnamed} 頁沒有寫要問誰，現在問的是它。${PLAN.gone ? "拿掉" : "刪掉"}以後，${unnamed > 1 ? "那些頁" : "那一頁"}也會問不到。`] : []),
