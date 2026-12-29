@@ -1,6 +1,6 @@
 # The agents of a project: made here or connected, and the pages say which ones are in use
 
-Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change. ADR 0014 amends it for PEAS: what a save and a delete do, and which agents can work.
+Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change. ADR 0014 amends it for PEAS: what a save and a delete do, and which agents can work. VC-776 changes which agents the student can delete.
 
 A student says to the Coding Agent: "Make me a pirate shopkeeper that also writes down snack orders." Before this decision, the student had to make that agent on the Agent Builder web page. Then the student had to tick it in a list. With this decision the agent is a file in the project, and VCStage makes the agent and its App on the platform from that file. An agent that already exists in the Space can be connected. There is no list to tick.
 
@@ -18,7 +18,7 @@ Vans decided these points on 2026-12-21 (VC-369):
 - The chat on the right shows who the student talks to, and the student can change it. Each agent has its own chats. This does not change the agents of the pages. The Coding Agent always writes the name of the agent in a page.
 - VCStage takes care of the App, and the student does not see this word. When an agent has no App, VCStage asks the student before it makes one.
 - 儲存 updates the agent on the platform at once.
-- The student can change and delete only the agents that this project made. All others can only be used here. (ADR 0013 changes this for the tools and the provider.)
+- The student can change and delete only the agents that this project made. All others can only be used here. (ADR 0013 changes this for the tools and the provider. On 2026-12-29 Vans changed it for the delete, VC-776: the student can also delete an agent from somewhere else, when the account can read and delete it and the checks under Delete pass.)
 - When two agents have the same name, VCStage shows who made them or their numbers. After a new name, it says how many pages must change, and the Coding Agent helps.
 - Before a delete, VCStage says that other projects can use the agent too, and that it cannot see them.
 - 我的工具 belong to the project. When another project uses the same agent, the agent can chat but does not have these tools there, and the screen says so.
@@ -57,7 +57,7 @@ All other points below are proposals.
 
 - **VCStage finds an agent by the id in the 建立記錄, never by its name.** Before each change it also compares the name on the platform. The name has the file name and 8 random characters, for example `pirate_shop_k3f9a2c7`. So an id that belongs to another agent, for example on another platform, does not match. The Chinese name is in the description.
 - **There is one exception, for a creation that stopped in the middle.** VCStage writes the random name to `.vcstage/` before it asks the platform. If no answer came, it looks for exactly this name, from the same account, with exactly the content that it sent.
-- **VCStage changes only an agent with a 建立記錄.** When the project has none for the current Space, the copy in `.vcstage/made-agents.json` counts. The platform does not say who made an agent. So for all others VCStage has no button and no command that changes the agent. (ADR 0013 makes an exception for the tools and the provider. The student changes them in the window of the agent.)
+- **VCStage changes only an agent with a 建立記錄.** When the project has none for the current Space, the copy in `.vcstage/made-agents.json` counts. The platform does not say who made an agent. So for all others VCStage has no button and no command that changes the agent. (ADR 0013 makes an exception for the tools and the provider. The student changes them in the window of the agent. VC-776 makes one for the delete.)
 - **VCStage deletes an App, or gives a free App to an agent, only when the name proves that VCStage made the App.** The number is not enough, because an App of another person or another platform can have the same number. The 建立記錄 keeps the name of the App that VCStage made. When the student moves the agent into another App, the chat uses that App, and VCStage does not delete it. There are two exceptions. After a delete that failed, VCStage puts the agent back into the App that it had. For half-done 建立, 準備好 or 修好它, the number in `.vcstage/made-agents.json` is enough, because the platform gave this number when VCStage made the App. 刪除 always checks the name.
 - **When this account changes an agent for the first time from this project folder, and did not make it there, the student chooses: 和組員用同一個 or 建立自己的.** To use the agent or to chat with it needs no choice. Before that choice, VCStage does not update or delete the agent. (With ADR 0013, a change of the tools or the provider in the window of the agent needs no choice. 接上工具 still needs it.) The choice stays in `.vcstage/`, with the account and the path of the folder. So a copied project and another account ask again. For a delete, the choice is only to continue or to stop. When the project uses another Space than the 建立記錄, VCStage makes a new agent and does not ask. If this project folder already made or shared one in that Space, VCStage uses that one again. This works with one Space for a class, for a group or for each student.
 - **An update changes only what the Agent 設定 holds.** That is the description, the personality and the tools that VCStage added. (With ADR 0013, an update changes the tools only to connect the first tools, when that is not done yet.) The model and all other settings and tools of the student stay.
@@ -93,9 +93,12 @@ All other points below are proposals.
 
 ### Delete
 
+- **The student can also delete an agent that this project did not make (VC-776).** The window of the agent has the button when VCStage could read the agent. When the agent has another name than before, the student must first say that it is the same one. After a delete that stopped in the middle, the window has 繼續刪除, and 接回去 while the agent still exists. The student confirms one time and types no name. The window says that this project did not make the agent, and that others can use it. VCStage finds the agent by its number. After the press, it compares the name on the platform with the name in the window. It does not ask 和組員用同一個. The Coding Agent has no command for this.
+- **The platform decides if the account may delete the agent.** VCStage does not know it before. When the platform refuses, VCStage says so in plain words, with the next step. If VCStage took the agent out of its App before that, it tries to put the agent back. If it cannot, it says that instead, and the student chooses 繼續刪除 or 接回去.
 - **VCStage stops when it is not sure.** It stops when the App has another agent, when another App or agent uses this agent, or when it cannot find that out.
 - **VCStage deletes the App only when it is certain that it made the App.** If not, the App stays with its chats, and VCStage tells the student that the 聊天項目 stays in Agent Builder. The same rule applies to an App that an interrupted 修好它 made.
 - **The order is: take the agent out of the App, delete the agent, delete the App.** The platform refuses to delete an agent that an App still uses (Ch.12). If the agent cannot be deleted, VCStage puts it back into the App. After a break, VCStage continues from where it stopped.
+- **The App of an agent from somewhere else stays.** No 建立記錄 says that VCStage made it. There is one exception: the App of an interrupted 準備好 of this project.
 - **The Agent 設定 stays.** So the student can make the agent again. The old chats may not come back.
 
 ## Considered options
@@ -124,8 +127,11 @@ All other points below are proposals.
 - **Merge the two sides.** Rejected: a merged personality can say two opposite things, and the student did not read it.
 - **Take the agent only out of the agent 名單, and never delete.** Rejected: Vans decided on 2026-12-21 that delete is part of this feature.
 
+- **Type the name before the delete of an agent from somewhere else.** Rejected: Vans decided on 2026-12-29 that one confirmation is enough.
+
 ## Consequences
 
+- A student can delete the agent of the teacher or of another group in the same Space, when the platform gives the account the right and the checks of VCStage pass. VCStage cannot bring it back. Vans knows this (VC-776).
 - The teacher must add a provider to each new Space and choose its default model. Before that, nobody can make an agent there from a project.
 - VCStage opens four ports: the stage, the tool port, the 我的工具 page and this one. Only the stage follows `--host`.
 - VCStage reads the agents and the Apps of the Space when the student opens the 連線設定 or the menu 和誰聊. The command `list` also reads both. The command `status` reads the Apps and only the agents of this project. There is no update in the background.
