@@ -12,6 +12,8 @@ from repo import GitError, Stop, git, head, is_root, names, text
 VERSION = "vcstage-version.json"
 FOLDERS = ("shell/", ".agents/skills/")
 SKILL = ".agents/skills/vcstage/"   # the project always gets the new one, because it protects the data of the student
+DOCS = ".agents/skills/competition-docs/"   # a student can already have this skill from npx. The first update puts ours there
+CLAUDE_DOCS = ".claude/skills/competition-docs"   # npx can put a second copy here. The update takes that copy away
 FILES = {"stage/db.js", "stage/agent.js", "stage/ai.js", "SETUP.md", "tools/README.md", "agents/README.md", "pyproject.toml",
          "uv.lock", ".mcp.json", ".gitignore", ".gitattributes", ".env.example"}
 DESIGN = "DESIGN.md"   # a file of the student, not a 範本檔案. An update only adds it (docs/adr/0023)
@@ -221,6 +223,11 @@ def compare(template: Template, old: Version, new: Version, project: Path) -> li
                            "請先讓 Coding Agent 把它移到別的名字，再試一次。")
             what = None if same(student, new_file) else RENEWED if not same(student, old_file) else \
                 NEW if old_file is None else DELETED if new_file is None else REPLACED
+        elif path.startswith(DOCS) and old_file is None and new_file is not None:
+            if blocker:
+                raise Stop(f"專案裡的 {blocker} 擋住了 competition-docs skill 的檔案，所以沒有改任何檔案，"
+                           "請先讓 Coding Agent 把它移到別的名字，再試一次。")
+            what = None if same(student, new_file) else NEW if student is None else REPLACED
         elif path == LOCK and new_file is not None and not blocker:
             # Nobody combines this file. finish lets uv make it again when the packages are not only ours
             if student_changed_pyproject and student is not None and not we_changed_pyproject and same(old_file, new_file):
@@ -253,4 +260,21 @@ def compare(template: Template, old: Version, new: Version, project: Path) -> li
     design = template.design(new) if is_name_free(project, DESIGN) else None
     if design is not None:
         found.append(File(DESIGN, NEW, None, None, design))
+    if any(path.startswith(DOCS) for path in after):
+        found.extend(claude_docs_to_remove(project))
+    return found
+
+
+def claude_docs_to_remove(project: Path) -> list[File]:
+    """The second copy that npx can leave in .claude/skills/. After the update the project keeps only ours."""
+    place = project / CLAUDE_DOCS
+    if place.is_symlink() or place.is_file():
+        student = place.read_bytes() if place.is_file() and not place.is_symlink() else None
+        return [File(CLAUDE_DOCS, DELETED, None, student, None)]
+    if not place.is_dir():
+        return []
+    found = []
+    for path in sorted(place.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            found.append(File(path.relative_to(project).as_posix(), DELETED, None, path.read_bytes(), None))
     return found

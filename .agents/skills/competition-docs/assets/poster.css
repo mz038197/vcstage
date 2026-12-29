@@ -1,0 +1,97 @@
+/* A3 直式，300dpi：1px 就是成品的 1 個像素。決賽會縮成 A4，所以最小的字是 50px 以上。
+   --t 由 poster.js 決定：內容少是 1，內容多時往 0 變小。 */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--paper); }
+
+main {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 3508px;
+  height: 4961px;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  /* Windows、Mac 和 Linux 的繁體中文字體。版面照量到的大小排，不靠哪一種字體的寬度。 */
+  font-family: "Microsoft JhengHei", "PingFang TC", "Heiti TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+main > * { position: absolute; left: 180px; width: 3148px; }
+
+.zh, .en { display: block; }
+.zh { font-weight: 700; line-height: 1.32; word-break: keep-all; text-wrap: balance; }
+.en { font-weight: 400; line-height: 1.24; overflow-wrap: break-word; text-wrap: balance; }
+.empty { font-size: 72px; padding: 60px 0; }
+
+.header { left: 0; top: 0; width: 3508px; display: grid; grid-template-columns: 1540px 1fr; align-items: center; gap: 0 72px; padding: calc(28px + 44px * var(--t)) 180px; background: var(--field); color: var(--on-field); }
+h1 { font-weight: 700; line-height: 1.16; word-break: keep-all; text-wrap: balance; }
+h1 span { display: block; }
+.header .name { margin-top: 10px; font-size: calc(68px + 24px * var(--t)); font-weight: 600; line-height: 1.2; text-wrap: balance; }
+.header .zh { font-size: calc(104px + 36px * var(--t)); line-height: 1.26; }
+.header .en { margin-top: 14px; font-size: calc(58px + 10px * var(--t)); }
+
+h2 { display: flex; align-items: center; gap: 28px; color: var(--number); line-height: 1.2; }
+h2 .zh { font-size: calc(78px + 14px * var(--t)); line-height: 1.2; white-space: nowrap; }
+h2 .en { font-size: calc(56px + 6px * var(--t)); color: var(--ink); white-space: nowrap; }
+
+.why { display: grid; grid-template-columns: 1fr 1fr; gap: 110px; }
+.why p.zh { margin-top: calc(8px + 14px * var(--t)); font-size: calc(74px + 8px * var(--t)); }
+.why p.en { margin-top: 10px; font-size: calc(52px + 3px * var(--t)); }
+
+.architecture { left: 100px; width: 3308px; padding: calc(22px + 20px * var(--t)) 80px calc(26px + 20px * var(--t)); border-radius: 56px; background: var(--panel); }
+.architecture .diagram, .flow .diagram { margin-top: calc(18px + 14px * var(--t)); }
+h2 .key { margin-left: auto; }
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 130px; margin-top: calc(30px + 14px * var(--t)); }
+.screen { position: relative; }
+.shot { position: absolute; border-radius: 22px; background: #fff; box-shadow: 0 0 0 8px var(--ink); }
+.shot img { display: block; width: 100%; height: 100%; border-radius: 22px; }
+/* 框線在格子的外面，不蓋住框裡的內容。白邊（::before）在線（::after）的下面，截圖和線同一個顏色時也看得到框。 */
+.shot .frame { position: absolute; }
+.shot .frame::before, .shot .frame::after { content: ""; position: absolute; border-style: solid; }
+.shot .frame::before { z-index: 0; inset: calc(-15px * var(--thin, 1)); border-width: calc(15px * var(--thin, 1)); border-color: #fff; border-radius: calc(19px * var(--thin, 1)); }
+.shot .frame::after { z-index: 1; inset: calc(-10px * var(--thin, 1)); border-width: calc(10px * var(--thin, 1)); border-color: var(--line); border-radius: calc(14px * var(--thin, 1)); }
+/* 相鄰的兩個框共用一條比較細的線，兩邊都有白邊，只壓到格子 5px。 */
+.shot .shares-left::before { left: calc(-5px * var(--thin, 1)); border-left-width: calc(10px * var(--thin, 1)); }
+.shot .shares-left::after { left: calc(-2px * var(--thin, 1)); border-left-width: calc(4px * var(--thin, 1)); }
+.shot .shares-right::before { right: calc(-5px * var(--thin, 1)); border-right-width: calc(10px * var(--thin, 1)); }
+.shot .shares-right::after { right: calc(-2px * var(--thin, 1)); border-right-width: calc(4px * var(--thin, 1)); }
+.shot .shares-top::before { top: calc(-5px * var(--thin, 1)); border-top-width: calc(10px * var(--thin, 1)); }
+.shot .shares-top::after { top: calc(-2px * var(--thin, 1)); border-top-width: calc(4px * var(--thin, 1)); }
+.shot .shares-bottom::before { bottom: calc(-5px * var(--thin, 1)); border-bottom-width: calc(10px * var(--thin, 1)); }
+.shot .shares-bottom::after { bottom: calc(-2px * var(--thin, 1)); border-bottom-width: calc(4px * var(--thin, 1)); }
+.shot .number, .shot .mock { z-index: 2; }
+.shot .leads { position: absolute; left: 0; top: 0; overflow: visible; }
+.shot .leads.over { z-index: 3; }
+/* 線的粗細在 poster.js。 */
+.shot .leads line { stroke: var(--line); }
+.shot .leads line.edge { stroke: #fff; }
+.shot .number { position: absolute; width: 92px; height: 92px; font-size: 62px; box-shadow: 0 0 0 9px #fff, 0 0 0 15px var(--ink); }
+.mock { position: absolute; top: 14px; right: 14px; padding: 2px 22px 8px; border-radius: 12px; background: #b3261e; color: #fff; font-size: 64px; font-weight: 700; line-height: 1.25; white-space: nowrap; }
+.captions { position: absolute; display: grid; gap: 12px 44px; }
+.captions .mark { display: grid; grid-template-columns: auto 1fr; gap: 0 18px; align-items: start; }
+.captions .mark .zh { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; font-size: 66px; line-height: 1.24; }
+.captions .mark .en { font-size: 53px; }
+.captions.beside .mark .zh { font-size: calc(64px + 10px * var(--t)); }
+.captions.beside .mark .en { font-size: calc(53px + 5px * var(--t)); }
+.captions.beside { gap: calc(20px + 30px * var(--t)); align-content: center; }
+
+.footer > div { min-width: 0; }
+.score .zh { flex: 1; }
+.footer { left: 0; width: 3508px; min-height: 500px; bottom: 0; display: grid; grid-template-columns: 960px 930px 1fr; gap: 84px; padding: calc(26px + 24px * var(--t)) 180px calc(28px + 24px * var(--t)); background: var(--band); color: var(--on-band); }
+.footer h2, .footer h2 .en { color: var(--on-band); }
+.footer h2 .zh { font-size: calc(74px + 6px * var(--t)); color: var(--accent); }
+.footer h2 .en { font-size: 54px; }
+.footer h2 { gap: 20px; }
+.rows { display: grid; grid-template-columns: auto 1fr; gap: 0.12em 0.5em; margin-top: 16px; font-size: var(--rows, 60px); font-weight: 700; line-height: 1.26; white-space: nowrap; }
+.rows b { color: var(--soft); }
+.footer .all-en { margin-top: 12px; font-size: 53px; }
+.score { display: flex; align-items: center; gap: 36px; margin-top: 8px; }
+.score strong { flex: none; font-size: 220px; line-height: 1.08; white-space: nowrap; }
+.score strong small { font-size: 0.52em; color: var(--soft); }
+.score .zh { font-size: 66px; }
+.result > .zh { font-size: 60px; margin-top: 6px; }
+.result > .en { font-size: 53px; margin-top: 8px; }
+.untested { margin-top: 24px; font-size: 128px; font-weight: 700; line-height: 1.2; }
+.untested + .en { font-size: 66px; }
+.plan { display: flex; align-items: center; gap: 18px; }

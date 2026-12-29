@@ -1,0 +1,68 @@
+/* 主辦規定 12 級字。文字最小都是 12pt，只有架構圖裡的字可以小到 9pt。 */
+@page {
+  size: A4 portrait;
+  margin: 20mm 20mm 18mm;
+  @bottom-center {
+    content: counter(page);
+    font: 12pt "Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", sans-serif;
+    color: #555;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  color: #1f2933;
+  font: 12pt/1.7 "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
+  /* 沒有空白的長網址也要換行，不然 Chrome 會縮小整頁。 */
+  overflow-wrap: anywhere;
+  print-color-adjust: exact;
+}
+
+header { margin-bottom: 9mm; }
+.competition { margin: 0; color: #2f5d7c; }
+h1 { margin: 0 0 4mm; font-size: 22pt; line-height: 1.4; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 1.8mm 3mm; border: 0.3mm solid #b8c4ce; text-align: left; }
+th { width: 45mm; background: #eaf1f6; font-weight: 700; white-space: nowrap; }
+
+h2 {
+  margin: 8mm 0 3mm;
+  padding-left: 3mm;
+  border-left: 1.5mm solid #2f5d7c;
+  font-size: 15pt;
+  line-height: 1.4;
+  break-after: avoid;
+}
+h3 { margin: 4mm 0 1mm; font-size: 12pt; color: #2f5d7c; break-after: avoid; }
+p { margin: 0 0 2.5mm; orphans: 2; widows: 2; }
+ul, ol { margin: 0 0 2.5mm; padding-left: 7mm; }
+li { margin-bottom: 0.8mm; }
+.english { margin-top: 4mm; line-height: 1.55; overflow-wrap: break-word; }
+.empty { color: #a33; }
+
+.figures { display: flex; flex-wrap: wrap; justify-content: center; gap: 5mm; margin-top: 4mm; }
+figure { margin: 0; break-inside: avoid; text-align: center; }
+.picture { position: relative; display: inline-block; max-width: 100%; }
+img { display: block; max-width: 100%; border: 0.2mm solid #d5dce2; }
+figcaption { margin-top: 1mm; }
+.wide figure { width: 100%; }
+.wide img { max-height: 105mm; }
+/* 架構圖用海報的像素畫好，再縮小：60px 的字印出來是 9pt。 */
+.architecture { margin-top: 4mm; }
+.architecture .drawing { transform-origin: 0 0; text-align: left; line-height: 1.2; overflow-wrap: normal; }
+.architecture .key { justify-content: flex-end; margin-bottom: 40px; }
+.screens figure { max-width: 100%; }
+.screens img { max-height: 95mm; }
+.screens figcaption { width: 0; min-width: 100%; }
+.mock {
+  position: absolute;
+  top: 2mm;
+  right: 2mm;
+  padding: 0.5mm 2.5mm;
+  background: #b3261e;
+  color: #fff;
+  font-weight: 700;
+}
