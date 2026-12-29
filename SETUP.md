@@ -367,6 +367,14 @@ vcstage skill 告訴兩種 Agent 這個專案的規則：先讀 `README.md`、�
 
 Remote Agent 的 skill 由老師裝在平台上。
 
+## 比賽文件
+
+要準備育秀盃或扶輪盃時，對 Coding Agent 說「我要準備育秀盃」或「我要準備扶輪盃」。兩個都要時，說「我要準備育秀盃和扶輪盃」。
+
+這個專案已經有比賽文件的 skill，不用另外安裝。它在 `.agents/skills/competition-docs/`。
+
+Coding Agent 說找不到這個 skill 時，請它讀 `.agents/skills/competition-docs/SKILL.md`。
+
 ## 請 Coding Agent 畫圖
 
 對 Coding Agent 說你想要的圖，例如「幫我畫一張海盜店長，放在首頁」。它會產生圖片，存進專案，再放進網頁。
