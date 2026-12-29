@@ -120,10 +120,10 @@ The choose-style skill tells the Coding Agent how to change the 外觀 of a proj
 
 ## The competition-docs skill
 
-The competition-docs skill tells the Coding Agent how to help a student prepare the documents of 育秀盃 and 扶輪盃. The source is `Teacher/competition-docs` in `vanscoding-skills`.
+The competition-docs skill tells the Coding Agent how to help a student prepare the documents of 育秀盃 and 扶輪盃. The source is `Teacher/competition-docs` in `vanscoding-skills`. This repo holds one copy of that skill.
 
 - The source is version `1.8.2`.
-- Do not change the text of this skill. Keep one copy in `.agents/skills/competition-docs/` and one copy in `.claude/skills/competition-docs/`, with the same content.
+- Do not change the text of this skill. Keep it only in `.agents/skills/`, not in `.claude/skills/`.
 
 ## The Matt Pocock skills
 
