@@ -132,11 +132,15 @@ def test_mail_discord_the_calendar_and_the_tasks_have_a_warning(peas, vans, wind
     assert all(warnings[id] is None for id in ("web_search", "web_fetch", "generate_image", "notion_read_page"))
 
 
-def test_each_tool_has_a_short_text_with_its_limit(peas, vans, window):  # noqa: F811
-    abouts = {one["id"]: one["about"] for one in group(window)["ticks"]}
+def test_each_tool_has_its_english_name_and_a_chinese_text_that_is_enough_alone(peas, vans, window):  # noqa: F811
+    ticks = group(window)["ticks"]
+    assert [one["name"] for one in ticks] == [one["id"] for one in ticks]
+    abouts = {one["id"]: one["about"] for one in ticks}
     assert all(0 < len(about) <= 30 for about in abouts.values())
+    for start, word in {"notion_": "Notion", "calendar_": "日曆", "tasks_": "待辦", "discord_": "Discord", "gmail_": "Gmail"}.items():
+        assert all(word in about for id, about in abouts.items() if id.startswith(start)), start   # the name does not help the student
     for word, ids in {"要老師開放": ["web_search", "web_fetch", "generate_image"],
-                      "課程範例，不是你的 Notion": ["notion_search_pages", "notion_read_page"]}.items():
+                      "不是你的 Notion": ["notion_search_pages", "notion_read_page"]}.items():
         assert all(word in abouts[id] for id in ids)
     others = [one for one in window.plan("agent", "captain")["agent"]["tools"]["groups"] if one["name"] != SERVER]
     assert {one["id"]: one["about"] for each in others for one in each["ticks"]} == {
@@ -195,7 +199,7 @@ def test_the_student_reads_which_ticked_tool_is_gone(peas, vans, window):  # noq
     assert tick(window, web_search=True, web_fetch=True)["ok"]
     peas.script(少=[["no_tools", SERVER, ["web_fetch"]], ["text", "我還在"]])
     notice, answer, _done = peas.say("少")
-    assert "讀網頁" in notice["notice"] and "上網搜尋" not in notice["notice"] and answer == {"delta": "我還在"}
+    assert "「web_fetch」" in notice["notice"] and "web_search" not in notice["notice"] and answer == {"delta": "我還在"}
 
 
 def test_a_closed_web_search_says_why(peas, vans, window):  # noqa: F811

@@ -316,7 +316,7 @@ const tests = {
   // Another tab changed the agent 來源 while this window was open.
   async a_window_of_the_other_source_shows_the_tools_of_that_source(){
     const there = { ...AGENT, agent_id: 5, tools: { note: null, details: null, groups: [{ mcp_id: 1, name: "vans-mcp", ticked: ["send_mail"],
-      tools: [{ name: "send_mail", about: "" }], note: null, help: false, titles: {}, authorize: false, careful: false, details: null }] } };
+      tools: [{ name: "send_mail", about: "" }], note: null, help: false, authorize: false, careful: false, details: null }] } };
     for (const [first, then, shows] of [[tools(true), base("agent", { source: undefined, agent: there }), /vans-mcp.*send_mail/],
                                         [base("agent", { source: undefined, agent: there }), tools(true), /可以用我的工具/]]){
       plan = first;

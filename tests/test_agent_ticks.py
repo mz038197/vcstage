@@ -72,17 +72,16 @@ def test_each_mcp_of_the_space_is_a_group(teacher):
     assert names(groups[0]) == [*MY, "web_search", "send_email"]   # old_tool: nobody can read it now
 
 
-def test_the_student_reads_chinese_about_the_tools_of_vans_mcp_only(teacher, platform):
+def test_a_tool_of_vans_mcp_has_its_english_name_and_a_chinese_text(teacher, platform):
     english = {"name": "web_search", "description": "Search the web and get titles."}
     platform.mcp_tools[3] = [english, {"name": "bash", "description": "Run one command in Git Bash."},
                              {"name": "my_order_snack", "description": "登記點心"}]
     platform.mcp_tools[8] = [english]
     vans, club = group(look(teacher), 3), group(look(teacher), 8)
-    assert vans["titles"] == {"web_search": "上網搜尋", "bash": "執行指令"}   # the ones that VCStage does not know stay
-    assert [tool["name"] for tool in vans["tools"]] == ["web_search", "bash", "my_order_snack"]   # the save needs these
+    assert [tool["name"] for tool in vans["tools"]] == ["web_search", "bash", "my_order_snack"]
     search, command, mine = (tool["about"] for tool in vans["tools"])
-    assert "要老師開放" in search and "VansPod" in command and mine == "登記點心"
-    assert (club["titles"], club["tools"][0]["about"]) == ({}, "Search the web and get titles.")
+    assert "要老師開放" in search and "VansPod" in command and mine == "登記點心"   # VCStage does not know that one
+    assert club["tools"][0]["about"] == "Search the web and get titles."   # another MCP
 
 
 @pytest.mark.parametrize("failure, helps", [((428, {}), True), ((503, {}), True), ((403, {}), True), (None, False)])
@@ -91,7 +90,6 @@ def test_a_group_with_a_problem_says_that_it_needs_help(teacher, platform, failu
         platform.failures["GET", "/mcp_servers/3/tools"] = failure
     vans = group(look(teacher), 3)
     assert vans["help"] is helps and group(look(teacher), 8)["help"] is False
-    assert vans["titles"]["web_search"] == "上網搜尋"   # it is ticked, so its name is there also without the list
 
 
 def test_an_mcp_with_no_tools_needs_no_help(teacher, platform):
@@ -283,7 +281,7 @@ def test_what_the_platform_did_not_store_is_said(teacher, platform):
         {**body["tools"]["mcps"][0], "tool_filter": ["web_search", "old_tool"]}, *body["tools"]["mcps"][1:]]}} if "tools" in body else body
     result = save(teacher, look(teacher), _3=["old_tool", "send_email"], _8=["club_posts"])
     assert result["ok"]
-    assert result["notes"] == ["平台沒有存下這些工具：send_email。", "平台沒有拿掉這些工具：上網搜尋。請到 Agent Builder 拿掉。"]
+    assert result["notes"] == ["平台沒有存下這些工具：send_email。", "平台沒有拿掉這些工具：web_search。請到 Agent Builder 拿掉。"]
 
 
 def test_a_platform_that_changes_nothing_says_so(teacher, platform):

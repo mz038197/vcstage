@@ -128,7 +128,7 @@ def test_the_answers_of_vans_mcp_go_through_vcstage(program, monkeypatch):
         program.put("answer.txt", vans.image())
         gone, *events = program.say("generate_image")
         [image] = (program.root / "stage" / "images").iterdir()
-        assert "讀網頁" in gone["notice"]   # the server does not have it
+        assert "「web_fetch」" in gone["notice"]   # the server does not have it
         assert f"stage/images/{image.name}" in words(events) and image.read_bytes() == PNG
         url = f"{vans.origin}/connect/google/start?state=a"
         program.put("answer.txt", vans.refusal("not_connected", "Open connect_url", connect_url=url))

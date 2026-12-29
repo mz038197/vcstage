@@ -510,7 +510,7 @@ def test_old_settings_that_are_back_end_the_note(teacher, platform, seen_by):  #
 
 @pytest.mark.parametrize("before, ticks, is_ticked, words", [
     (["web_search"], {"_8": ["web_search"]}, True, "沒有勾 「社團公告板」的 web_search"),
-    (["web_search", "old_tool"], {"_3": ["old_tool"], "_8": ["club_posts"]}, False, "有勾 「vans-mcp」的 上網搜尋，沒有勾 club_posts")])
+    (["web_search", "old_tool"], {"_3": ["old_tool"], "_8": ["club_posts"]}, False, "有勾 「vans-mcp」的 web_search，沒有勾 club_posts")])
 def test_the_note_says_which_mcp_when_two_have_the_same_tool(teacher, platform, before, ticks, is_ticked, words):  # noqa: F811
     """is_ticked: MCP 8 has the tool in the agent. Else it only offers it."""
     platform.mcp_tools[8] = ["club_posts", "web_search"]
@@ -545,9 +545,9 @@ def test_a_missing_tool_that_two_mcps_had_is_named_for_each(teacher, platform): 
         for one in agent["tools"]["mcps"]:
             one["tool_filter"] = [name for name in one["tool_filter"] if name != "web_search"]
     plan = first_save(teacher, platform, change)
-    assert "現在沒有：「vans-mcp」的 上網搜尋、「社團公告板」的 web_search。要用的話，請在這裡再選一次，再儲存。" in note(teacher)
+    assert "現在沒有：「vans-mcp」的 web_search、「社團公告板」的 web_search。要用的話，請在這裡再選一次，再儲存。" in note(teacher)
     result = save(teacher, plan, **SEND)
-    assert result["message"] == "沒有換：平台少了它原來的設定（「vans-mcp」的 上網搜尋、「社團公告板」的 web_search），所以放回原來的設定。"
+    assert result["message"] == "沒有換：平台少了它原來的設定（「vans-mcp」的 web_search、「社團公告板」的 web_search），所以放回原來的設定。"
 
 
 def test_two_mcps_with_the_same_name_have_their_number(teacher, platform):  # noqa: F811
@@ -842,5 +842,5 @@ def test_the_settings_of_an_mcp_that_went_away_are_in_the_note(teacher, platform
     """MCP 3 has 人工確認. MCP 5 has only its tools, so its tools are enough."""
     first_save(teacher, platform, lambda agent: agent["tools"].update(mcps=[]))
     said = note(teacher)
-    assert "現在沒有：上網搜尋、old_tool、school_news。要用的話，請在這裡再選一次" in said
+    assert "現在沒有：web_search、old_tool、school_news。要用的話，請在這裡再選一次" in said
     assert "現在沒有：MCP 3 的設定。要用的話，請到 Agent Builder 加回去。" in said and "MCP 5" not in said

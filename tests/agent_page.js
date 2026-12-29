@@ -100,9 +100,9 @@ const show = (changes = {}, hash = "#do=agent&agent_id=88") => {
 };
 // ---------- the tools
 const GROUPS = [
-  { mcp_id: 3, name: "vans-mcp", ticked: ["web_search", "old_tool"], note: null, careful: true, details: null, help: false, titles: {},
+  { mcp_id: 3, name: "vans-mcp", ticked: ["web_search", "old_tool"], note: null, careful: true, details: null, help: false,
     tools: [{ name: "list_my_tools", about: "" }, { name: "web_search", about: "上網找資料" }, { name: "send_email", about: "寄信" }] },
-  { mcp_id: 8, name: "社團公告板", ticked: [], note: null, careful: false, details: null, help: false, titles: {}, tools: [{ name: "club_posts", about: "" }] },
+  { mcp_id: 8, name: "社團公告板", ticked: [], note: null, careful: false, details: null, help: false, tools: [{ name: "club_posts", about: "" }] },
 ];
 const withTools = (changes = {}, tools = {}) => ({ tools: { groups: GROUPS, note: null, details: null, ...tools }, ...changes });
 const ticked = (id, names) => GROUPS.map(one => one.mcp_id === id ? { ...one, ticked: names } : one);
@@ -330,21 +330,6 @@ const tests = {
     assert.deepEqual(folds().map(([, isOpen]) => isOpen), [false, true]);
     await show(withTools({}, { groups: [{ ...GROUPS[0], ticked: null }, GROUPS[1]] }));   // there is nothing to do
     assert.deepEqual(folds()[0], ["vans-mcp · 平台沒有寫勾了哪些", false]);
-  },
-
-  async a_tool_has_its_chinese_name_wherever_the_student_reads_it(){
-    const titles = { web_search: "上網搜尋", send_email: "寄信" }, vans = { ...GROUPS[0], ticked: ["web_search"], titles };
-    await show(withTools({}, { groups: [vans, GROUPS[1]] }));
-    assert.deepEqual(boxes().map(([name]) => name), ["上網搜尋", "list_my_tools", "寄信", "club_posts"]);
-    tick("寄信");
-    result = { ok: false, code: "platform_moved", message: "有人改過", details: null, retry: false, kind: "look",
-               plan: planOf([{ ...vans, ticked: [] }, GROUPS[1]]) };
-    await press("儲存");
-    assert.deepEqual(saves[0].changes, { tools: { 3: ["web_search", "send_email"] } });   // the platform gets its own names
-    const sides = byClass("side").map(text).join();
-    assert.match(sides, /有 上網搜尋/);
-    assert.match(sides, /有 寄信/);
-    assert.doesNotMatch(sides, /web_search|send_email/);
   },
 
   // ---------- 刪除 of an agent that this project did not make (delete.js)
