@@ -15,8 +15,8 @@ description: >-
   reads text aloud, takes spoken input, shows live captions, lets a person talk with an AI by voice, interprets speech
   into another language, or sorts, judges
   or scores a text, or to make, change, connect or delete an agent, or to write or install a Skill for a PEAS agent, or to give a PEAS agent files to answer from, or to update VCStage, or to repair or restore a broken VCStage.
-version: "1.25.0"
-updated: "2026-12-29"
+version: "1.26.0"
+updated: "2026-12-30"
 ---
 
 # VCStage 專案規則

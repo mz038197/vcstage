@@ -1,6 +1,6 @@
 # The agents of a project: made here or connected, and the pages say which ones are in use
 
-Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change. ADR 0014 amends it for PEAS: what a save and a delete do, and which agents can work. VC-776 changes which agents the student can delete. ADR 0024 (proposed) lets an agent make agents, and delete the ones that an agent made.
+Status: proposed (VC-369). The details are in `docs/design/make-agent.md`. It amends ADR 0008 and ADR 0009. ADR 0013 (proposed) amends the list of the agents, the tools, the model, and which agents VCStage may change. ADR 0014 amends it for PEAS: what a save and a delete do, and which agents can work. VC-776 changes which agents the student can delete. ADR 0024 (proposed) lets an agent make agents, and delete the ones that an agent made. ADR 0025 (proposed) lets a page take the name of an agent from a list, so the page does not always write it.
 
 A student says to the Coding Agent: "Make me a pirate shopkeeper that also writes down snack orders." Before this decision, the student had to make that agent on the Agent Builder web page. Then the student had to tick it in a list. With this decision the agent is a file in the project, and VCStage makes the agent and its App on the platform from that file. An agent that already exists in the Space can be connected. There is no list to tick.
 
@@ -15,7 +15,7 @@ Vans decided these points on 2026-12-21 (VC-369):
 - The part Agent 設定 lists all agents of the Space: first the ones that this project uses, with their pages, then the others, which are closed most of the time. An agent is in use when a page is connected to it. (ADR 0013 changes this to one list.)
 - The student makes an agent with a button. Or the Coding Agent makes one, or connects one of the Space, when a page needs it.
 - The stage and the area above it show nothing about agents. That space belongs to the student.
-- The chat on the right shows who the student talks to, and the student can change it. Each agent has its own chats. This does not change the agents of the pages. The Coding Agent always writes the name of the agent in a page.
+- The chat on the right shows who the student talks to, and the student can change it. Each agent has its own chats. This does not change the agents of the pages. The Coding Agent always writes the name of the agent in a page. (ADR 0025 changes this for a name that comes from the agent 清單.)
 - VCStage takes care of the App, and the student does not see this word. When an agent has no App, VCStage asks the student before it makes one.
 - 儲存 updates the agent on the platform at once.
 - The student can change and delete only the agents that this project made. All others can only be used here. (ADR 0013 changes this for the tools and the provider. On 2026-12-29 Vans changed it for the delete, VC-776: the student can also delete an agent from somewhere else, when the account can read and delete it and the checks under Delete pass.)

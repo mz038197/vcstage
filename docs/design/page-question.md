@@ -1,6 +1,6 @@
 # 網頁提問：設計
 
-狀態：已同意（VC-368，2026-12-20）。決定和理由在 `docs/adr/0008-a-page-question-gets-its-own-session.md`，這裡寫細節。VC-681 加上圖片，寫在第 3.4 節，決定和理由在 `docs/adr/0022-a-page-question-can-carry-images.md`。誰可以使用這個入口，寫在 `docs/design/this-computer.md`（VC-370）。
+狀態：已同意（VC-368，2026-12-20）。決定和理由在 `docs/adr/0008-a-page-question-gets-its-own-session.md`，這裡寫細節。VC-681 加上圖片，寫在第 3.4 節，決定和理由在 `docs/adr/0022-a-page-question-can-carry-images.md`。誰可以使用這個入口，寫在 `docs/design/this-computer.md`（VC-370）。VC-784 加上 agent 清單，寫在第 3.5 節，決定和理由在 `docs/adr/0025-a-page-can-read-the-agents.md`。
 
 VC-369 把右邊畫面的名字從「Agent 設定」改成「連線設定」，也改了 agent 名單、第 2 步和右邊的提示。這份文件只寫網頁提問。其他的寫在 `docs/design/make-agent.md`：
 
@@ -29,6 +29,7 @@ const answer = await agent.ask("推薦一個配紅茶的點心", { agent: "海�
 
 - 可以多給 `images`，和問題一起送圖片（第 3.4 節）。
 - 回傳回答的文字。網頁要寫明 `agent`。沒有寫的舊網頁，問預設 agent。
+- 固定的角色，名字直接寫成文字。從 `agent.list()` 拿到的名字可以用變數（第 3.5 節）。
 - 失敗時丟出 `Error`。`message` 是可以直接給學生看的中文，`code` 給程式判斷。
 - 回答用 `textContent` 顯示，不可以用 `innerHTML`，也不可以當成程式執行。
 - 檔案開頭寫用法，和 `db.js` 一樣。開頭要寫明：只在使用者按了以後才問、一次只問一個、等待時要顯示正在想。
@@ -149,6 +150,24 @@ const answer = await agent.ask("推薦一個配紅茶的點心", { agent: "海�
 - 提問結束後刪掉。程式還在用時，等它結束再刪。
 - 當掉或刪不掉時，檔案會留下來。VCStage 打開時，在背景刪掉 10 分鐘以上沒有更新的資料夾。比較新的先留著，因為另一個 VCStage 可能正在用同一個專案。
 
+### 3.5 agent 清單
+
+```js
+const agents = await agent.list();
+// [{ name: "北境王國", purpose: "守護北方的國家", made_by_agent: true }, …]
+```
+
+入口是 `GET /api/agent/list`，只給這台電腦。成功時是 HTTP 200，`{"agents": […]}`。失敗的格式和 `POST /api/agent/ask` 一樣。
+
+VCStage 只看專案和這台電腦的檔案，不問平台，也不用登入：
+
+- **Agent Builder**：名單裡有 `app_id` 的 agent，不包括刪到一半的。`made_by_agent` 和「連線設定」的「· 由 agent 建立」用同一個判斷。
+- **PEAS**：每一個寫對的 Agent 設定。`made_by_agent` 只看專案裡的建立記錄。沒有記錄或記錄壞掉時是 `false`。
+- 有人在平台上直接刪掉的 agent 還在清單裡。網頁問它時，才得到第 3 節的錯誤。
+- 用 Agent Builder 時，還沒有名單是空的清單。名單壞掉是 `list_broken`，和 `agent.ask` 一樣。用 PEAS 時，沒有寫對的 Agent 設定才是空的清單。
+
+清單不會自己更新，網頁要新的就再拿一次。名字和用途可能是別人或 agent 寫的，所以網頁只當文字顯示。
+
 ## 4. agent 名單 `agents.json`
 
 ```json
@@ -248,6 +267,7 @@ agent 的工具可能改了 `stage/` 的檔案。太早重新載入，提問會�
 - 回答用 `textContent` 顯示，不可以當成 HTML 或程式。
 - 要留下來的回答，一收到就存進 `app.db`。
 - agent 不記得上一次，也看不到網頁。需要的資料要寫在問題裡，圖片要再送一次。
+- 角色會變多變少，或讓人自己選問誰時，用 `agent.list()`（第 3.5 節）。固定的角色直接寫名字。
 - 圖片的規則和完整的範例在同一份檔案的「傳圖片給 agent」（1.20.0 版）。範例的鏡頭在按了按鈕後才打開，拍完或離開時關掉。網頁平常不存圖片，也不自己加個資提醒。
 - 問題裡有別人寫的文字時，照第 7 節。
 - 不可以接別的 AI 服務，也不可以把 key 寫在網頁裡。
