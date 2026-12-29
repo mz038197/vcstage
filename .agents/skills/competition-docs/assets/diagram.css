@@ -1,0 +1,92 @@
+/* 系統架構圖和功能流程圖共用的樣子。顏色由外面的變數決定：
+   --fill、--on-fill 主體，--line 主要的線，--second 第二種流程，--muted 預計，
+   --accent、--ink 重點和文字。大小由 diagram.js 決定。 */
+/* 中文字體的彎引號和一個中文字一樣寬，所以英文先用英文字體。海報和企劃書全部的英文都照這裡。 */
+[lang="en"] { font-family: "Segoe UI", "Helvetica Neue", Arial, "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif; }
+
+.diagram { position: relative; color: var(--ink); }
+.chinese-only { --small: 60px; --circle: 84px; }
+.diagram svg.lines { position: absolute; left: 0; top: 0; overflow: visible; }
+.diagram .line { fill: none; stroke: var(--line); stroke-width: 14; stroke-linejoin: round; }
+.diagram .head { fill: var(--line); }
+.diagram .line.second { stroke: var(--second); }
+.diagram .head.second { fill: var(--second); }
+.diagram .line.planned { stroke-dasharray: 26 18; }
+
+.diagram .zh { font-weight: 700; line-height: 1.18; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+.diagram .en { font-weight: 400; line-height: 1.16; overflow-wrap: break-word; text-wrap: balance; }
+
+.diagram .box {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 10px solid var(--line);
+  border-radius: 40px;
+  background: #fff;
+  text-align: center;
+}
+.diagram .content { flex: none; }
+.diagram .box.second { border-color: var(--second); }
+.diagram .box.fill { border-color: var(--fill-edge); background: var(--fill); color: var(--on-fill); }
+.diagram .box.ai { border-color: var(--ink); background: var(--accent); }
+.diagram .box.planned { border: 10px dashed var(--muted); background: #fff; color: var(--ink); }
+.diagram .box.end { border-radius: 90px; }
+
+.diagram .icon { flex: none; overflow: visible; display: block; margin: 0 auto; fill: none; stroke: var(--line); stroke-width: 8; stroke-linejoin: round; stroke-linecap: round; }
+.diagram .icon .dot { stroke-width: 11; }
+.diagram .box.second:not(.planned) .icon { stroke: var(--second); }
+.diagram .box.fill:not(.planned) .icon { stroke: var(--on-fill); }
+.diagram .box.ai:not(.planned) .icon { stroke: var(--ink); }
+.diagram .name { display: flex; align-items: center; justify-content: center; gap: 12px; }
+/* text-wrap 會蓋掉 white-space，所以兩個都寫。 */
+.diagram .name .zh, .diagram .label > * { white-space: nowrap; text-wrap: nowrap; }
+
+.diagram .diamond { stroke: var(--ink); stroke-width: 10; stroke-linejoin: round; fill: var(--accent); }
+.diagram .diamond.planned { stroke: var(--muted); stroke-dasharray: 26 18; fill: #fff; }
+.diagram .question { position: absolute; text-align: center; }
+.diagram .question .zh { line-height: 1.12; }
+.diagram .question .en { line-height: 1.08; }
+
+.diagram .label { position: absolute; text-align: center; }
+.diagram .label .zh { color: var(--line); }
+.diagram .label .zh:has(.number) { display: flex; align-items: center; justify-content: center; height: var(--circle, 74px); }
+.diagram .label.second .zh { color: var(--second); }
+
+/* 圓圈裡的號碼。字不能小於 50px，所以圓圈的大小固定。 */
+.number {
+  display: inline-grid;
+  place-items: center;
+  width: var(--circle, 74px);
+  height: var(--circle, 74px);
+  border-radius: 50%;
+  background: var(--line);
+  color: #fff;
+  font-size: var(--small, 52px);
+  font-weight: 700;
+  line-height: 1;
+}
+.diagram .label .number { flex: none; margin-right: 10px; }
+.diagram .corner { position: absolute; left: -34px; top: -60px; box-shadow: 0 0 0 6px #fff; }
+.diagram .go { display: inline-flex; align-items: center; gap: 8px; margin-left: 14px; white-space: nowrap; vertical-align: middle; }
+
+.planned-tag {
+  flex: none;
+  padding: 0 12px 2px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: var(--small, 52px);
+  font-weight: 700;
+  line-height: 1.16;
+  white-space: nowrap;
+}
+.diagram .name .planned-tag { margin-left: -6px; padding: 0 5px 2px; }
+.diagram .planned-tag.inside { position: absolute; top: 14px; right: 14px; }
+.diagram .planned-tag.outside { position: absolute; top: -56px; right: -12px; }
+
+/* 線的說明。 */
+.key { display: flex; gap: 56px; color: var(--ink); font-size: 62px; font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.key i { display: inline-block; width: 110px; height: 0; margin-right: 20px; vertical-align: middle; border-top: 16px solid var(--line); }
+.key .second i { border-color: var(--second); }
+.key .dashed i { border-top-style: dashed; }

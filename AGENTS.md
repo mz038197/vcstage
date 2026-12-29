@@ -118,9 +118,16 @@ The choose-style skill tells the Coding Agent how to change the 外觀 of a proj
 - When a change in `shell/look*.py` or `shell/static/js/look*.js` changes what the skill says, change the skill in the same PR.
 - `SETUP.md` has the short table for students, in the section 「換外觀」. Change the two tables together.
 
+## The competition-docs skill
+
+The competition-docs skill tells the Coding Agent how to help a student prepare the documents of 育秀盃 and 扶輪盃. The source is `Teacher/competition-docs` in `vanscoding-skills`. This repo holds one copy of that skill.
+
+- The source is version `1.8.2`.
+- Do not change the text of this skill. Keep it only in `.agents/skills/`, not in `.claude/skills/`.
+
 ## The Matt Pocock skills
 
-Apart from `vcstage` and `choose-style`, the folders in `.agents/skills/` are skills from `mattpocock/skills` (MIT). The Coding Agent of
+Apart from `vcstage`, `choose-style` and `competition-docs`, the folders in `.agents/skills/` are skills from `mattpocock/skills` (MIT). The Coding Agent of
 the student uses them to develop the stage. Students get them in `vcstage-template`,
 without the four skills for JavaScript projects that `publish/student-files.txt` takes out. These are the rules:
 
