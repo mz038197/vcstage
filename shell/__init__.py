@@ -7,3 +7,12 @@ def tool(title: str):
     shell/my_tools.py reads the name from the text of the file, so it must be one text in quotes.
     """
     return lambda function: function
+
+
+class Refused(Exception):
+    """A tool did not do what the agent asked. The text says why, for the agent. It is no error of the program.
+    code: the error in the answer of use_my_tool."""
+
+    def __init__(self, message: str, code: str = "refused"):
+        super().__init__(message)
+        self.code = code

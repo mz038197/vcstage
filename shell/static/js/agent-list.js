@@ -99,7 +99,8 @@ function agentRow(a, i){
   const spoken = [name, numberText(a)].filter(Boolean).join(" ");   // the label of a button takes the place of its text
   const pages = new Set([...a.pages, ...a.unnamed_pages].map(page => page.file)).size;
   return `<li data-row="${key}">${light(key, look, say, false)}
-    <button type="button" class="who" id="who-${key}" aria-haspopup="dialog" aria-describedby="light-${key}" onclick="openAgent(${i})">${name}${numberOf(a)}</button>
+    <span class="named"><button type="button" class="who" id="who-${key}" aria-haspopup="dialog" aria-describedby="light-${key}" onclick="openAgent(${i})">${name}${numberOf(a)}</button>${
+      a.made_by_agent ? `<span class="by">· 由 agent 建立</span>` : ""}</span>
     <span class="no">${pages ? `用在 ${pages} 頁` : ""}</span>
     ${a.agent_state === "ok"
       ? `<button type="button" class="save ghost small do talk" id="do-${key}" aria-label="和它聊 ${spoken}" onclick="talkToAgent(SET.project[${i}])" ${busy() ? "disabled" : ""}>和它聊</button>`

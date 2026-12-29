@@ -53,7 +53,7 @@ run(`STATUS = {logged_in: true, space_id: "2", app_id: "", email: "", base_url: 
 const ROW = {
   file: null, name: "quiz_teacher", purpose: "出選擇題", agent_id: 88, app_id: 1088, state: "ready", agent_state: "ok", label: "", text: "", notes: [],
   details: null, can_chat: true, other_project: false, platform_name: null, listed: false, in_space: true, place: 88, pages: [], unnamed_pages: [],
-  maybe_pages: [], unloaded_files: [], rename: null, buttons: [], to_copy: null,
+  maybe_pages: [], unloaded_files: [], rename: null, buttons: [], to_copy: null, made_by_agent: false,
 };
 const row = (more = {}) => ({ ...ROW, ...more });
 const mine = (file, more = {}) => row({ file, name: `我的 ${file}`, in_space: false, listed: true, agent_id: 104, app_id: 90, state: "latest", ...more });
@@ -96,6 +96,12 @@ const tests = {
     const pages = [{ file: "a.html", title: "一" }, { file: "b.html", title: "二" }];
     await show([row({ pages, unnamed_pages: [{ file: "b.html", title: "二" }, { file: "c.html", title: "三" }], notes: ["說明"], label: "標籤", text: "文字" }), row({ agent_id: 89, app_id: 1089, name: "nobody" })]);
     assert.deepEqual(rowsOf().map(one => one.words), ["quiz_teacher 用在 3 頁 和它聊", "nobody 和它聊"]);   // no purpose, no tag
+  },
+
+  async a_row_says_that_an_agent_made_it(){
+    await show([mine("japan", { name: "日本", made_by_agent: true }), mine("snack")]);
+    assert.deepEqual(rowsOf().map(one => one.words), ["日本 · 由 agent 建立 和它聊", "我的 snack 和它聊"]);
+    assert.equal(buttonsOf(rowsOf()[0].body)[0].text, "日本");   // the button has only the name
   },
 
   async each_state_has_its_light_and_its_button(){

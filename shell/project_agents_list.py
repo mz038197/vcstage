@@ -128,6 +128,7 @@ class Row:
     on_platform: dict | None = None   # the whole agent, when this account could read it
     provider_gone: bool = False       # it uses a provider that is not in the Space any more, so it cannot chat
     in_space: bool = False     # it is only an agent of the Space: the project has no name and no file for it
+    made_by_agent: bool = False       # another agent made it (own_agents.py)
     rename: dict | None = None             # {text, say}: pages still write another name of it (page_agents.to_change)
 
     @property
@@ -163,7 +164,7 @@ class Row:
                 "label": label, "text": text or self.text, "notes": self.notes, "details": self.details,
                 "can_chat": self.reachable and self.app_id is not None and not self.states & CANNOT_CHAT,
                 "other_project": self.other_project, "platform_name": self.platform_name,
-                "listed": self.listed, "in_space": self.in_space, "place": self.place, "pages": as_json(self.pages),
+                "listed": self.listed, "in_space": self.in_space, "made_by_agent": self.made_by_agent, "place": self.place, "pages": as_json(self.pages),
                 "unnamed_pages": as_json(self.unnamed_pages), "maybe_pages": as_json(self.maybe_pages),
                 "unloaded_files": list(self.unloaded_files), "rename": self.rename,
                 "buttons": [] if CANNOT_CHANGE in self.notes else buttons,
@@ -230,6 +231,7 @@ def made_row(place: Place, file: str, agent: AgentFile | None, record, work: dic
     row = Row(str(known.get("name") or file), str(known.get("purpose") or ""), file, record=good, settings=settings,
               listed=entry is not None, other_names=tuple((entry or {}).get("other_names", [])))
     row.work = work
+    row.made_by_agent = (good or work or {}).get("made_by_agent") is True
     row.agent_deleted = bool(work) and work.get("agent_deleted") is True
     if entry or good:
         numbers = entry or agent_files.list_entry(good)

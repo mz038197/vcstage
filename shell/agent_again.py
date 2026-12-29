@@ -28,7 +28,7 @@ def plan(desk: Desk, do: str, file: str, code: str) -> Plan:
 
 def make_again(desk: Desk, plan: Plan, given: dict, agreed: str = "") -> dict:
     mine = still_missing(desk, plan)
-    return agent_make.make_in_place(desk, plan, mine, given, make_again, agreed,
+    return agent_make.make_in_place(desk, plan, mine, given, make_again, agreed, by_agent=mine.record.get("made_by_agent") is True,
                                     old_app=agent_app.known_apps(desk, mine.record)[0])   # only when VCStage made it
 
 

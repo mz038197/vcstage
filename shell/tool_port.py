@@ -35,14 +35,14 @@ ELSEWHERE = "同一個資料夾已經開著另一個 VCStage，「我的工具�
 class ToolPort(LocalPort):
     """A running tool port. It holds the lock of the project folder until stop()."""
 
-    def __init__(self, root: Path, lock: IO, calls: MyToolCalls):
+    def __init__(self, root: Path, lock: IO, calls: MyToolCalls, finish: Callable[[dict], dict] | None):
         self.code = secrets.token_urlsafe(32)
         self.calls = calls
         self._lock = lock
         self.reached = False   # a request with the right code arrived; tool_connection.py reads and clears it
         app = together(
-            my_tools_mcp.make_server(root, calls).streamable_http_app(
-                custom_starlette_routes=[check_route(root, calls), stopped_route(calls)], **options()),
+            my_tools_mcp.make_server(root, calls, finish).streamable_http_app(
+                custom_starlette_routes=[check_route(root, calls, finish is not None), stopped_route(calls)], **options()),
             peas_docs_mcp.make_server(root).streamable_http_app(streamable_http_path=DOCS_PATH, **options()))
         super().__init__(Guard(app, self.code, self._saw_request))
 
@@ -54,15 +54,16 @@ class ToolPort(LocalPort):
         self._lock.close()
 
 
-def start(root: Path, calls: MyToolCalls | None = None) -> ToolPort:
+def start(root: Path, calls: MyToolCalls | None = None, finish: Callable[[dict], dict] | None = None) -> ToolPort:
     """Open the tool port of this project and write a new connection note. Raises AlreadyOpen for a second start.
-    calls: the chat tells it which calls the student stopped."""
+    calls: the chat tells it which calls the student stopped.
+    finish: the last change of the list for the agent (own_agents.with_names). Without it, there are no 內建工具."""
     folder = root / ".vcstage"
     folder.mkdir(exist_ok=True)
     lock = take_lock(folder / "tools.lock", ELSEWHERE)
     port = None
     try:
-        port = ToolPort(root, lock, calls or MyToolCalls())
+        port = ToolPort(root, lock, calls or MyToolCalls(), finish)
         port.run()
         (folder / "connection.key").write_text(json.dumps({"port": port.number, "code": port.code}), encoding="utf-8")
         return port
@@ -88,10 +89,10 @@ def together(first: Starlette, second: Starlette) -> Starlette:
     return Starlette(routes=[*first.routes, *second.routes], lifespan=both)
 
 
-def check_route(root: Path, calls: MyToolCalls) -> Route:
+def check_route(root: Path, calls: MyToolCalls, builtin: bool) -> Route:
     """POST /check: VansPod asks if a call can run, before it asks the student. It is not an MCP tool."""
     def answer(tool_name, values) -> dict:
-        return calls.check(tool_name, values, my_tools.check_my_tool(tool_name, values, root))
+        return calls.check(tool_name, values, my_tools.check_my_tool(tool_name, values, root, builtin))
 
     async def check(request: Request) -> JSONResponse:
         given = await read_object(request)
