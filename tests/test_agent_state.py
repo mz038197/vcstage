@@ -18,7 +18,7 @@ MADE = {
 }
 CONNECTED = {
     "ready": GREEN, "no_parent": RED, "no_access": RED, "gone": RED, "other_agent": RED,
-    "not_connected": GRAY, "not_chosen": GRAY, "not_ready": GRAY, "unknown": None,
+    "not_connected": GRAY, "not_chosen": GRAY, "not_ready": GRAY, "half_deleted": GRAY, "unknown": None,
 }
 
 

@@ -63,7 +63,7 @@ class Part:
     # lost(before, wanted, after, groups): what is gone, and nobody wanted that. {name on the platform: what the student reads}
     # groups, here and below: groups_of() the window, for the name of an MCP
     lost: Callable[[dict, dict, dict, list[dict]], dict[str, str]]
-    different: Callable[[dict, dict], list[str]]        # different(wanted, after): what the platform did not store
+    different: Callable[[dict, dict, list[dict]], list[str]]   # different(wanted, after, groups): what the platform did not store
     # is_from(before, wanted, now): is all that is there now from one of the two? A tool can be missing.
     is_from: Callable[[dict, dict, dict], bool]
     in_window: Callable[[dict, list[dict]], set[str]]   # in_window(agent, groups): the names in lost() that the student can choose again here
@@ -294,7 +294,7 @@ class Saving:
         return missing_of(self.parts, before, after)
 
     def different(self, wanted: dict, after: dict) -> list[str]:
-        return [text for part in self.parts.values() for text in part.different(wanted, after)]
+        return [text for part in self.parts.values() for text in part.different(wanted, after, groups_of(self.plan))]
 
     # --- the platform
 

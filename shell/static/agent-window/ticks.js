@@ -1,16 +1,18 @@
 // The tools of an agent, one group for each MCP server of the Space (shell/agent_ticks.py). The student ticks single tools.
+// titles of a group: the Chinese name of a tool. The student reads it, and the changes have the name of the platform.
 // A setting of agent.js. The ticks of a group are a list of names, or null: the platform does not say which tools it has.
 const UNCLEAR = "平台沒有寫是哪些。";
 const sameNames = (one, other) => one === null || other === null ? one === other
   : one.length === other.length && one.every(name => other.includes(name));
 
 function makeTicks({groups, note, details: why}){
-  const begin = {}, now = {}, boxes = [], counts = {}, lists = {};
+  const begin = {}, now = {}, boxes = [], folds = {}, lists = {};
+  const titleOf = (one, name) => one.titles[name] || name;
   const part = {canChange: groups !== null, onChange: null, onAuthorize: null};
   for (const one of groups || []) begin[one.mcp_id] = now[one.mcp_id] = one.ticked;
 
   function count(id){
-    counts[id].textContent = now[id] === null ? "" : now[id].length ? `勾了 ${now[id].length} 個` : "沒有勾";
+    folds[id].count(now[id] === null ? "平台沒有寫勾了哪些" : tickedCount(now[id].length));
   }
 
   function tick(id, name, on){
@@ -21,17 +23,23 @@ function makeTicks({groups, note, details: why}){
     if (part.onChange) part.onChange();
   }
 
+  // The tools that are ticked, and that nobody can read now.
+  function lostOf(one){
+    const id = one.mcp_id, can = one.tools.map(tool => tool.name);
+    return [...new Set([...(begin[id] || []), ...(now[id] || [])])].filter(name => !can.includes(name));
+  }
+
   // The ticked tools come first, as they were when the window opened. So no tool moves while the student ticks.
   function drawTools(one){
-    const id = one.mcp_id, first = begin[id] || [], can = one.tools.map(tool => tool.name);
-    const lost = [...new Set([...first, ...(now[id] || [])])].filter(name => !can.includes(name)).map(name => ({name, about: "現在讀不到", lost: true}));
+    const id = one.mcp_id, first = begin[id] || [];
+    const lost = lostOf(one).map(name => ({name, about: "現在讀不到", lost: true}));
     const isFirst = tool => first.includes(tool.name);
     const all = [...lost, ...one.tools.filter(isFirst), ...one.tools.filter(tool => !isFirst(tool))];
     lists[id].replaceChildren(...all.map(tool => {
       const box = el("input", {type: "checkbox", onchange: () => tick(id, tool.name, box.checked)});
       box.checked = (now[id] || []).includes(tool.name);
       boxes.push(box);
-      return el("label", {class: "tool"}, box, el("span", {}, tool.name, ...(tool.about ? [el("small", {class: tool.lost ? "lost" : ""}, tool.about)] : [])));
+      return el("label", {class: "tool"}, box, el("span", {}, titleOf(one, tool.name), ...(tool.about ? [el("small", {class: tool.lost ? "lost" : ""}, tool.about)] : [])));
     }));
   }
 
@@ -44,16 +52,16 @@ function makeTicks({groups, note, details: why}){
 
   function drawGroup(one){
     const id = one.mcp_id;
-    counts[id] = el("span", {class: "no"});
     lists[id] = el("div", {class: "ticks"});
-    count(id);
     drawTools(one);
-    return el("div", {class: "group", role: "group", "aria-label": one.name},
-      el("div", {class: "grouphead"}, el("h3", {}, one.name), counts[id]),
+    folds[id] = makeFold(id, one.name, one.help || lostOf(one).length > 0,
       ...(one.careful ? [el("p", {class: "small"}, "日曆、寄信和 Discord 的工具，不會先問你。")] : []),
       ...(one.ticked === null ? [el("p", {}, el("b", {}, UNCLEAR), "你不勾，就不會動它。你勾了，就只用你勾的。")] : []),
       ...(one.note ? [one.authorize ? el("div", {class: "row"}, el("p", {}, one.note), toStep3(id)) : el("p", {}, one.note)] : []),
       ...details(one.details), lists[id]);
+    boxes.push(folds[id].button);
+    count(id);
+    return folds[id].element;
   }
 
   const nothing = groups && !groups.length && !note ? "這個 Space 還沒有 MCP 工具。" : note;
@@ -69,7 +77,7 @@ function makeTicks({groups, note, details: why}){
     const only = [...new Set([...(other || []), ...(theirs || [])])].filter(name => !(other && theirs) || other.includes(name) !== theirs.includes(name));
     const both = other && theirs ? other.filter(name => theirs.includes(name)).length : 0;
     return [isMine ? other : theirs, theirs].map(names => el("p", {}, `${one.name}：`, ...(names === null ? ["\n", UNCLEAR]
-      : [...only.flatMap(name => [`\n${names.includes(name) ? "有" : "沒有"} `, isMine ? el("mark", {}, name) : name]), both ? `\n其他 ${both} 個一樣` : ""])));
+      : [...only.flatMap(name => [`\n${names.includes(name) ? "有" : "沒有"} `, isMine ? el("mark", {}, titleOf(one, name)) : titleOf(one, name)]), both ? `\n其他 ${both} 個一樣` : ""])));
   }
 
   if (!groups) return Object.assign(part, {element});
@@ -98,7 +106,7 @@ function makeTicks({groups, note, details: why}){
     tell: mine => groups.filter(one => mine[one.mcp_id]).map(one => {
       const names = mine[one.mcp_id], first = begin[one.mcp_id] || [];
       const said = [["勾", names.filter(name => !first.includes(name))], ["不勾", first.filter(name => !names.includes(name))]];
-      return `${one.name}：${said.filter(([, some]) => some.length).map(([word, some]) => `${word} ${some.join("、")}`).join("，")}`;
+      return `${one.name}：${said.filter(([, some]) => some.length).map(([word, some]) => `${word} ${some.map(name => titleOf(one, name)).join("、")}`).join("，")}`;
     }),
     sides(mine = {}, before = null){
       const found = groups.map(one => {

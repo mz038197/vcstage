@@ -160,5 +160,5 @@ def old(before: dict, now: dict, _groups: list[dict]) -> list[str]:
     return [] if same(before, now) else [f"模型 {before['model_name']}" if before.get("model_name") else "模型用 Space 的預設"]
 
 
-def different(wanted: dict, after: dict) -> list[str]:
+def different(wanted: dict, after: dict, _groups: list[dict]) -> list[str]:
     return [] if same(wanted, after) else [NOT_STORED]

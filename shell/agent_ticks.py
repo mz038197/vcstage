@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-from . import agent_files
+from . import agent_files, peas_vans_mcp
 from .agent_tools import VANS_MCP_HOST, host_of
 from .agent_work import Desk, Stop
 from .mitac import AuthError, ForbiddenError, MitacError
@@ -37,8 +37,10 @@ OTHER = "其他設定"   # one that VCStage does not know: the student does not 
 
 
 def groups(client, space: int, agent: dict) -> dict:
-    """{groups, note, details}. groups: [{mcp_id, name, ticked, tools: [{name, about}], note, authorize, careful, details}],
-    or None when the student cannot tick here. authorize: the student can repair it in step 3. A server that does not answer has a note, and the other groups are complete."""
+    """{groups, note, details}. groups: [{mcp_id, name, ticked, tools: [{name, about}], titles, note, help, authorize, careful, details}],
+    or None when the student cannot tick here. authorize: the student can repair it in step 3. A server that does not answer has a note, and the other groups are complete.
+    titles: {name: the Chinese name}, only for the tools of vans-mcp that VCStage knows. Their about is Chinese too. help: something is wrong,
+    so the group is open."""
     ticks = ticks_of(agent)
     if ticks is None:
         return {"groups": None, "note": NOT_UNDERSTOOD, "details": None}
@@ -51,7 +53,7 @@ def groups(client, space: int, agent: dict) -> dict:
         note, details = NO_SERVERS, error.details
     here = {server["id"] for server in servers}
     lost = [{"mcp_id": number, "name": f"MCP {number}", "ticked": names, "tools": [], "careful": False, "details": None,
-             "note": NOT_IN_SPACE, "authorize": False} for number, names in ticks.items() if number not in here]
+             "titles": {}, "note": NOT_IN_SPACE, "help": True, "authorize": False} for number, names in ticks.items() if number not in here]
     with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
         read = list(pool.map(lambda server: group_of(client, space, server, ticks.get(server["id"], [])), servers))
     return {"groups": read + lost, "note": note, "details": details}
@@ -69,10 +71,15 @@ def group_of(client, space: int, server: dict, ticked: list[str] | None) -> dict
             note = AUTHORIZE_FIRST
         else:
             note, details = NO_ACCESS if isinstance(error, ForbiddenError) else BROKEN, error.details
+    is_vans = host_of(server.get("url")) == VANS_MCP_HOST
+    known = {name: peas_vans_mcp.BY_ID[name] for name in [*(tool["name"] for tool in tools), *(ticked or [])]
+             if is_vans and name in peas_vans_mcp.BY_ID}
     abouts = {tool["name"]: next((line for line in tool["about"].splitlines() if line.strip()), "") for tool in tools}
+    abouts |= {name: known[name].about for name in abouts if name in known}
     return {"mcp_id": server["id"], "name": server.get("mcp_name") or f"MCP {server['id']}", "ticked": ticked,
             "tools": [{"name": name, "about": one_line(about, ABOUT_CHARS)} for name, about in abouts.items()],
-            "note": note, "authorize": note == AUTHORIZE_FIRST, "details": details, "careful": host_of(server.get("url")) == VANS_MCP_HOST}
+            "titles": {name: tool.name for name, tool in known.items()}, "note": note, "help": note not in (None, NOTHING_IN_IT),
+            "authorize": note == AUTHORIZE_FIRST, "details": details, "careful": is_vans}
 
 
 def ticks_of(agent: dict) -> dict[int, list[str] | None] | None:
@@ -149,11 +156,20 @@ def same(agent: dict, other: dict) -> bool:
         == {number: names and set(names) for number, names in two.items()}
 
 
-def in_words(number: int, name: str, groups: list[dict], *agents: dict) -> str:
-    """The tool as the student reads it, with its MCP when another MCP has a tool of the same name, ticked or not."""
+def with_mcp(number: int, name: str, groups: list[dict], *agents: dict) -> str:
+    """The tool with its MCP when another MCP has a tool of the same name, ticked or not."""
     ticked = {mcp for agent in agents for mcp, names in (ticks_of(agent) or {}).items() if name in (names or [])}
     offered = {one["mcp_id"] for one in groups if any(tool["name"] == name for tool in one["tools"])}
     return f"{title_of(number, groups)}的 {name}" if ticked | offered > {number} else name
+
+
+def in_words(number: int, name: str, groups: list[dict], *agents: dict) -> str:
+    """with_mcp(), with the name that the student reads."""
+    return with_mcp(number, name, groups, *agents).removesuffix(name) + tool_title(number, name, groups)
+
+
+def tool_title(number: int, name: str, groups: list[dict]) -> str:
+    return next((one["titles"].get(name, name) for one in groups if one["mcp_id"] == number), name)
 
 
 def title_of(number: int, groups: list[dict]) -> str:
@@ -177,7 +193,7 @@ def lost(before: dict, wanted: dict, after: dict, groups: list[dict]) -> dict[st
                 gone[f"mcp_id {number}"] = f"MCP {number} 的設定"
         if names and now.get(number, []) is not None:
             tools = [name for name in names if name in (old[number] or []) and name not in now.get(number, [])]
-            gone |= {text: text for text in (in_words(number, name, groups, before, wanted, after) for name in tools)}
+            gone |= {with_mcp(number, name, groups, before, wanted, after): in_words(number, name, groups, before, wanted, after) for name in tools}
     here = after.get("tools") or {}
     for kind, items in fields(wanted)["tools"].items():
         if kind != "mcps" and items and not covers(items, here.get(kind)):
@@ -262,7 +278,7 @@ def had_no_names(before: dict, now: dict, groups: list[dict]) -> list[str]:
     return [title_of(number, groups).strip() for number, names in (ticks_of(before) or {}).items() if names is None and there.get(number) is not None]
 
 
-def different(wanted: dict, after: dict) -> list[str]:
+def different(wanted: dict, after: dict, groups: list[dict]) -> list[str]:
     """What the platform did not store, or did not take out."""
     ticks, now = ticks_of(wanted) or {}, ticks_of(after) or {}
     missing, extra, unclear = [], [], False
@@ -271,8 +287,8 @@ def different(wanted: dict, after: dict) -> list[str]:
         if names is None or there is None:
             unclear = unclear or names != there
             continue
-        missing += [name for name in names if name not in there]
-        extra += [name for name in there if name not in names]
+        missing += [tool_title(number, name, groups) for name in names if name not in there]
+        extra += [tool_title(number, name, groups) for name in there if name not in names]
     return [*([f"平台沒有存下這些工具：{'、'.join(missing)}。"] if missing else []),
             *([f"平台沒有拿掉這些工具：{'、'.join(extra)}。請到 Agent Builder 拿掉。"] if extra else []),
             *(["平台沒有寫它現在用哪些工具。請到 Agent Builder 看一下。"] if unclear else [])]

@@ -55,18 +55,19 @@ def test_an_agent_that_this_project_made(space, platform):  # noqa: F811
     assert agent["use_text"] == f"請讓我的網頁用 Space 裡的「海盜店長」（編號 {made['agent_id']}）。先問我要放在哪一頁。"
 
 
-def test_an_agent_of_somewhere_else_has_no_edit_and_no_delete(space):  # noqa: F811
+def test_an_agent_of_somewhere_else_has_no_edit_but_a_delete(space):  # noqa: F811
     agent = look(space, agent_id=88)
     assert (agent["name"], agent["purpose"], agent["agent_state"], agent["type"]) == ("quiz_teacher", "quiz_teacher 的說明", "ok", "llm")
-    assert (agent["mine"], agent["next"], agent["pages"]) == ([], None, [])
-    assert "這裡可以換它的工具和模型" in agent["about"] and "只能用" not in agent["about"]
+    assert (mine(agent), agent["next"], agent["pages"]) == (["刪除"], None, [])
+    assert agent["mine"][0]["ask"] == {"do": "delete", "agent_id": 88}
+    assert "這裡可以換它的工具和模型，也可以刪除" in agent["about"] and "只能用" not in agent["about"]
     assert "編號 88" in agent["use_text"]
 
 
 def test_a_connected_agent_opens_by_its_name_and_by_its_number(space):  # noqa: F811
     write_list(space, entry())
     for agent in (look(space, name=NAME), look(space, agent_id=88, name="quiz_teacher")):
-        assert (agent["name"], agent["agent_id"], agent["agent_state"], agent["mine"]) == (NAME, 88, "ok", [])
+        assert (agent["name"], agent["agent_id"], agent["agent_state"], mine(agent)) == (NAME, 88, "ok", ["刪除"])
         assert len(agent["pages"]) == 1 and agent["use_text"]   # also when a page uses it already
 
 
@@ -126,7 +127,7 @@ def test_a_number_of_another_agent_is_not_the_agent_of_this_project(space, platf
     platform.agents[made["agent_id"]].update(name="somebody_else", description="別人的")
     ours, theirs = look(space, made["file"]), look(space, agent_id=made["agent_id"])
     assert (ours["agent_state"], ours["type"], next_buttons(ours)) == ("failed", None, ["建立新的"])
-    assert (theirs["name"], theirs["agent_state"], theirs["type"], theirs["mine"]) == ("somebody_else", "ok", "llm", [])
+    assert (theirs["name"], theirs["agent_state"], theirs["type"], mine(theirs)) == ("somebody_else", "ok", "llm", ["刪除"])
 
 
 def test_an_agent_that_cannot_chat_yet(space):  # noqa: F811

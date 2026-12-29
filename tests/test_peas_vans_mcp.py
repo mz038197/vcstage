@@ -132,10 +132,12 @@ def test_mail_discord_the_calendar_and_the_tasks_have_a_warning(peas, vans, wind
     assert all(warnings[id] is None for id in ("web_search", "web_fetch", "generate_image", "notion_read_page"))
 
 
-def test_only_a_tool_with_a_limit_that_its_name_does_not_say_has_a_text(peas, vans, window):  # noqa: F811
-    teacher, course = "要老師開放", "課程範例，不是你的 Notion"
-    assert {one["id"]: one["about"] for one in group(window)["ticks"] if one["about"]} == {
-        "web_search": teacher, "web_fetch": teacher, "generate_image": teacher, "notion_search_pages": course, "notion_read_page": course}
+def test_each_tool_has_a_short_text_with_its_limit(peas, vans, window):  # noqa: F811
+    abouts = {one["id"]: one["about"] for one in group(window)["ticks"]}
+    assert all(0 < len(about) <= 30 for about in abouts.values())
+    for word, ids in {"要老師開放": ["web_search", "web_fetch", "generate_image"],
+                      "課程範例，不是你的 Notion": ["notion_search_pages", "notion_read_page"]}.items():
+        assert all(word in abouts[id] for id in ids)
     others = [one for one in window.plan("agent", "captain")["agent"]["tools"]["groups"] if one["name"] != SERVER]
     assert {one["id"]: one["about"] for each in others for one in each["ticks"]} == {
         "my_tools": "", "files": "只限這個專案", "commands": "不限於這個專案"}

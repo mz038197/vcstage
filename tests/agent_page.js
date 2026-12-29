@@ -100,9 +100,9 @@ const show = (changes = {}, hash = "#do=agent&agent_id=88") => {
 };
 // ---------- the tools
 const GROUPS = [
-  { mcp_id: 3, name: "vans-mcp", ticked: ["web_search", "old_tool"], note: null, careful: true, details: null,
+  { mcp_id: 3, name: "vans-mcp", ticked: ["web_search", "old_tool"], note: null, careful: true, details: null, help: false, titles: {},
     tools: [{ name: "list_my_tools", about: "" }, { name: "web_search", about: "上網找資料" }, { name: "send_email", about: "寄信" }] },
-  { mcp_id: 8, name: "社團公告板", ticked: [], note: null, careful: false, details: null, tools: [{ name: "club_posts", about: "" }] },
+  { mcp_id: 8, name: "社團公告板", ticked: [], note: null, careful: false, details: null, help: false, titles: {}, tools: [{ name: "club_posts", about: "" }] },
 ];
 const withTools = (changes = {}, tools = {}) => ({ tools: { groups: GROUPS, note: null, details: null, ...tools }, ...changes });
 const ticked = (id, names) => GROUPS.map(one => one.mcp_id === id ? { ...one, ticked: names } : one);
@@ -110,6 +110,18 @@ const planOf = (groups, plan_id = "p2") => ({ ...answer, plan_id, agent: { ...AG
 const boxOf = name => page.win.all.find(one => one.tag === "label" && one.all[1].children[0].textContent === name).all[0];
 const boxes = () => page.win.all.filter(one => one.tag === "label").map(one => [one.all[1].children[0].textContent, one.all[0].checked]);
 const tick = (name, on = true) => { boxOf(name).checked = on; boxOf(name).onchange(); };
+const unfold = name => byClass("unfold").find(one => one.textContent.startsWith(name));
+const folds = () => byClass("unfold").map(one => {
+  const body = page.win.all.find(other => other.attributes.id === one.attributes["aria-controls"]);
+  assert.equal(one.attributes["aria-expanded"], String(!body.hidden));
+  return [one.textContent, !body.hidden];
+});
+const ask_delete = (changes = {}) => {
+  answer = { ok: true, do: "delete", plan_id: "p", window: "delete", kind: "delete", my_tool: null, file: null, elsewhere: true, name: "出題老師",
+             platform_name: "quiz_teacher", agent_id: 88, space: { id: 2, name: "Vans測試" }, gone: false, goes_on: false, pages: [], unclear: [],
+             unnamed: 0, number: null, is_partner: false, ...changes };
+  return open("#do=delete&agent_id=88");
+};
 const hint = () => page.win.all.find(one => one.attributes.id === "hint").textContent;
 const press = async name => { button(name).onclick(); await settle(); await settle(); };
 const NOTE = "上次儲存的時候，VCStage 沒有看到結果。這些原來有，現在沒有：old_tool。";
@@ -271,8 +283,8 @@ const tests = {
     await show(withTools());
     assert.deepEqual(boxes(), [["old_tool", true], ["web_search", true], ["list_my_tools", false], ["send_email", false], ["club_posts", false]]);
     const [vans, club] = byClass("group").map(text);
-    assert.match(vans, /^vans-mcp勾了 2 個日曆、寄信和 Discord 的工具，不會先問你。old_tool現在讀不到web_search上網找資料/);
-    assert.match(club, /^社團公告板沒有勾club_posts/);
+    assert.match(vans, /^vans-mcp · 已勾 2 個日曆、寄信和 Discord 的工具，不會先問你。old_tool現在讀不到web_search上網找資料/);
+    assert.match(club, /^社團公告板 · 沒有勾club_posts/);
     assert.doesNotMatch(text(), /同組|組員|請告訴老師|App/);
   },
 
@@ -285,12 +297,95 @@ const tests = {
     assert.equal(button("儲存"), undefined);
   },
 
+  async a_group_is_folded_until_the_student_opens_it(){
+    const fine = [{ ...GROUPS[0], ticked: ["web_search"] }, GROUPS[1]];
+    await show(withTools({}, { groups: fine }));
+    assert.deepEqual(folds(), [["vans-mcp · 已勾 1 個", false], ["社團公告板 · 沒有勾", false]]);
+    unfold("vans-mcp").onclick();
+    assert.deepEqual(folds().map(([, isOpen]) => isOpen), [true, false]);
+    assert.equal(button("儲存").disabled, true);   // that is no change
+    tick("send_email");
+    unfold("vans-mcp").onclick();
+    assert.deepEqual([folds()[0], boxOf("send_email").checked], [["vans-mcp · 已勾 2 個", false], true]);
+    unfold("vans-mcp").onclick();
+    [result, answer] = [DONE, planOf([{ ...fine[0], ticked: ["web_search", "send_email"] }, fine[1]])];
+    await press("儲存");
+    assert.deepEqual(saves[0].changes, { tools: { 3: ["web_search", "send_email"] } });
+    assert.deepEqual(folds(), [["vans-mcp · 已勾 2 個", true], ["社團公告板 · 沒有勾", false]]);   // as the student left them
+    assert.equal(unfold("vans-mcp").disabled, false);
+  },
+
+  async a_failed_save_leaves_the_folds_usable(){
+    await show(withTools());
+    tick("send_email");
+    result = { ok: false, code: "no_right", message: "不行。", details: null, retry: false, kind: "look" };
+    await press("儲存");
+    assert.equal(unfold("社團公告板").disabled, false);
+  },
+
+  async a_group_with_a_problem_is_open(){
+    await show(withTools());   // old_tool is ticked, and nobody can read it now
+    assert.deepEqual(folds().map(([, isOpen]) => isOpen), [true, false]);
+    await show(withTools({}, { groups: [{ ...GROUPS[0], ticked: [] }, { ...GROUPS[1], note: "請先做第 3 步授權。", help: true, authorize: true }] }));
+    assert.deepEqual(folds().map(([, isOpen]) => isOpen), [false, true]);
+    await show(withTools({}, { groups: [{ ...GROUPS[0], ticked: null }, GROUPS[1]] }));   // there is nothing to do
+    assert.deepEqual(folds()[0], ["vans-mcp · 平台沒有寫勾了哪些", false]);
+  },
+
+  async a_tool_has_its_chinese_name_wherever_the_student_reads_it(){
+    const titles = { web_search: "上網搜尋", send_email: "寄信" }, vans = { ...GROUPS[0], ticked: ["web_search"], titles };
+    await show(withTools({}, { groups: [vans, GROUPS[1]] }));
+    assert.deepEqual(boxes().map(([name]) => name), ["上網搜尋", "list_my_tools", "寄信", "club_posts"]);
+    tick("寄信");
+    result = { ok: false, code: "platform_moved", message: "有人改過", details: null, retry: false, kind: "look",
+               plan: planOf([{ ...vans, ticked: [] }, GROUPS[1]]) };
+    await press("儲存");
+    assert.deepEqual(saves[0].changes, { tools: { 3: ["web_search", "send_email"] } });   // the platform gets its own names
+    const sides = byClass("side").map(text).join();
+    assert.match(sides, /有 上網搜尋/);
+    assert.match(sides, /有 寄信/);
+    assert.doesNotMatch(sides, /web_search|send_email/);
+  },
+
+  // ---------- 刪除 of an agent that this project did not make (delete.js)
+  async the_question_says_that_it_is_from_somewhere_else(){
+    await ask_delete();
+    for (const part of ["要刪掉「出題老師」嗎？", "quiz_teacher（編號 88）", "刪掉就救不回來", "它不是這個專案做的，別人可能在用。"])
+      assert.ok(text().includes(part), part);
+    assert.doesNotMatch(text(), /Agent 設定會留著/);
+    await ask_delete({ elsewhere: false, file: "snack" });
+    assert.doesNotMatch(text(), /不是這個專案做的/);
+    assert.match(text(), /Agent 設定會留著/);
+  },
+
+  async after_the_delete_only_a_changed_file_needs_a_commit(){
+    for (const [listed, says] of [[true, "請把 agents.json commit。"], [false, ""]]){
+      await ask_delete();
+      result = { ok: true, kind: "delete", file: null, listed, name: "出題老師", agent_id: 88, notes: [] };
+      vm.runInContext(`send({choice: "delete"})`, page);
+      await settle(); await settle();
+      assert.match(text(), /平台上的「出題老師」已經刪掉了。/);
+      assert.equal(hint(), says);
+    }
+  },
+
+  async a_half_done_delete_opens_its_two_ways_by_number(){
+    for (const [name, want] of [["接回去", "put_back"], ["繼續刪除", undefined]]){
+      await ask_delete();
+      result = { ok: false, code: "half_deleted", message: "沒有刪掉，但是它現在不能聊天。", details: null, retry: false, kind: "delete", file: null };
+      vm.runInContext(`send({choice: "delete"})`, page);
+      await settle(); await settle();
+      button(name).onclick();
+      assert.deepEqual(address(), { do: "delete", agent_id: "88", ...(want ? { want } : {}) });
+    }
+  },
+
   async only_a_change_can_be_saved(){
     await show(withTools());
     assert.deepEqual([button("儲存").disabled, hint()], [true, ""]);
     tick("send_email");
     assert.deepEqual([button("儲存").disabled, hint()], [false, "有修改，還沒儲存"]);
-    assert.match(text(byClass("group")[0]), /勾了 3 個/);
+    assert.match(text(byClass("group")[0]), /已勾 3 個/);
     tick("send_email", false);
     tick("web_search", false);
     tick("web_search");   // the order does not count
